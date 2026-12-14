@@ -52,6 +52,7 @@ class ConnectionTestRequest(BaseModel):
     address: str = Field(min_length=2, max_length=255)
     kind: DeviceKind
     prometheus_job: str | None = Field(default=None, max_length=80)
+    prometheus_target: str = Field(default="", max_length=255)
     stream_url: str = Field(default="", max_length=2000)
     credential_profile_id: int | None = None
     credential: CredentialSecret | None = None

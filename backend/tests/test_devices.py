@@ -156,3 +156,46 @@ def test_viewer_devices_and_reports_redact_sensitive_infra(admin_client):
     assert "linux_server" not in csv_text
     assert "Switch Inti" not in csv_text
 
+
+def test_exporter_targets_are_normalized_on_create_and_update(admin_client):
+    linux = admin_client.post(
+        "/api/v1/devices",
+        json={
+            **DEVICE,
+            "name": "Server Linux Bare IP",
+            "address": "192.168.0.50",
+            "prometheus_target": "http://192.168.0.50/metrics",
+        },
+    )
+    assert linux.status_code == 201
+    assert linux.json()["prometheus_target"] == "192.168.0.50:9100"
+
+    linux_updated = admin_client.patch(
+        f"/api/v1/devices/{linux.json()['id']}",
+        json={"address": "192.168.0.51", "prometheus_target": "192.168.0.51"},
+    )
+    assert linux_updated.status_code == 200
+    assert linux_updated.json()["prometheus_target"] == "192.168.0.51:9100"
+
+    windows = admin_client.post(
+        "/api/v1/devices",
+        json={
+            **DEVICE,
+            "name": "Server Windows Bare IP",
+            "kind": "windows_server",
+            "address": "192.168.0.60",
+            "prometheus_job": "windows",
+            "prometheus_target": "192.168.0.60",
+        },
+    )
+    assert windows.status_code == 201
+    assert windows.json()["prometheus_target"] == "192.168.0.60:9182"
+
+    windows_custom = admin_client.patch(
+        f"/api/v1/devices/{windows.json()['id']}",
+        json={"prometheus_target": "192.168.0.61:9200"},
+    )
+    assert windows_custom.status_code == 200
+    assert windows_custom.json()["prometheus_target"] == "192.168.0.61:9200"
+
+

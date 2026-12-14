@@ -268,7 +268,14 @@ export default function DevicesPage() {
                       </span>
                       {isAdmin && (
                         <span className={tableSecondaryClasses}>
-                          {Object.keys(device.capabilities).join(", ") || device.prometheus_job}
+                          {[
+                            Object.keys(device.capabilities).join(", ") || device.prometheus_job,
+                            device.prometheus_target && device.prometheus_target !== "not-monitored"
+                              ? device.prometheus_target
+                              : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
                         </span>
                       )}
                     </td>

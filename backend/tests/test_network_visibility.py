@@ -401,6 +401,42 @@ def test_icmp_connection_test_uses_blackbox_probe(admin_client, monkeypatch):
     assert response.json()["capabilities"] == ["icmp"]
 
 
+def test_exporter_connection_test_probes_exporter_port(admin_client, monkeypatch):
+    calls: list[tuple[str, int]] = []
+
+    def fake_exporter_probe(target: str, default_port: int):
+        calls.append((target, default_port))
+        return ProbeResult(True, "online", f"Agent exporter aktif di {target}:{default_port}", 2.5)
+
+    monkeypatch.setattr("services.network.exporter_probe", fake_exporter_probe)
+
+    linux_res = admin_client.post(
+        "/api/v1/devices/test-connection",
+        json={
+            "address": "192.168.0.50",
+            "kind": "linux_server",
+            "prometheus_job": "node",
+            "prometheus_target": "192.168.0.50:9100",
+        },
+    )
+    assert linux_res.status_code == 200
+    assert linux_res.json()["reachable"] is True
+    assert linux_res.json()["capabilities"] == ["exporter"]
+
+    windows_res = admin_client.post(
+        "/api/v1/devices/test-connection",
+        json={
+            "address": "192.168.0.60",
+            "kind": "windows_server",
+            "prometheus_job": "windows",
+        },
+    )
+    assert windows_res.status_code == 200
+    assert windows_res.json()["reachable"] is True
+    assert windows_res.json()["capabilities"] == ["exporter"]
+    assert calls == [("192.168.0.50:9100", 9100), ("192.168.0.60", 9182)]
+
+
 def test_sync_all_does_not_send_icmp_router_to_librenms():
     class UnconfiguredLibreNMS:
         configured = False

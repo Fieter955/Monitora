@@ -17,6 +17,12 @@ from models.location import Location, LocationKind
 from schemas.credential import CredentialSecret
 from schemas.device import BulkPlacementUpdate, DeviceCreate, DeviceRead, DeviceUpdate
 from services.network_sync import clear_legacy_observation
+from services.probes import normalize_exporter_target
+
+EXPORTER_DEFAULT_PORTS = {
+    (DeviceKind.LINUX_SERVER.value, "node"): 9100,
+    (DeviceKind.WINDOWS_SERVER.value, "windows"): 9182,
+}
 
 SERVICE_KINDS = frozenset(
     {
@@ -148,8 +154,19 @@ def validate_device_semantics(values: dict, current: Device | None = None) -> No
         raise UnprocessableEntityError("CCTV memerlukan URL stream RTSP")
 
 
+def normalize_device_exporter_target(target: str, kind: str, job: str) -> str:
+    """Tambahkan port default exporter untuk server Linux/Windows jika belum ada."""
+    default_port = EXPORTER_DEFAULT_PORTS.get((kind, job))
+    if default_port is None:
+        return target
+    return normalize_exporter_target(target, default_port) or target
+
+
 def create_device(payload: DeviceCreate, db: Session) -> Device:
     values = payload.model_dump(mode="json", exclude={"credential"})
+    values["prometheus_target"] = normalize_device_exporter_target(
+        values["prometheus_target"], values["kind"], values["prometheus_job"]
+    )
     if payload.credential is not None:
         values["credential_profile_id"] = save_credential_profile(payload.credential, db).id
     validate_references(values, db)
@@ -200,6 +217,12 @@ def update_device(device_id: int, payload: DeviceUpdate, db: Session) -> Device:
     ):
         values["credential_profile_id"] = None
         clear_legacy_observation(db, device.id, source="librenms")
+    if "prometheus_target" in values:
+        values["prometheus_target"] = normalize_device_exporter_target(
+            values["prometheus_target"],
+            values.get("kind", device.kind),
+            values.get("prometheus_job", device.prometheus_job),
+        )
     for key, value in values.items():
         setattr(device, key, value)
     try:

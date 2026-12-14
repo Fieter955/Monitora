@@ -55,6 +55,63 @@ def icmp_probe(address: str, timeout: float = 6.0) -> ProbeResult:
     )
 
 
+def _has_port(host: str) -> bool:
+    if host.startswith("["):
+        return "]:" in host
+    return host.count(":") == 1
+
+
+def normalize_exporter_target(target: str, default_port: int) -> str:
+    """Normalisasi target exporter agar selalu memiliki host:port tanpa skema atau path."""
+    cleaned = target.strip()
+    if not cleaned:
+        return ""
+    if "://" in cleaned:
+        parsed = urlparse(cleaned)
+        host = parsed.netloc or cleaned.split("://", 1)[1].split("/", 1)[0]
+    else:
+        host = cleaned.split("/", 1)[0]
+    host = host.strip()
+    if not host:
+        return ""
+    if not _has_port(host):
+        return f"{host}:{default_port}"
+    return host
+
+
+def exporter_probe(target: str, default_port: int, timeout: float = 4.0) -> ProbeResult:
+    """Uji endpoint HTTP /metrics milik node_exporter atau windows_exporter."""
+    normalized = normalize_exporter_target(target, default_port)
+    if not normalized:
+        return ProbeResult(False, "invalid", "Alamat target exporter tidak valid")
+    started = time.perf_counter()
+    try:
+        response = _http_client.get(f"http://{normalized}/metrics", timeout=timeout)
+    except httpx.HTTPError as exc:
+        return ProbeResult(
+            False,
+            "offline",
+            (
+                f"Agent exporter di {normalized} tidak dapat dijangkau "
+                f"(pastikan exporter aktif dan firewall port mengizinkan): {exc}"
+            ),
+        )
+    latency = round((time.perf_counter() - started) * 1000, 2)
+    if response.status_code == 200:
+        return ProbeResult(
+            True,
+            "online",
+            f"Agent exporter aktif di {normalized} ({latency} ms)",
+            latency,
+        )
+    return ProbeResult(
+        False,
+        "offline",
+        f"Agent exporter di {normalized} merespons HTTP {response.status_code}",
+        latency,
+    )
+
+
 def rtsp_probe(
     stream_url: str,
     credentials: dict[str, str] | None = None,

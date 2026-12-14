@@ -156,6 +156,20 @@ export function DeviceWizardDrawer({
     setForm((current) => ({...current, [key]: value}));
   }
 
+  function changeAddress(nextAddress: string) {
+    setForm((current) => ({
+      ...current,
+      address: nextAddress,
+      prometheus_target: syncTargetOnAddressChange(
+        current.address,
+        nextAddress,
+        current.prometheus_target,
+        current.kind,
+        current.prometheus_job,
+      ),
+    }));
+  }
+
   function changeKind(kind: DeviceKind) {
     const prometheus_job =
       kind === "linux_server"
@@ -171,13 +185,25 @@ export function DeviceWizardDrawer({
                 : kind === "cctv"
                   ? "cctv"
                   : "none";
-    setForm((current) => ({
-      ...current,
-      kind,
-      prometheus_job,
-      credential_profile_id: prometheus_job === "icmp" ? null : current.credential_profile_id,
-      prometheus_target: current.prometheus_target || current.address,
-    }));
+    setForm((current) => {
+      const currentTarget = current.prometheus_target.trim();
+      const prevDefault = defaultMonitoringTarget(
+        current.address,
+        current.kind,
+        current.prometheus_job,
+      );
+      const shouldSync =
+        !currentTarget || currentTarget === current.address.trim() || currentTarget === prevDefault;
+      return {
+        ...current,
+        kind,
+        prometheus_job,
+        credential_profile_id: prometheus_job === "icmp" ? null : current.credential_profile_id,
+        prometheus_target: shouldSync
+          ? defaultMonitoringTarget(current.address, kind, prometheus_job)
+          : current.prometheus_target,
+      };
+    });
     setCredential((current) => ({
       ...current,
       kind: kind === "cctv" ? "onvif_rtsp" : "snmp_v2c",
@@ -225,6 +251,9 @@ export function DeviceWizardDrawer({
   async function testConnection() {
     setError("");
     setTestResult("Menguji koneksi…");
+    const resolvedTarget =
+      form.prometheus_target.trim() ||
+      defaultMonitoringTarget(form.address, form.kind, form.prometheus_job);
     try {
       const result = await api<{message: string}>("/devices/test-connection", {
         method: "POST",
@@ -232,6 +261,7 @@ export function DeviceWizardDrawer({
           address: form.address,
           kind: form.kind,
           prometheus_job: form.prometheus_job,
+          prometheus_target: resolvedTarget,
           stream_url: form.stream_url,
           credential: secret(),
         }),
@@ -246,11 +276,14 @@ export function DeviceWizardDrawer({
   async function saveAndDiscover() {
     setError("");
     setSaving(true);
+    const resolvedTarget =
+      form.prometheus_target.trim() ||
+      defaultMonitoringTarget(form.address, form.kind, form.prometheus_job);
     try {
       const payload = {
         ...form,
         credential_profile_id: form.prometheus_job === "icmp" ? null : form.credential_profile_id,
-        prometheus_target: form.prometheus_target || form.address,
+        prometheus_target: resolvedTarget,
         credential: secret(),
       };
       const stored = device
@@ -408,6 +441,7 @@ export function DeviceWizardDrawer({
                 form={form}
                 locations={locations}
                 setField={setField}
+                changeAddress={changeAddress}
                 changeKind={changeKind}
               />
             )}
@@ -533,11 +567,13 @@ function IdentityStep({
   form,
   locations,
   setField,
+  changeAddress,
   changeKind,
 }: {
   form: DeviceInput;
   locations: Location[];
   setField: <K extends keyof DeviceInput>(key: K, value: DeviceInput[K]) => void;
+  changeAddress: (value: string) => void;
   changeKind: (kind: DeviceKind) => void;
 }) {
   return (
@@ -607,10 +643,7 @@ function IdentityStep({
               className={inputClasses}
               required
               value={form.address}
-              onChange={(event) => {
-                setField("address", event.target.value);
-                if (!form.prometheus_target) setField("prometheus_target", event.target.value);
-              }}
+              onChange={(event) => changeAddress(event.target.value)}
             />
           </div>
           <div className={fieldClasses}>
@@ -724,34 +757,76 @@ function AccessStep({
   testResult: string;
 }) {
   const network = ["router", "switch", "access_point"].includes(form.kind);
+  const autoTarget = defaultMonitoringTarget(form.address, form.kind, form.prometheus_job);
+  const activeTarget = form.prometheus_target.trim() || autoTarget;
+  const hasCustomTarget = Boolean(autoTarget) && activeTarget !== autoTarget;
+  const [showCustomTarget, setShowCustomTarget] = useState(hasCustomTarget);
+
   return (
     <div className={wizardStackClasses}>
       <section className={wizardSectionClasses} aria-labelledby="monitoring-section-title">
         <SectionHead
           id="monitoring-section-title"
           title="Pengaturan monitoring"
-          description="Tentukan alamat target dan metode pengambilan metrik perangkat."
+          description="Target diturunkan otomatis dari IP perangkat dan dapat disesuaikan bila perlu."
         />
         <div className={formGridClasses}>
           <div className={cn(fieldClasses, fieldFullClasses)}>
-            <label htmlFor="target" className={fieldLabelClasses}>
-              Target monitoring
-            </label>
-            <input
-              id="target"
-              className={inputClasses}
-              required
-              value={form.prometheus_target}
-              onChange={(event) => setField("prometheus_target", event.target.value)}
-            />
-            <small className={fieldHintClasses}>
-              {form.kind === "linux_server"
-                ? "Contoh: 10.0.0.1:9100"
-                : form.kind === "windows_server"
-                  ? "Contoh: 10.0.0.2:9182"
-                  : "Biasanya sama dengan IP perangkat."}
-            </small>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-[14px] py-[10px] bg-[#f8fafc] border border-line rounded-[6px]">
+              <div className="min-w-0 grid gap-[2px]">
+                <span className="text-ink-500 text-[12px]">
+                  {hasCustomTarget ? "Target monitoring kustom" : "Target monitoring otomatis"}
+                </span>
+                <code className="text-ink-900 text-[13px] font-semibold break-all">
+                  {activeTarget || "—"}
+                </code>
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                {hasCustomTarget && (
+                  <button
+                    type="button"
+                    className="py-0 px-0 text-blue-700 bg-transparent border-0 text-[12px] font-semibold cursor-pointer hover:underline hover:underline-offset-[3px]"
+                    onClick={() => {
+                      setField("prometheus_target", autoTarget);
+                      setShowCustomTarget(false);
+                    }}
+                  >
+                    Gunakan {autoTarget}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="py-0 px-0 text-ink-700 bg-transparent border-0 text-[12px] font-semibold cursor-pointer hover:text-blue-700 hover:underline hover:underline-offset-[3px]"
+                  onClick={() => setShowCustomTarget((current) => !current)}
+                >
+                  {showCustomTarget ? "Tutup ubah target" : "Ubah target"}
+                </button>
+              </div>
+            </div>
           </div>
+
+          {showCustomTarget && (
+            <div className={cn(fieldClasses, fieldFullClasses)}>
+              <label htmlFor="target" className={fieldLabelClasses}>
+                Target monitoring
+              </label>
+              <input
+                id="target"
+                className={inputClasses}
+                required
+                value={form.prometheus_target}
+                onChange={(event) => setField("prometheus_target", event.target.value)}
+              />
+              <small className={fieldHintClasses}>
+                {form.kind === "linux_server"
+                  ? "Contoh: 10.0.0.1:9100 atau node-exporter:9100"
+                  : form.kind === "windows_server"
+                    ? "Contoh: 10.0.0.2:9182"
+                    : "Biasanya sama dengan IP perangkat."}
+              </small>
+            </div>
+          )}
+
           {network ? (
             <div className={cn(fieldClasses, fieldFullClasses)}>
               <label htmlFor="job" className={fieldLabelClasses}>
@@ -772,18 +847,20 @@ function AccessStep({
               </select>
             </div>
           ) : (
-            <div className={cn(fieldClasses, fieldFullClasses)}>
-              <label htmlFor="job" className={fieldLabelClasses}>
-                Job
-              </label>
-              <input
-                id="job"
-                className={inputClasses}
-                required
-                value={form.prometheus_job}
-                onChange={(event) => setField("prometheus_job", event.target.value)}
-              />
-            </div>
+            showCustomTarget && (
+              <div className={cn(fieldClasses, fieldFullClasses)}>
+                <label htmlFor="job" className={fieldLabelClasses}>
+                  Job
+                </label>
+                <input
+                  id="job"
+                  className={inputClasses}
+                  required
+                  value={form.prometheus_job}
+                  onChange={(event) => setField("prometheus_job", event.target.value)}
+                />
+              </div>
+            )
           )}
         </div>
 
@@ -1216,6 +1293,39 @@ function formatLinkSpeed(speedBps: number | null): string {
     return `${Math.round(speedBps / 1_000)} Kbps`;
   }
   return "";
+}
+
+function defaultMonitoringTarget(address: string, kind: DeviceKind, job?: string): string {
+  const clean = address.trim();
+  if (!clean) return "";
+  const isLinuxExporter = kind === "linux_server" || job === "node";
+  const isWindowsExporter = kind === "windows_server" || job === "windows";
+  if (!isLinuxExporter && !isWindowsExporter) return clean;
+  const hasPort = clean.startsWith("[") ? clean.includes("]:") : clean.includes(":");
+  if (hasPort) return clean;
+  return `${clean}:${isWindowsExporter ? 9182 : 9100}`;
+}
+
+function syncTargetOnAddressChange(
+  prevAddress: string,
+  nextAddress: string,
+  currentTarget: string,
+  kind: DeviceKind,
+  job: string,
+): string {
+  const prevClean = prevAddress.trim();
+  const nextClean = nextAddress.trim();
+  const targetClean = currentTarget.trim();
+  const prevDefault = defaultMonitoringTarget(prevClean, kind, job);
+  if (!targetClean || targetClean === prevClean || targetClean === prevDefault) {
+    return defaultMonitoringTarget(nextClean, kind, job);
+  }
+  if (prevClean && targetClean.startsWith(`${prevClean}:`)) {
+    if (!nextClean) return "";
+    const portSuffix = targetClean.slice(prevClean.length);
+    return `${nextClean}${portSuffix}`;
+  }
+  return currentTarget;
 }
 
 function locationPath(location: Location, locations: Location[]): string {

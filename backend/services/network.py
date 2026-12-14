@@ -43,7 +43,7 @@ from services.network_sync import (
     sync_links,
     sync_network_device,
 )
-from services.probes import icmp_probe, rtsp_probe, tcp_probe
+from services.probes import exporter_probe, icmp_probe, rtsp_probe, tcp_probe
 from services.prometheus import prometheus_client
 
 
@@ -175,6 +175,17 @@ def test_network_target() -> ConnectionTestResult:
     )
 
 
+def test_exporter_target(target: str, default_port: int) -> ConnectionTestResult:
+    result = exporter_probe(target, default_port)
+    return ConnectionTestResult(
+        reachable=result.reachable,
+        provider_available=True,
+        capabilities=["exporter"] if result.reachable else [],
+        message=result.reason,
+        latency_ms=result.latency_ms,
+    )
+
+
 def test_tcp_target(address: str, port: int = 80) -> ConnectionTestResult:
     result = tcp_probe(address, port)
     return ConnectionTestResult(
@@ -197,6 +208,10 @@ def test_connection(
         return test_cctv_target(payload, credentials)
     if payload.kind.value in NETWORK_KINDS:
         return test_network_target()
+    if payload.kind == DeviceKind.LINUX_SERVER or payload.prometheus_job == "node":
+        return test_exporter_target(payload.prometheus_target or payload.address, 9100)
+    if payload.kind == DeviceKind.WINDOWS_SERVER or payload.prometheus_job == "windows":
+        return test_exporter_target(payload.prometheus_target or payload.address, 9182)
     return test_tcp_target(payload.address, 80)
 
 
