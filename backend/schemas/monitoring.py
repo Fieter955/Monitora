@@ -51,9 +51,18 @@ class SnmpInterfaceRead(BaseModel):
 
 class AlertRead(BaseModel):
     name: str
+    alert_code: str = ""
     severity: str
     state: str
     instance: str
     summary: str
     active_since: datetime | None = None
     device_id: int | None = None
+    device_name: str | None = None
+    web_name: str | None = None
+    device_kind: str | None = None
+
+
+class DiscoveryTargetGroup(BaseModel):
+    targets: list[str]
+    labels: dict[str, str]

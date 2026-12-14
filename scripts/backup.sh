@@ -21,12 +21,6 @@ docker run --rm \
   tar -czf /backup/prometheus-data.tar.gz -C /source .
 
 docker run --rm \
-  -v pantau-infrastruktur_grafana_data:/source:ro \
-  -v "$backup_dir":/backup \
-  alpine:3.22 \
-  tar -czf /backup/grafana-data.tar.gz -C /source .
-
-docker run --rm \
   -v pantau-infrastruktur_librenms_data:/source:ro \
   -v "$backup_dir":/backup \
   alpine:3.22 \

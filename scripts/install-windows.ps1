@@ -127,7 +127,6 @@ if ($LASTEXITCODE -ne 0 -or ($postgresInstalled -join "`n") -notmatch "PostgreSQ
     winget install --id "PostgreSQL.PostgreSQL.17" --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity --override $postgresOverride
     if ($LASTEXITCODE -ne 0) { throw "Gagal memasang PostgreSQL 17." }
 }
-Install-WingetPackage "GrafanaLabs.Grafana"
 Install-WingetPackage "CaddyServer.Caddy"
 Install-WingetPackage "WinSW.WinSW"
 
@@ -135,7 +134,6 @@ $python = Find-Executable "python.exe" @("$env:LocalAppData\Programs\Python", "C
 $npm = Find-Executable "npm.cmd" @("C:\Program Files\nodejs")
 $node = Find-Executable "node.exe" @("C:\Program Files\nodejs")
 $psql = Find-Executable "psql.exe" @("C:\Program Files\PostgreSQL\17\bin")
-$grafana = Find-Executable "grafana-server.exe" @("C:\Program Files\GrafanaLabs\grafana\bin")
 $caddy = Find-Executable "caddy.exe" @("C:\Program Files", "$env:LocalAppData\Microsoft\WinGet\Packages")
 $winsw = Find-Executable "WinSW*.exe" @("C:\Program Files", "$env:LocalAppData\Microsoft\WinGet\Packages")
 
@@ -215,23 +213,6 @@ Install-WrappedService "MonitoraPrometheus" "Monitora Prometheus" "$prometheusRo
 Install-WrappedService "MonitoraAlertmanager" "Monitora Alertmanager" "$alertmanagerRoot\alertmanager.exe" "--config.file=$DataRoot\config\alertmanager.yml --storage.path=$DataRoot\alertmanager" $alertmanagerRoot $winsw
 Install-WrappedService "MonitoraBlackbox" "Monitora Blackbox Exporter" "$blackboxRoot\blackbox_exporter.exe" "--config.file=$DataRoot\config\blackbox.yml" $blackboxRoot $winsw
 Install-WrappedService "MonitoraSnmp" "Monitora SNMP Exporter" "$snmpRoot\snmp_exporter.exe" "--config.file=$snmpRoot\snmp.yml --config.file=$DataRoot\config\snmp-auth.yml" $snmpRoot $winsw
-
-$grafanaRoot = Split-Path -Parent (Split-Path -Parent $grafana)
-$grafanaProvisioning = "$DataRoot\grafana\provisioning"
-New-Item -ItemType Directory -Path "$grafanaProvisioning\datasources", "$grafanaProvisioning\dashboards", "$DataRoot\grafana\dashboards", "$DataRoot\grafana\data" -Force | Out-Null
-Copy-Item "$repoRoot\infra\grafana\provisioning\datasources\prometheus.yml" "$grafanaProvisioning\datasources\prometheus.yml" -Force
-(Get-Content "$grafanaProvisioning\datasources\prometheus.yml") -replace 'http://prometheus:9090','http://127.0.0.1:9090' | Set-Content "$grafanaProvisioning\datasources\prometheus.yml"
-Copy-Item "$repoRoot\infra\grafana\provisioning\dashboards\default.yml" "$grafanaProvisioning\dashboards\default.yml" -Force
-(Get-Content "$grafanaProvisioning\dashboards\default.yml") -replace '/var/lib/grafana/dashboards',($DataRoot -replace '\\','/') + '/grafana/dashboards' | Set-Content "$grafanaProvisioning\dashboards\default.yml"
-Copy-Item "$repoRoot\infra\grafana\dashboards\*" "$DataRoot\grafana\dashboards" -Force
-[Environment]::SetEnvironmentVariable("GF_PATHS_DATA", "$DataRoot\grafana\data", "Machine")
-[Environment]::SetEnvironmentVariable("GF_PATHS_PROVISIONING", $grafanaProvisioning, "Machine")
-[Environment]::SetEnvironmentVariable("GF_SERVER_HTTP_PORT", "3001", "Machine")
-[Environment]::SetEnvironmentVariable("GF_SERVER_ROOT_URL", "http://localhost:$HttpPort/grafana/", "Machine")
-[Environment]::SetEnvironmentVariable("GF_SERVER_SERVE_FROM_SUB_PATH", "true", "Machine")
-[Environment]::SetEnvironmentVariable("GF_AUTH_ANONYMOUS_ENABLED", "true", "Machine")
-[Environment]::SetEnvironmentVariable("GF_AUTH_ANONYMOUS_ORG_ROLE", "Viewer", "Machine")
-Restart-Service grafana -ErrorAction SilentlyContinue
 
 & sc.exe stop MonitoraGateway 2>$null | Out-Null
 & sc.exe delete MonitoraGateway 2>$null | Out-Null

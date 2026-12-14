@@ -2,29 +2,45 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
-import type { SystemCapabilities, User } from "@/lib/types";
-import { Icon } from "./icons";
+import {usePathname, useRouter} from "next/navigation";
+import {useEffect, useState} from "react";
+import {eyebrowClasses, iconButtonClasses} from "@/components/ui";
+import {api} from "@/lib/api";
+import {cn} from "@/lib/cn";
+import type {SystemCapabilities, User} from "@/lib/types";
+import {Icon} from "./icons";
 
 const navigation = [
-  { href: "/", label: "Ringkasan", icon: "dashboard" as const },
-  { href: "/peta", label: "Pencari Gangguan", icon: "map" as const },
-  { href: "/topologi", label: "Jalur Koneksi", icon: "topology" as const, advanced: true },
-  { href: "/perangkat", label: "Perangkat", icon: "devices" as const },
-  { href: "/alert", label: "Alert", icon: "alerts" as const },
-  { href: "/laporan", label: "Laporan", icon: "reports" as const },
+  {href: "/", label: "Ringkasan", icon: "dashboard" as const},
+  {href: "/website", label: "Website", icon: "globe" as const},
+  {href: "/telemetri", label: "Telemetri", icon: "telemetry" as const},
+  {href: "/peta", label: "Pencari Gangguan", icon: "map" as const, adminOnly: true},
+  // Fitur /topologi dinonaktifkan sementara di frontend (lihat GEMINI.md).
+  // {href: "/topologi", label: "Jalur Koneksi", icon: "topology" as const, advanced: true},
+  {href: "/perangkat", label: "Perangkat", icon: "devices" as const, adminOnly: true},
+  {href: "/alert", label: "Alert", icon: "alerts" as const},
+  {href: "/laporan", label: "Laporan", icon: "reports" as const},
 ];
 
-const grafanaDashboardUrl = "/grafana/d/infrastructure-overview?kiosk=tv";
+const navLinkClasses =
+  "h-9 flex items-center gap-3 px-3 text-[#b8cad8] no-underline rounded-lg text-[14px] font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:text-white hover:bg-white/[0.07]";
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+const SIDEBAR_STORAGE_KEY = "monitora:sidebar-open";
+
+export function AppShell({children}: {children: React.ReactNode}) {
   const pathname = usePathname();
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [desktopOpen, setDesktopOpen] = useState(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) !== "false";
+    } catch {
+      return true;
+    }
+  });
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
 
   useEffect(() => {
@@ -37,70 +53,215 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       .finally(() => setLoading(false));
   }, [router]);
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setMenuOpen(false);
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [menuOpen]);
+
+  function toggleDesktopSidebar() {
+    setDesktopOpen((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      } catch {
+        // Abaikan jika penyimpanan lokal tidak tersedia
+      }
+      return next;
+    });
+  }
+
   async function logout() {
-    await api("/auth/logout", { method: "POST" });
+    await api("/auth/logout", {method: "POST"});
     router.replace("/login");
     router.refresh();
   }
 
   if (loading) {
     return (
-      <main className="loading-screen" aria-live="polite">
-        <span className="loading-mark" aria-hidden="true" />
-        <p>Menyiapkan ruang kerja…</p>
+      <main
+        className="min-h-screen grid content-center justify-items-center gap-3 text-ink-600"
+        aria-live="polite"
+      >
+        <span
+          className="size-7 border-2 border-line-strong border-t-blue-700 rounded-full animate-spin"
+          aria-hidden="true"
+        />
+        <p className="m-0 text-[14px]">Menyiapkan ruang kerja…</p>
       </main>
     );
   }
 
   if (!user) return null;
 
+  const activeNav = navigation.find((item) =>
+    item.href === "/" ? pathname === "/" : pathname.startsWith(item.href),
+  );
+
   return (
-    <div className="app-layout">
-      <a className="skip-link" href="#main-content">Lewati ke konten utama</a>
-      <aside className={`sidebar ${menuOpen ? "sidebar-open" : ""}`} aria-label="Navigasi utama">
-        <div className="brand">
-          <Image className="brand-logo" src="/logo.jpg" alt="" width={38} height={38} priority />
-          <div><strong>Monitora</strong><small>Infrastruktur TI</small></div>
+    <div className="min-h-screen">
+      <a
+        className="fixed z-[200] top-2 left-2 -translate-y-[150%] focus:translate-y-0 bg-white text-black px-3 py-2 border border-ink-900 rounded-md print:hidden"
+        href="#main-content"
+      >
+        Lewati ke konten utama
+      </a>
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-50 w-[248px] flex flex-col bg-navy-950 text-[#dce8f0] border-r border-white/[0.08] transition-[transform,visibility] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] print:hidden",
+          desktopOpen
+            ? "min-[821px]:translate-x-0 min-[821px]:visible"
+            : "min-[821px]:-translate-x-full min-[821px]:invisible",
+          menuOpen
+            ? "max-[820px]:translate-x-0 max-[820px]:visible"
+            : "max-[820px]:-translate-x-full max-[820px]:invisible",
+        )}
+        aria-label="Navigasi utama"
+      >
+        <div className="h-16 flex items-center gap-3 px-5 border-b border-white/10">
+          <Image
+            className="size-8 shrink-0 object-contain rounded-md"
+            src="/logo.jpg"
+            alt=""
+            width={32}
+            height={32}
+            priority
+          />
+          <div className="min-w-0">
+            <strong className="block text-white text-[16px] font-semibold tracking-[-0.01em] leading-none">
+              Monitora
+            </strong>
+            <small className="block text-[#9db5c6] text-[12px] leading-4 mt-1">
+              Balai Teknik Pantai
+            </small>
+          </div>
+          <button
+            className={iconButtonClasses(
+              "hidden max-[820px]:inline-grid ml-auto text-[#9db5c6] hover:text-white hover:bg-white/[0.08] hover:border-transparent",
+            )}
+            aria-label="Tutup navigasi"
+            onClick={() => setMenuOpen(false)}
+          >
+            <Icon name="close" />
+          </button>
         </div>
-        <nav className="main-nav">
-          {navigation.filter((item) => !("advanced" in item) || capabilities?.advanced_topology).map((item) => {
-            const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={active ? "active" : ""}
-                aria-current={active ? "page" : undefined}
-                onClick={() => setMenuOpen(false)}
-              >
-                <Icon name={item.icon} /><span>{item.label}</span>
-              </Link>
-            );
-          })}
+        <nav className="px-3 py-4 grid gap-1">
+          {navigation
+            .filter(
+              (item) =>
+                (!("adminOnly" in item) || !item.adminOnly || user.role === "admin") &&
+                (!("advanced" in item) || capabilities?.advanced_topology),
+            )
+            .map((item) => {
+              const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    navLinkClasses,
+                    active && "text-white bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
+                  )}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => setMenuOpen(false)}
+                >
+                  <span className="w-4 shrink-0 inline-flex justify-center">
+                    <Icon name={item.icon} />
+                  </span>
+                  <span className="flex-1 truncate">{item.label}</span>
+                  {active && (
+                    <span
+                      className="size-1.5 rounded-full bg-[#38bdf8] shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                </Link>
+              );
+            })}
         </nav>
-        <div className="sidebar-footer">
-          <a href={grafanaDashboardUrl} target="_blank" rel="noreferrer">
-            <Icon name="external" /><span>Buka Grafana</span>
-          </a>
-          <p>Data teknis dan grafik historis</p>
+        <div className="mt-auto px-5 py-4 border-t border-white/10 flex items-center gap-1.5 text-[#88a1b3] text-[12px] leading-4">
+          <span>Made with</span>
+          <span className="text-rose-400" aria-label="love">
+            ♥
+          </span>
+          <span>by Fieter</span>
         </div>
       </aside>
 
-      {menuOpen && <button className="sidebar-scrim" aria-label="Tutup navigasi" onClick={() => setMenuOpen(false)} />}
+      {menuOpen && (
+        <button
+          className="hidden max-[820px]:block fixed inset-0 z-40 w-full bg-[rgba(8,36,61,0.45)] border-0 print:hidden"
+          aria-label="Tutup navigasi"
+          onClick={() => setMenuOpen(false)}
+        />
+      )}
 
-      <div className="workspace">
-        <header className="topbar">
-          <button className="icon-button mobile-menu" aria-label="Buka navigasi" onClick={() => setMenuOpen(true)}>
+      <div
+        className={cn(
+          "min-h-screen transition-[margin-left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] max-[820px]:ml-0 print:block print:m-0 print:p-0",
+          desktopOpen ? "min-[821px]:ml-[248px]" : "min-[821px]:ml-0",
+        )}
+      >
+        <header className="sticky top-0 z-30 h-16 flex items-center px-8 max-[820px]:px-4 bg-surface/95 backdrop-blur-xs border-b border-line print:hidden">
+          <button
+            className={iconButtonClasses("max-[820px]:hidden mr-2")}
+            aria-label={desktopOpen ? "Tutup sidebar" : "Buka sidebar"}
+            aria-expanded={desktopOpen}
+            title={desktopOpen ? "Tutup sidebar" : "Buka sidebar"}
+            onClick={toggleDesktopSidebar}
+          >
+            <Icon name="sidebar" />
+          </button>
+          <button
+            className={iconButtonClasses("hidden max-[820px]:inline-grid mr-2")}
+            aria-label={menuOpen ? "Tutup navigasi" : "Buka navigasi"}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
             <Icon name="menu" />
           </button>
-          <div className="topbar-context"><span>Sistem internal</span><strong>Monitoring Infrastruktur</strong></div>
-          <div className="user-area">
-            <span className="avatar" aria-hidden="true">{user.full_name.slice(0, 1).toUpperCase()}</span>
-            <div><strong>{user.full_name}</strong><small>{user.role === "admin" ? "Administrator" : "Pengamat"}</small></div>
-            <button className="icon-button" aria-label="Keluar dari aplikasi" title="Keluar" onClick={logout}><Icon name="logout" /></button>
+          <div className="flex items-center gap-2 min-w-0 text-[13px]">
+            <span className="text-ink-500 max-[820px]:hidden">Monitora</span>
+            <span className="text-ink-500 max-[820px]:hidden" aria-hidden="true">
+              /
+            </span>
+            <span className="font-medium text-ink-900 truncate">
+              {activeNav?.label ?? "Monitoring Infrastruktur"}
+            </span>
+          </div>
+          <div className="ml-auto flex items-center gap-3">
+            <span
+              className="size-8 grid place-items-center text-navy-800 bg-blue-100 rounded-full text-[13px] font-semibold"
+              aria-hidden="true"
+            >
+              {user.full_name.slice(0, 1).toUpperCase()}
+            </span>
+            <div className="grid min-w-[120px] max-[820px]:hidden">
+              <strong className="text-[13px] font-medium leading-4 text-ink-900">
+                {user.full_name}
+              </strong>
+              <small className="text-ink-500 text-[12px] leading-4">
+                {user.role === "admin" ? "Administrator" : "Pengamat"}
+              </small>
+            </div>
+            <button
+              className={iconButtonClasses()}
+              aria-label="Keluar dari aplikasi"
+              title="Keluar"
+              onClick={logout}
+            >
+              <Icon name="logout" />
+            </button>
           </div>
         </header>
-        <main id="main-content" className="main-content" tabIndex={-1}>
+        <main
+          id="main-content"
+          className="max-w-[1480px] mx-auto px-8 max-[820px]:px-4 pt-6 pb-16 print:block print:m-0 print:p-0"
+          tabIndex={-1}
+        >
           {children}
         </main>
       </div>
@@ -108,11 +269,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function PageHeader({ eyebrow, title, description, actions }: { eyebrow: string; title: string; description: string; actions?: React.ReactNode }) {
+export function PageHeader({
+  eyebrow,
+  title,
+  description,
+  actions,
+}: {
+  eyebrow: string;
+  title: string;
+  description: string;
+  actions?: React.ReactNode;
+}) {
   return (
-    <header className="page-header">
-      <div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p className="page-description">{description}</p></div>
-      {actions && <div className="page-actions">{actions}</div>}
+    <header className="flex items-end justify-between gap-6 mb-5 max-[620px]:items-start max-[620px]:flex-col max-[620px]:gap-4">
+      <div>
+        <p className={eyebrowClasses}>{eyebrow}</p>
+        <h1 className="m-0 text-ink-900 font-semibold text-[clamp(24px,2.4vw,30px)] leading-[1.15] tracking-[-0.02em]">
+          {title}
+        </h1>
+        <p className="max-w-[680px] mt-1 mb-0 text-ink-600 text-[14px] leading-5">
+          {description}
+        </p>
+      </div>
+      {actions && (
+        <div className="flex flex-wrap items-center gap-2 shrink-0 max-[620px]:w-full">
+          {actions}
+        </div>
+      )}
     </header>
   );
 }

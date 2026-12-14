@@ -1,0 +1,154 @@
+<mxfile host="app.diagrams.net">
+  <diagram name="Page-1" id="aAsV7zDm-i7bhLQ1cr9x">
+    <mxGraphModel dx="2616" dy="1678" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="&amp;nbsp;Gediung Kantor Balai Teknik Pantai" vertex="1">
+          <mxGeometry height="440" width="300" y="-150" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-2" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Gedung Dormi" vertex="1">
+          <mxGeometry height="240" width="120" x="390" y="-100" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-4" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="" vertex="1">
+          <mxGeometry height="30" width="1570" x="-730" y="560" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-7" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="" vertex="1">
+          <mxGeometry height="20" width="360" y="330" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-8" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="" vertex="1">
+          <mxGeometry height="230" width="20" y="330" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-9" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="&lt;blockquote style=&quot;margin: 0 0 0 40px; border: none; padding: 0px;&quot;&gt;jALAN rAYA&lt;/blockquote&gt;" vertex="1">
+          <mxGeometry height="30" width="130" x="110" y="530" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-11" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="Jalan masuk" vertex="1">
+          <mxGeometry height="30" width="60" x="-70" y="450" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-12" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Pos Satpam" vertex="1">
+          <mxGeometry height="60" width="50" x="-60" y="490" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-13" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Mess 1" vertex="1">
+          <mxGeometry height="40" width="50" x="395" y="203" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-14" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Parkir Mobil" vertex="1">
+          <mxGeometry height="40" width="140" x="490" y="320" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-17" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="" vertex="1">
+          <mxGeometry height="160" width="20" x="340" y="170" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-20" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Parkir Motor" vertex="1">
+          <mxGeometry height="40" width="120" x="390" y="-150" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-21" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Lapangan Bola" vertex="1">
+          <mxGeometry height="160" width="320" x="40" y="370" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-22" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Lapangan GateBall" vertex="1">
+          <mxGeometry height="160" width="320" x="-400" y="370" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-23" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="" vertex="1">
+          <mxGeometry height="20" width="140" x="360" y="257" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-24" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="" vertex="1">
+          <mxGeometry height="20" width="140" x="360" y="170" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-25" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="" vertex="1">
+          <mxGeometry height="107" width="20" x="480" y="170" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-26" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Mess 4" vertex="1">
+          <mxGeometry height="40" width="50" x="535" y="207" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-27" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Mess 3" vertex="1">
+          <mxGeometry height="40" width="50" x="535" y="264" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-28" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Mess 2" vertex="1">
+          <mxGeometry height="40" width="50" x="395" y="320" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-29" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Parkir Mobil" vertex="1">
+          <mxGeometry height="30" width="95" x="530" y="170" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-30" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="" vertex="1">
+          <mxGeometry height="440" width="408" x="-1578" y="-136" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-32" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Pintu" vertex="1">
+          <mxGeometry height="34" width="40" x="-1340" y="270" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-33" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Tangga" vertex="1">
+          <mxGeometry height="156" width="50" x="-1345" y="-136" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-34" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Tangga ke kanan" vertex="1">
+          <mxGeometry height="46" width="120" x="-1294" y="-136" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-35" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Tangga ke kiri" vertex="1">
+          <mxGeometry height="46" width="120" x="-1466" y="-136" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-36" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Ruang baca" vertex="1">
+          <mxGeometry height="46" width="56" x="-1290" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-37" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Ruang main anak2" vertex="1">
+          <mxGeometry height="46" width="56" x="-1230" y="61" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-38" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Lab" vertex="1">
+          <mxGeometry height="46" width="56" x="-1462" y="61" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-39" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Ruang baca" vertex="1">
+          <mxGeometry height="46" width="56" x="-1402" y="62" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-40" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="Kantor lantai 1" vertex="1">
+          <mxGeometry height="30" width="60" x="-1480" y="-180" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-41" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="" vertex="1">
+          <mxGeometry height="440" width="418" x="-1150" y="-135" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-42" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="Kantor lantai 2" vertex="1">
+          <mxGeometry height="30" width="60" x="-1140" y="-180" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-43" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="ruang rapat" vertex="1">
+          <mxGeometry height="46" width="120" x="-970" y="259" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-44" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Lab" vertex="1">
+          <mxGeometry height="46" width="56" x="-1522" y="61" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-45" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Lab" vertex="1">
+          <mxGeometry height="46" width="56" x="-1578" y="14" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-46" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Lab" vertex="1">
+          <mxGeometry height="46" width="56" x="-1578" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-47" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Lingkungan divisi teknis" vertex="1">
+          <mxGeometry height="394" width="120" x="-1090" y="-90" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-48" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Lingkungan divisi&amp;nbsp; admin" vertex="1">
+          <mxGeometry height="394" width="120" x="-852" y="-89" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-49" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Ruang server" vertex="1">
+          <mxGeometry height="150" width="40" x="-1150" y="-90" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-50" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Musola" vertex="1">
+          <mxGeometry height="150" width="40" x="-1150" y="154" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-51" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="WC" vertex="1">
+          <mxGeometry height="46" width="40" x="-1150" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-52" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="WC" vertex="1">
+          <mxGeometry height="46" width="40" x="-1210" y="-90" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-53" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Pintu ke teknis" vertex="1">
+          <mxGeometry height="60" width="29" x="-970" y="154" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-54" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Pintu ke admin" vertex="1">
+          <mxGeometry height="60" width="29" x="-881" y="154" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-55" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Pantry" vertex="1">
+          <mxGeometry height="60" width="40" x="-892" y="53" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-58" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="Tangga kanan kiri" vertex="1">
+          <mxGeometry height="46" width="78" x="-950" y="-130" as="geometry" />
+        </mxCell>
+        <mxCell id="v3xJNWUqnDbW8IzpNYOS-59" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="WC" vertex="1">
+          <mxGeometry height="46" width="40" x="-892" y="-81" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

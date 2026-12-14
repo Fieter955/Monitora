@@ -10,6 +10,9 @@ export type DeviceKind =
   | "website"
   | "other";
 export type NetworkRole = "gateway" | "distribution" | "access" | "endpoint";
+export type HypervisorHost = "" | "esxi" | "proxmox";
+export type HypervisorFilter = "all" | "esxi" | "proxmox" | "other";
+export type ServiceLoadLevel = "normal" | "busy" | "full" | "down" | "unknown";
 
 export interface User {
   id: number;
@@ -44,6 +47,9 @@ export interface Device {
   isp_name: string;
   wan_if_name: string;
   wan_if_index: number | null;
+  web_name: string;
+  web_url: string;
+  hypervisor_host: HypervisorHost;
   last_seen_at: string | null;
   archived_at: string | null;
   created_at: string;
@@ -82,6 +88,9 @@ export interface DeviceInput {
   isp_name: string;
   wan_if_name: string;
   wan_if_index: number | null;
+  web_name: string;
+  web_url: string;
+  hypervisor_host: HypervisorHost;
   credential?: CredentialSecret;
 }
 
@@ -96,17 +105,62 @@ export interface Location {
   address: string;
   latitude: number | null;
   longitude: number | null;
+  map_x: number | null;
+  map_y: number | null;
   created_at: string;
   updated_at: string;
 }
 
-export interface Floorplan {
+export type MapElementKind =
+  | "room"
+  | "corridor"
+  | "stairs"
+  | "door"
+  | "toilet"
+  | "rack"
+  | "label"
+  | "building"
+  | "road"
+  | "parking"
+  | "gate"
+  | "green_zone";
+
+export type MapShapeVariant =
+  | "rect"
+  | "l_top_left"
+  | "l_top_right"
+  | "l_bottom_left"
+  | "l_bottom_right";
+
+export interface MapElement {
+  id: string;
+  kind: MapElementKind;
+  label: string;
+  category: string;
+  shape: MapShapeVariant;
+  location_id: number | null;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: 0 | 90 | 180 | 270;
+}
+
+export interface MapLayout {
   id: number;
   location_id: number;
-  filename: string;
-  content_type: string;
-  image_url: string;
+  canvas_width: number;
+  canvas_height: number;
+  grid_size: number;
+  elements: MapElement[];
   updated_at: string;
+}
+
+export interface MapLayoutInput {
+  canvas_width: number;
+  canvas_height: number;
+  grid_size: number;
+  elements: MapElement[];
 }
 
 export type PortExpectation = "required" | "spare" | "ignored";
@@ -255,17 +309,135 @@ export interface SystemCapabilities {
   deployment_profile: "docker_full" | "windows_native";
   librenms: boolean;
   snmp: boolean;
-  grafana: boolean;
+  telemetry: boolean;
   vmware: boolean;
   advanced_topology: boolean;
 }
 
 export interface AlertItem {
   name: string;
+  alert_code?: string;
   severity: string;
   state: string;
   instance: string;
   summary: string;
   active_since: string | null;
   device_id: number | null;
+  device_name?: string | null;
+  web_name?: string | null;
+  device_kind?: DeviceKind | null;
+}
+
+export type AlertProblemCategory = "network" | "web" | "server" | "cctv" | "other";
+
+export interface AlertResolutionOption {
+  id: number;
+  problem_type_id: number;
+  title: string;
+  steps: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export interface AlertResolutionOptionInput {
+  id?: number | null;
+  title: string;
+  steps: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export interface AlertProblemType {
+  id: number;
+  alert_code: string;
+  title: string;
+  category: AlertProblemCategory;
+  default_severity: "critical" | "warning";
+  description: string;
+  is_active: boolean;
+  sort_order: number;
+  options: AlertResolutionOption[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AlertProblemTypeInput {
+  alert_code: string;
+  title: string;
+  category: AlertProblemCategory;
+  default_severity: "critical" | "warning";
+  description: string;
+  is_active: boolean;
+  sort_order: number;
+  options: AlertResolutionOptionInput[];
+}
+
+export type TelemetryCategory = "services" | "overview" | "linux" | "windows" | "network";
+export type TelemetryRangeKey = "15m" | "1h" | "6h" | "24h" | "7d" | "30d";
+export type MetricUnit = "percent" | "Bps" | "bps" | "seconds" | "ms" | "count" | "state";
+
+export interface TelemetrySeries {
+  key: string;
+  label: string;
+  device_id: number | null;
+  unit: MetricUnit;
+  last: number | null;
+  mean: number | null;
+  max: number | null;
+  values: Array<number | null>;
+}
+
+export interface TelemetryPanel {
+  id: string;
+  title: string;
+  subtitle: string;
+  unit: MetricUnit;
+  min_value: number | null;
+  max_value: number | null;
+  timestamps: number[];
+  series: TelemetrySeries[];
+}
+
+export interface DiskPartitionBar {
+  label: string;
+  device_name: string;
+  mount_or_volume: string;
+  used_percent: number;
+  used_gb?: number | null;
+  total_gb?: number | null;
+}
+
+export interface TelemetryServiceCard {
+  device_id: number;
+  service_name: string;
+  load_level: ServiceLoadLevel;
+  status_summary: string;
+  cpu_percent: number | null;
+  memory_percent: number | null;
+  storage_used_percent: number | null;
+  storage_used_gb: number | null;
+  storage_total_gb: number | null;
+  web_online: boolean | null;
+  web_latency_ms: number | null;
+  vm_name: string | null;
+  os_kind: "linux_server" | "windows_server" | "website" | null;
+  hypervisor_host: HypervisorHost | null;
+  address: string | null;
+  web_url: string | null;
+  partitions: DiskPartitionBar[];
+}
+
+export interface TelemetryDashboard {
+  available: boolean;
+  category: TelemetryCategory;
+  range_key: TelemetryRangeKey;
+  step_seconds: number;
+  start_unix: number;
+  end_unix: number;
+  checked_at: string;
+  panels: TelemetryPanel[];
+  services: TelemetryServiceCard[];
+  disk_bars: DiskPartitionBar[];
+  available_interfaces: string[];
+  message: string | null;
 }

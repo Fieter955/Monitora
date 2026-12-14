@@ -1,8 +1,17 @@
 "use client";
 
+import Image from "next/image";
 import {FormEvent, useEffect, useState} from "react";
 import {useRouter} from "next/navigation";
+import {
+  buttonClasses,
+  fieldClasses,
+  fieldLabelClasses,
+  formErrorClasses,
+  inputClasses,
+} from "@/components/ui";
 import {api, ApiError} from "@/lib/api";
+import {cn} from "@/lib/cn";
 import type {User} from "@/lib/types";
 
 export default function LoginPage() {
@@ -13,7 +22,9 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    api<User>("/auth/me").then(() => router.replace("/")).catch(() => undefined);
+    api<User>("/auth/me")
+      .then(() => router.replace("/"))
+      .catch(() => undefined);
   }, [router]);
 
   async function submit(event: FormEvent) {
@@ -35,42 +46,110 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="login-page">
-      <section className="login-intro" aria-labelledby="product-title">
-        <div className="login-brand">
-          <span className="brand-mark" aria-hidden="true"><span /></span>
-          <strong>Pantau Infrastruktur</strong>
+    <main className="min-h-screen grid grid-cols-[minmax(340px,0.9fr)_minmax(440px,1.1fr)] max-[820px]:grid-cols-1 bg-surface">
+      <section
+        className="flex flex-col justify-between p-12 lg:p-16 max-[820px]:min-h-[280px] max-[820px]:p-8 text-[#e6f1f8] bg-navy-950"
+        aria-labelledby="product-title"
+      >
+        <div className="flex items-center gap-3">
+          <Image
+            className="size-9 shrink-0 object-contain rounded-md"
+            src="/logo.jpg"
+            alt=""
+            width={36}
+            height={36}
+            priority
+          />
+          <div>
+            <strong className="block text-white text-[16px] font-semibold leading-none">
+              Monitora
+            </strong>
+            <span className="block text-[#9db5c6] text-[12px] leading-4 mt-1">
+              Balai Teknik Pantai
+            </span>
+          </div>
         </div>
-        <div className="login-copy">
-          <p>Layanan internal TI</p>
-          <h1 id="product-title">Kondisi layanan, terlihat dalam satu tempat.</h1>
-          <p>Pantau server, jaringan, dan layanan digital untuk membantu penanganan gangguan secara lebih cepat.</p>
+        <div className="max-w-[520px] my-8">
+          <p className="mb-3 text-[#6cc1ed] text-[13px] font-medium">
+            Portal Monitoring Infrastruktur
+          </p>
+          <h1
+            id="product-title"
+            className="m-0 text-white font-semibold text-[clamp(32px,4vw,48px)] max-[820px]:text-[32px] leading-[1.1] tracking-[-0.025em]"
+          >
+            Kondisi layanan, terlihat dalam satu tempat
+          </h1>
+          <p className="mt-4 mb-0 max-w-[440px] text-[#adc2d1] text-[15px] leading-6 max-[620px]:text-[14px]">
+            Pantau server, jaringan, dan layanan digital kantor untuk penanganan gangguan yang lebih
+            cepat.
+          </p>
         </div>
-        <p className="login-footnote">Akses terbatas untuk petugas yang berwenang.</p>
+        <p className="m-0 text-[#88a1b3] text-[12px] leading-4 max-[820px]:hidden">
+          Akses terbatas untuk petugas yang berwenang
+        </p>
       </section>
 
-      <section className="login-form-wrap" aria-labelledby="login-title">
-        <div className="login-card">
-          <h2 id="login-title">Masuk ke portal</h2>
-          <p>Gunakan akun internal yang diberikan administrator.</p>
-          <form onSubmit={submit}>
-            {error && <div className="form-error" role="alert">{error}</div>}
-            <div className="field">
-              <label htmlFor="username">Nama pengguna</label>
-              <input id="username" name="username" autoComplete="username" required minLength={3} value={username} onChange={(event) => setUsername(event.target.value)} />
+      <section
+        className="grid place-items-center p-8 max-[620px]:px-6 bg-canvas"
+        aria-labelledby="login-title"
+      >
+        <div className="w-[min(400px,100%)]">
+          <h2 id="login-title" className="m-0 text-[24px] font-semibold tracking-[-0.02em] text-ink-900">
+            Masuk ke portal
+          </h2>
+          <p className="mt-1.5 mb-6 text-ink-600 text-[14px] leading-5">
+            Gunakan akun internal dari administrator
+          </p>
+          <form onSubmit={submit} className="grid gap-4">
+            {error && (
+              <div className={formErrorClasses} role="alert">
+                {error}
+              </div>
+            )}
+            <div className={fieldClasses}>
+              <label htmlFor="username" className={fieldLabelClasses}>
+                Nama pengguna
+              </label>
+              <input
+                id="username"
+                name="username"
+                className={inputClasses}
+                autoComplete="username"
+                required
+                minLength={3}
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+              />
             </div>
-            <div className="field">
-              <label htmlFor="password">Kata sandi</label>
-              <input id="password" name="password" type="password" autoComplete="current-password" required minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} />
+            <div className={fieldClasses}>
+              <label htmlFor="password" className={fieldLabelClasses}>
+                Kata sandi
+              </label>
+              <input
+                id="password"
+                name="password"
+                className={inputClasses}
+                type="password"
+                autoComplete="current-password"
+                required
+                minLength={8}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
             </div>
-            <button className="button button-primary" type="submit" disabled={submitting}>
+            <button
+              className={cn(buttonClasses({variant: "primary"}), "w-full h-10 mt-2")}
+              type="submit"
+              disabled={submitting}
+            >
               {submitting ? "Memeriksa akun…" : "Masuk"}
             </button>
           </form>
-          <p className="login-help">Hubungi administrator TI jika akun terkunci atau kata sandi perlu diatur ulang.</p>
+          <p className="mt-6 pt-4 text-ink-500 border-t border-line text-[12px] leading-4">
+            Hubungi administrator TI jika akun terkunci atau kata sandi perlu diatur ulang
+          </p>
         </div>
       </section>
     </main>
   );
 }
-

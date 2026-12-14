@@ -1,253 +1,85 @@
-# 📍 Panduan Peta Lokasi & Denah Ruangan
+# 📍 Panduan Peta Lokasi, Site Plan & Denah Multi-Gedung (2D)
 
-> Dokumen ini menjelaskan **konsep**, **hierarki**, dan **langkah-langkah** pengisian data
-> pada halaman **Peta Lokasi** (`/peta`) di aplikasi Monitora.
+> Dokumen ini menjelaskan **konsep**, **hierarki lokasi**, **persiapan gambar denah 2D**,
+> serta langkah konfigurasi di halaman **Pencari Gangguan** (`/peta`) dan **Jalur Koneksi** (`/topologi`)
+> di aplikasi Monitora — khususnya untuk skenario **2 Gedung × 2 Lantai**.
 
 ---
 
-## 1. Konsep Dasar
+## 1. Konsep Dasar: 3 Lapisan 2D Terhubung
 
-Halaman Peta Lokasi berfungsi untuk memetakan **posisi fisik perangkat** jaringan
-(router, switch, CCTV, server, dsb.) ke dalam denah gedung. Tujuannya agar teknisi
-dapat langsung melihat perangkat mana yang bermasalah berdasarkan lokasi fisiknya,
-tanpa harus membaca detail jaringan terlebih dahulu.
+Monitora menggunakan standar operasional **2D bertingkat** (seperti *UniFi, Meraki, Cisco Catalyst Center, Zabbix, dan PRTG*) agar perangkat, ruangan, dan kabel mudah dibaca dalam sekejap tanpa saling menutupi (*zero occlusion*):
 
-### 1.1 Hierarki Lokasi
+```mermaid
+flowchart LR
+    S["1. Site Plan (Level Site)<br/>Letak Gedung A & B + Backbone Antar-Gedung"]
+    F["2. Denah Per Lantai (Level Lantai)<br/>Overlay Kabel + Chip Portal Lintas Lantai/Gedung + Mode 2 Lantai"]
+    T["3. Topologi Utuh (/topologi)<br/>Mode Gedung & Lantai dalam 1 Layar"]
 
-Sistem menggunakan hierarki **4 level** yang bersifat **wajib berurutan**:
+    S -- "Klik Gedung / Lantai" --> F
+    F -- "Klik Chip Portal (↑ Lt.2 / → Gd.B)" --> F
+    F -- "Lihat jalur" --> T
+    T -- "Lihat di denah" --> F
+```
+
+### 1.1 Hierarki Lokasi (4 Level Wajib Berurutan)
 
 ```
 Site  ──▶  Building (Gedung)  ──▶  Floor (Lantai)  ──▶  Room (Ruang)
 ```
 
-```mermaid
-graph TD
-    A["🏢 Site<br/>Kampus BBWS Serayu Opak"] --> B["🏗️ Building<br/>Balai Teknik Pantai"]
-    B --> C["📐 Floor<br/>Lantai 1"]
-    C --> D["🖥️ Room<br/>Ruang Server"]
-    C --> E["📋 Room<br/>Ruang Admin"]
-```
-
-| Level        | Keterangan                                              | Contoh                    |
-| ------------ | ------------------------------------------------------- | ------------------------- |
-| **Site**     | Kompleks/kampus terluar. Induk dari semua gedung.       | Kampus BBWS Serayu Opak   |
-| **Building** | Gedung fisik di dalam site.                             | Balai Teknik Pantai       |
-| **Floor**    | Lantai di dalam gedung. **Denah di-upload di sini.**    | Lantai 1                  |
-| **Room**     | Ruang di dalam lantai. **Perangkat di-assign di sini.** | Ruang Server, Ruang Admin |
+| Level        | Keterangan                                                                 | Contoh (2 Gedung × 2 Lantai)       |
+| ------------ | -------------------------------------------------------------------------- | ---------------------------------- |
+| **Site**     | Kompleks/kampus terluar. Bisa dipasangi **Site Plan 2D** + koordinat GPS.  | Kampus Balai Teknik Pantai         |
+| **Building** | Gedung fisik di dalam site. Posisinya dapat digeser di atas Site Plan.     | Gedung Utama, Gedung Laboratorium  |
+| **Floor**    | Lantai di dalam gedung. **Denah lantai di-upload di level ini.**           | Lantai 1, Lantai 2                 |
+| **Room**     | Ruang di dalam lantai. **Perangkat di-assign ke level ini.**               | Ruang Server, Ruang Rapat, Lobby   |
 
 > [!IMPORTANT]
-> **Denah (gambar) di-upload di level LANTAI, bukan per-ruang.**
-> Satu gambar denah lantai menunjukkan seluruh ruangan pada lantai tersebut.
-
-> [!IMPORTANT]
-> **Perangkat di-assign ke level RUANG.**
-> Setiap perangkat harus masuk ke salah satu ruang agar bisa diletakkan di denah.
+> **Siapkan maksimal 5 gambar denah 2D:**
+> - **1 gambar Site Plan** (tampak atas lokasi Gedung A & Gedung B) — diunggah di level **Site**.
+> - **4 gambar Denah Lantai** (masing-masing 1 untuk Gedung A Lt.1, Gedung A Lt.2, Gedung B Lt.1, Gedung B Lt.2) — diunggah di level **Lantai**.
 
 ---
 
-## 2. Alur Kerja Lengkap
+## 2. Tips Membuat Gambar Denah 2D yang Bersih
 
-### Langkah 1 — Buat Hierarki Lokasi
+Anda tidak perlu membuat model 3D. Gunakan alat gratis seperti **draw.io / diagrams.net** atau **Excalidraw**:
 
-Buka halaman `/peta`, lalu klik tombol **"Atur lokasi & denah"** di pojok kanan atas.
-
-#### 1a. Buat Site
-
-| Field  | Nilai                   |
-| ------ | ----------------------- |
-| Jenis  | `Site`                  |
-| Nama   | Kampus BBWS Serayu Opak |
-
-Klik **Tambah lokasi**.
-
-#### 1b. Buat Gedung
-
-| Field  | Nilai                   |
-| ------ | ----------------------- |
-| Jenis  | `Gedung`                |
-| Induk  | Kampus BBWS Serayu Opak |
-| Nama   | Balai Teknik Pantai     |
-
-Klik **Tambah lokasi**.
-
-#### 1c. Buat Lantai
-
-| Field  | Nilai               |
-| ------ | ------------------- |
-| Jenis  | `Lantai`            |
-| Induk  | Balai Teknik Pantai |
-| Nama   | Lantai 1            |
-
-Klik **Tambah lokasi**.
-
-#### 1d. Buat Ruang-ruang
-
-Ulangi untuk setiap ruang yang ada di lantai tersebut:
-
-| Field  | Ruang 1       | Ruang 2     |
-| ------ | ------------- | ----------- |
-| Jenis  | `Ruang`       | `Ruang`     |
-| Induk  | Lantai 1      | Lantai 1    |
-| Nama   | Ruang Server  | Ruang Admin |
-
-Klik **Tambah lokasi** untuk masing-masing.
+1. **Pakai warna netral dan minimalis:** latar putih/abu-abu sangat muda, dinding garis tipis abu-abu, tanpa warna blok mencolok atau furnitur berlebihan — supaya ikon status perangkat (**hijau / kuning / merah**) langsung terlihat jelas.
+2. **Cantumkan label nama ruangan** yang tegas agar petugas lapangan langsung mengenali area.
+3. **Ekspor ke PNG, JPG, atau WebP** (maksimal **10 MB**, disarankan lebar `1600–2400 px` agar tetap tajam saat di-zoom).
 
 ---
 
-### Langkah 2 — Upload Gambar Denah
+## 3. Alur Setup Lengkap (2 Gedung × 2 Lantai)
 
-Masih di panel **"Atur lokasi & denah"**:
+### Langkah 1 — Susun Struktur Lokasi
+Buka `/peta` lalu klik **"Atur lokasi & denah"** (khusus **Admin**):
 
-1. Di panel kiri (Lokasi), **klik "Lantai 1"** agar terpilih.
-2. Scroll ke bagian **"Unggah denah lokasi terpilih"**.
-3. Pilih file gambar denah lantai (format: **PNG, JPG, atau WebP**, maks **10 MB**).
-4. Klik **Unggah denah**.
+1. Buat **Site** (mis. `Kampus Balai Teknik Pantai`).
+2. Buat 2 **Gedung** di bawah Site tersebut (`Gedung A`, `Gedung B`).
+3. Buat 2 **Lantai** di bawah masing-masing gedung (`Lantai 1`, `Lantai 2`).
+4. Buat **Ruang** di bawah tiap lantai (mis. `Ruang Server`, `Ruang Administrasi`, `Koridor Lt. 2`, dst.).
 
-> [!TIP]
-> Gambar denah sebaiknya menunjukkan **seluruh tata letak lantai** beserta
-> semua ruangan di dalamnya. Gunakan gambar dengan resolusi tinggi agar
-> detail ruangan terlihat jelas saat diperbesar.
+### Langkah 2 — Unggah Site Plan & Denah Tiap Lantai
+Masih di panel **"Atur lokasi & denah"** pada bagian **Unggah denah (Site Plan / Lantai / Ruang)**:
 
-Setelah upload berhasil, tutup panel pengaturan. Anda akan melihat gambar denah
-muncul di panel tengah halaman.
+1. Pilih target lokasi pada dropdown (mis. `Site · Kampus ...` untuk Site Plan, lalu berturut-turut setiap `Lantai`).
+2. Pilih berkas PNG/JPG/WebP lalu klik **Unggah denah**.
+3. Setelah Site Plan terunggah, tutup panel, klik tab **Site Plan**, lalu **seret kartu Gedung A & Gedung B** ke posisi fisiknya di atas Site Plan (posisi otomatis tersimpan).
 
----
-
-### Langkah 3 — Assign Perangkat ke Ruang
-
-Buka halaman **Perangkat** (`/perangkat`), lalu edit setiap perangkat:
-
-1. Pada field **"Ruang"**, pilih ruang yang sesuai (misal: `Ruang Server`).
-2. Simpan perubahan.
-
-Perangkat yang sudah di-assign ke ruang akan muncul di panel **"Belum ditempatkan"**
-pada halaman Peta Lokasi.
+### Langkah 3 — Hubungkan Perangkat ke Ruang & Posisikan di Denah
+1. Di halaman **Perangkat** (`/perangkat`), pastikan setiap perangkat sudah di-assign ke **Ruang** yang tepat.
+2. Kembali ke `/peta`, pilih lantai tujuan dari **switcher cepat di atas kanvas**, klik perangkat di panel **Belum ditempatkan**, lalu klik titik posisinya di denah (atau seret ikon untuk menggeser).
+3. Perangkat satu rak yang sama dapat diisi field **Rak atau patokan bersama** (mis. `Rack 01`) agar tampil rapi sebagai satu marker bernomor.
 
 ---
 
-### Langkah 4 — Tempatkan Perangkat di Denah
+## 4. Fitur Navigasi & Pelacakan Lintas Lantai / Gedung
 
-Kembali ke halaman `/peta`:
-
-1. Di panel kiri, pastikan **"Lantai 1"** terpilih sehingga denah terlihat.
-2. Di panel kanan (**"Belum ditempatkan"**), klik perangkat yang ingin ditempatkan.
-3. **Klik pada posisi yang tepat** di gambar denah lantai.
-4. Perangkat akan muncul sebagai ikon di posisi tersebut.
-
-> [!TIP]
-> Anda juga bisa **drag & drop** perangkat dari panel kanan langsung ke
-> gambar denah. Perangkat yang sudah ditempatkan juga bisa di-drag untuk
-> memindahkan posisinya.
-
----
-
-## 3. Tampilan Akhir
-
-Setelah semua langkah selesai, halaman Peta Lokasi akan menampilkan:
-
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                    🗺️ Peta Google Maps (Interaktif)                 │
-│                    📐 Denah 1 Lantai 2 Ruangan                      │
-├────────────┬─────────────────────────────────┬───────────────────────┤
-│  LOKASI    │         DENAH LANTAI 1          │  BELUM DITEMPATKAN    │
-│            │                                 │                       │
-│  ▸ Site    │   ┌─────────┬─────────────┐     │  (kosong jika semua   │
-│    ▸ Gedung│   │  Ruang  │   Ruang     │     │   sudah dipetakan)    │
-│      ▸ Lt 1│   │  Server │   Admin     │     │                       │
-│        R.1 │   │  [SW]   │   [RT]      │     │                       │
-│        R.2 │   │  [SRV]  │   [AP]      │     │                       │
-│            │   └─────────┴─────────────┘     │                       │
-│            │                                 │                       │
-│            │  ● Sehat  ● Perhatian  ● Error  │                       │
-└────────────┴─────────────────────────────────┴───────────────────────┘
-```
-
----
-
-## 4. Status Perangkat di Denah
-
-Setiap perangkat yang ditempatkan di denah memiliki warna status:
-
-| Warna    | Status            | Keterangan                                |
-| -------- | ----------------- | ----------------------------------------- |
-| 🟢 Hijau | Sehat (Healthy)   | Perangkat online dan berfungsi normal.    |
-| 🟡 Kuning| Perlu Perhatian   | Ada warning, perlu dicek.                 |
-| 🔴 Merah | Bermasalah        | Perangkat offline atau ada error kritis.  |
-| ⚪ Abu   | Belum Diketahui   | Status belum bisa ditentukan.             |
-
-Klik ikon perangkat di denah untuk membuka **detail kesehatan** perangkat tersebut
-(drawer di sisi kanan).
-
----
-
-## 5. Mengganti Gambar Placeholder
-
-Saat ini, aplikasi menggunakan gambar placeholder untuk peta dan denah.
-Untuk menggantinya dengan gambar asli:
-
-### Peta Geografis
-Peta sudah menggunakan **Google Maps embed** yang interaktif. Jika ingin
-mengubah lokasi pencarian, edit file berikut:
-
-**File:** `frontend/app/peta/page.tsx`
-
-Cari baris:
-```tsx
-src="https://maps.google.com/maps?q=Balai%20Teknik%20Pantai&t=&z=15..."
-```
-
-Ganti `Balai%20Teknik%20Pantai` dengan nama lokasi atau koordinat yang diinginkan.
-
-### Denah Ruangan
-Ganti file gambar di:
-
-```
-frontend/public/denah-ruangan.jpg
-```
-
-Replace dengan gambar denah asli Anda (format JPG/PNG/WebP).
-
----
-
-## 6. Catatan Teknis
-
-> [!NOTE]
-> **Data Mock (Dummy)**
->
-> Jika database lokasi masih kosong, sistem akan menampilkan data contoh:
-> - Kampus BBWS Serayu Opak → Balai Teknik Pantai → Lantai 1 → Ruang Server & Ruang Admin
->
-> Data ini akan **otomatis hilang** begitu Anda menambahkan lokasi sungguhan
-> melalui fitur "Atur lokasi & denah". Data mock didefinisikan di
-> `frontend/app/peta/page.tsx` dalam fungsi `load()`.
-
-> [!WARNING]
-> **Hak Akses**
->
-> Hanya user dengan role **admin** yang bisa:
-> - Menambah/mengubah/menghapus lokasi
-> - Meng-upload denah
-> - Menempatkan perangkat di denah
->
-> User dengan role **viewer** hanya bisa melihat.
-
----
-
-## 7. FAQ
-
-### Q: Apakah saya harus upload denah per-ruang?
-**Tidak.** Upload 1 gambar denah per **lantai**. Gambar tersebut harus menunjukkan
-seluruh layout lantai termasuk semua ruangan.
-
-### Q: Bagaimana jika gedung punya banyak lantai?
-Buat beberapa entry `Lantai` (Lantai 1, Lantai 2, dst.) di bawah gedung yang sama.
-Upload denah untuk **masing-masing lantai**.
-
-### Q: Apa yang terjadi jika saya menghapus lantai?
-Lantai hanya bisa dihapus jika **tidak ada ruang** di dalamnya. Hapus semua
-ruang terlebih dahulu.
-
-### Q: Perangkat tidak muncul di panel "Belum ditempatkan"?
-Pastikan perangkat sudah di-assign ke **ruang** yang berada di bawah lantai
-yang sedang Anda pilih di panel kiri.
+1. **Switcher Cepat Gedung & Lantai:** Bar di atas denah menampilkan tombol `Site Plan`, tab tiap gedung, dan tab tiap lantai lengkap dengan dot warna status serta angka gangguan aktif.
+2. **Overlay Koneksi Intra-Lantai:** Aktifkan tombol **Tampilkan koneksi** untuk menggambar garis kabel antar-perangkat di lantai yang sama langsung di atas denah (mendukung zoom & pan).
+3. **Chip Portal Lintas Lantai / Gedung (`↑ Lt. 2`, `↓ Lt. 1`, `→ Gd. B`):** Jika sebuah switch/router memiliki uplink ke lantai atau gedung lain, chip portal otomatis muncul di bawah ikonnya. Klik chip tersebut untuk **melompat langsung** ke denah lantai/gedung tujuan dan menyorot perangkat lawannya.
+4. **Mode Bandingkan 2 Lantai:** Ketika gedung memiliki 2 lantai atau lebih, klik **Bandingkan 2 lantai** untuk melihat denah Lantai 1 dan Lantai 2 secara berdampingan dalam satu layar beserta daftar uplink antar-lantainya.
+5. **Topologi Terkelompok di `/topologi`:** Buka menu **Jalur Koneksi** lalu aktifkan mode tata letak **`Gedung & Lantai`** untuk melihat seluruh alur jaringan utuh dalam kotak Gedung dan Lantai sekaligus pembeda garis intra-lantai, antar-lantai, dan backbone antar-gedung. Klik perangkat → **Lihat di denah** untuk kembali ke titik fisiknya di `/peta`.

@@ -1,8 +1,33 @@
 from datetime import datetime
+from enum import StrEnum
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from models.location import LocationKind
+
+
+class MapElementKind(StrEnum):
+    ROOM = "room"
+    CORRIDOR = "corridor"
+    STAIRS = "stairs"
+    DOOR = "door"
+    TOILET = "toilet"
+    RACK = "rack"
+    LABEL = "label"
+    BUILDING = "building"
+    ROAD = "road"
+    PARKING = "parking"
+    GATE = "gate"
+    GREEN_ZONE = "green_zone"
+
+
+class MapShapeVariant(StrEnum):
+    RECT = "rect"
+    L_TOP_LEFT = "l_top_left"
+    L_TOP_RIGHT = "l_top_right"
+    L_BOTTOM_LEFT = "l_bottom_left"
+    L_BOTTOM_RIGHT = "l_bottom_right"
 
 
 class LocationBase(BaseModel):
@@ -13,19 +38,25 @@ class LocationBase(BaseModel):
     address: str = Field(default="", max_length=255)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+    map_x: float | None = Field(default=None, ge=0, le=100)
+    map_y: float | None = Field(default=None, ge=0, le=100)
 
 
 class LocationCreate(LocationBase):
-    pass
+    model_config = ConfigDict(extra="forbid")
 
 
 class LocationUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str | None = Field(default=None, min_length=1, max_length=160)
     parent_id: int | None = None
     sort_order: int | None = None
     address: str | None = Field(default=None, max_length=255)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+    map_x: float | None = Field(default=None, ge=0, le=100)
+    map_y: float | None = Field(default=None, ge=0, le=100)
 
 
 class LocationRead(LocationBase):
@@ -36,12 +67,56 @@ class LocationRead(LocationBase):
     updated_at: datetime
 
 
-class FloorplanRead(BaseModel):
+class MapElementItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    kind: MapElementKind
+    label: str = Field(default="", max_length=160)
+    category: str = Field(default="default", max_length=40)
+    shape: MapShapeVariant = MapShapeVariant.RECT
+    location_id: int | None = None
+    x: float = Field(ge=0, le=99)
+    y: float = Field(ge=0, le=99)
+    width: float = Field(ge=1, le=100)
+    height: float = Field(ge=1, le=100)
+    rotation: Literal[0, 90, 180, 270] = 0
+
+    @model_validator(mode="after")
+    def validate_bounds(self) -> Self:
+        if self.x + self.width > 100.5 or self.y + self.height > 100.5:
+            raise ValueError("Elemen peta melebihi batas kanvas (0-100)")
+        return self
+
+
+class MapLayoutUpsert(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    canvas_width: int = Field(default=1600, ge=800, le=4000)
+    canvas_height: int = Field(default=1000, ge=500, le=3000)
+    grid_size: int = Field(default=2, ge=1, le=10)
+    elements: list[MapElementItem] = Field(default_factory=list, max_length=300)
+
+
+class MapLayoutRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     location_id: int
-    filename: str
-    content_type: str
-    image_url: str
+    canvas_width: int
+    canvas_height: int
+    grid_size: int
+    elements: list[MapElementItem]
     updated_at: datetime
+
+
+class LocationDeviceRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    kind: str
+    address: str
+    floorplan_x: float | None
+    floorplan_y: float | None
+    monitoring_level: str

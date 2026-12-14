@@ -1,12 +1,20 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models.device import Device
+from models.device import Device, DeviceKind
 from models.location import Location
 from schemas.operations import ProblemLocatorRead
 from services.network import combine_reachability
 from services.network_sync import device_health
 from services.prometheus import prometheus_client
+
+SERVICE_KINDS = frozenset(
+    {
+        DeviceKind.LINUX_SERVER.value,
+        DeviceKind.WINDOWS_SERVER.value,
+        DeviceKind.WEBSITE.value,
+    }
+)
 
 
 def location_path(room_id: int | None, locations: dict[int, Location]) -> list[str]:
@@ -24,12 +32,11 @@ def location_path(room_id: int | None, locations: dict[int, Location]) -> list[s
     return result
 
 
-def list_problems(db: Session) -> list[ProblemLocatorRead]:
-    devices = list(
-        db.scalars(
-            select(Device).where(Device.archived_at.is_(None), Device.is_active.is_(True))
-        )
-    )
+def list_problems(db: Session, *, is_admin: bool = True) -> list[ProblemLocatorRead]:
+    query = select(Device).where(Device.archived_at.is_(None), Device.is_active.is_(True))
+    if not is_admin:
+        query = query.where(Device.kind.in_(SERVICE_KINDS))
+    devices = list(db.scalars(query))
     locations = {item.id: item for item in db.scalars(select(Location))}
     summary = prometheus_client.summary(devices)
     metric_status = {item.device_id: item.status for item in summary.devices}
@@ -41,9 +48,9 @@ def list_problems(db: Session) -> list[ProblemLocatorRead]:
         problems.append(
             ProblemLocatorRead(
                 device_id=device.id,
-                name=device.name,
-                kind=device.kind,
-                address=device.address,
+                name=device.name if is_admin else (device.web_name or device.name),
+                kind=device.kind if is_admin else DeviceKind.WEBSITE.value,
+                address=device.address if is_admin else "",
                 status=health.status,
                 issues=health.issues,
                 room_id=device.room_id,
