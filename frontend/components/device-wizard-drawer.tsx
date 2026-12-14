@@ -3,7 +3,29 @@
 import {FormEvent, useEffect, useState} from "react";
 import {Icon} from "@/components/icons";
 import {EmptyState, StatusBadge} from "@/components/status";
+import {
+  DrawerScrim,
+  Notice,
+  buttonClasses,
+  drawerBodyClasses,
+  drawerClasses,
+  drawerFooterClasses,
+  drawerFooterGroupClasses,
+  drawerHeaderClasses,
+  drawerSubtitleClasses,
+  drawerTitleClasses,
+  fieldClasses,
+  fieldFullClasses,
+  fieldHintClasses,
+  fieldLabelClasses,
+  formErrorClasses,
+  formGridClasses,
+  iconButtonClasses,
+  inputClasses,
+  textareaClasses,
+} from "@/components/ui";
 import {api, ApiError} from "@/lib/api";
+import {cn} from "@/lib/cn";
 import type {
   CredentialSecret,
   Device,
@@ -16,8 +38,8 @@ import type {
 } from "@/lib/types";
 
 export const kindLabels: Record<DeviceKind, string> = {
-  linux_server: "Server Linux",
-  windows_server: "Server Windows",
+  linux_server: "Server Fisik (Linux)",
+  windows_server: "Server Fisik (Windows)",
   router: "Router",
   switch: "Switch",
   access_point: "Access point",
@@ -48,6 +70,9 @@ const initialInput: DeviceInput = {
   isp_name: "",
   wan_if_name: "",
   wan_if_index: null,
+  web_name: "",
+  web_url: "",
+  hypervisor_host: "",
 };
 
 const wizardSteps = [
@@ -62,6 +87,11 @@ export interface DeviceWizardDrawerProps {
   onClose: () => void;
   onSaved: (message: string) => Promise<void>;
 }
+
+const wizardStackClasses = "grid gap-5";
+const wizardSectionClasses = "grid gap-[14px] [&+&]:pt-5 [&+&]:border-t [&+&]:border-line";
+const wizardSubsectionClasses =
+  "grid gap-3 px-4 py-[14px] bg-[#f8fafc] border border-line rounded-[6px]";
 
 /**
  * Drawer wizard tiga tahap untuk menambah atau mengubah konfigurasi perangkat dan fungsi port.
@@ -95,6 +125,9 @@ export function DeviceWizardDrawer({
           isp_name: device.isp_name,
           wan_if_name: device.wan_if_name,
           wan_if_index: device.wan_if_index,
+          web_name: device.web_name ?? "",
+          web_url: device.web_url ?? "",
+          hypervisor_host: device.hypervisor_host ?? "",
         }
       : initialInput,
   );
@@ -225,8 +258,11 @@ export function DeviceWizardDrawer({
         : await api<Device>("/devices", {method: "POST", body: JSON.stringify(payload)});
       setSavedDevice(stored);
       const result = await api<DiscoveryResult>(`/devices/${stored.id}/discover`, {method: "POST"});
-      if (form.prometheus_job === "icmp") {
-        await onSaved(`${stored.name} tersimpan dan monitoring ICMP telah diaktifkan.`);
+      if (
+        form.prometheus_job === "icmp" ||
+        ["linux_server", "windows_server", "website"].includes(form.kind)
+      ) {
+        await onSaved(`${stored.web_name || stored.name} tersimpan dan monitoring telah diaktifkan.`);
         return;
       }
       setDiscovery(result);
@@ -293,38 +329,66 @@ export function DeviceWizardDrawer({
 
   return (
     <>
-      <button className="drawer-scrim" type="button" aria-label="Tutup formulir" onClick={onClose} />
+      <DrawerScrim label="Tutup formulir" onClick={onClose} />
       <section
-        className="drawer drawer-wide drawer-wizard"
+        className={drawerClasses({wide: true})}
         role="dialog"
         aria-modal="true"
         aria-labelledby="device-form-title"
       >
-        <header className="drawer-header">
+        <header className={drawerHeaderClasses(true)}>
           <div>
-            <h2 id="device-form-title">{device ? "Edit perangkat" : "Tambah perangkat"}</h2>
-            <p>{headerSubtitle}</p>
+            <h2 id="device-form-title" className={drawerTitleClasses(true)}>
+              {device ? "Edit perangkat" : "Tambah perangkat"}
+            </h2>
+            <p className={drawerSubtitleClasses(true)}>{headerSubtitle}</p>
           </div>
-          <button className="icon-button" type="button" aria-label="Tutup" onClick={onClose}>
+          <button
+            className={iconButtonClasses()}
+            type="button"
+            aria-label="Tutup"
+            onClick={onClose}
+          >
             <Icon name="close" />
           </button>
         </header>
 
-        <ol className="wizard-steps" aria-label="Tahap konfigurasi">
+        <ol
+          className="shrink-0 grid grid-cols-3 m-0 px-6 max-[620px]:px-4 list-none bg-[#fafbfc] border-b border-line"
+          aria-label="Tahap konfigurasi"
+        >
           {wizardSteps.map((item) => {
-            const stateClass =
-              step === item.id ? "current" : step > item.id ? "completed" : "";
+            const isCurrent = step === item.id;
+            const isCompleted = step > item.id;
             const isDisabled = item.id === 3 && discovery === null;
             return (
-              <li key={item.id} className={stateClass}>
+              <li key={item.id} className="min-w-0">
                 <button
                   type="button"
-                  className="wizard-step-button"
-                  aria-current={step === item.id ? "step" : undefined}
+                  className={cn(
+                    "w-full inline-flex items-center justify-center gap-2 max-[620px]:gap-[6px] py-[11px] px-2 max-[620px]:py-[10px] max-[620px]:px-1 bg-transparent border-0 border-b-2 -mb-px text-[13px] max-[620px]:text-[12px] font-[650] cursor-pointer hover:enabled:text-ink-900 disabled:opacity-55 disabled:cursor-not-allowed",
+                    isCurrent
+                      ? "text-blue-700 border-b-blue-700"
+                      : isCompleted
+                        ? "text-ink-900 border-b-transparent"
+                        : "text-ink-500 border-b-transparent",
+                  )}
+                  aria-current={isCurrent ? "step" : undefined}
                   disabled={isDisabled}
                   onClick={() => goToStep(item.id)}
                 >
-                  <span className="wizard-step-index">{item.id}</span>
+                  <span
+                    className={cn(
+                      "size-5 shrink-0 grid place-items-center rounded-full text-[11px] font-extrabold",
+                      isCurrent
+                        ? "text-white bg-blue-700"
+                        : isCompleted
+                          ? "text-blue-700 bg-blue-100"
+                          : "text-ink-600 bg-[#e9eef2]",
+                    )}
+                  >
+                    {item.id}
+                  </span>
                   <span>{item.label}</span>
                 </button>
               </li>
@@ -332,10 +396,10 @@ export function DeviceWizardDrawer({
           })}
         </ol>
 
-        <div className="drawer-body">
+        <div className={drawerBodyClasses(true)}>
           <form id="device-wizard-form" onSubmit={handleFormSubmit}>
             {error && (
-              <div className="form-error" role="alert">
+              <div className={formErrorClasses} role="alert">
                 {error}
               </div>
             )}
@@ -378,9 +442,9 @@ export function DeviceWizardDrawer({
           </form>
         </div>
 
-        <footer className="drawer-footer">
+        <footer className={drawerFooterClasses}>
           <button
-            className="button"
+            className={buttonClasses()}
             type="button"
             onClick={
               step === 1
@@ -394,19 +458,27 @@ export function DeviceWizardDrawer({
             {step === 1 ? "Batal" : "Kembali"}
           </button>
 
-          <div className="drawer-footer-group">
+          <div className={drawerFooterGroupClasses}>
             {step === 1 && (
-              <button className="button button-primary" type="button" onClick={goToAccess}>
+              <button
+                className={buttonClasses({variant: "primary"})}
+                type="button"
+                onClick={goToAccess}
+              >
                 Lanjut ke akses
               </button>
             )}
             {step === 2 && (
               <>
-                <button className="button" type="button" onClick={() => void testConnection()}>
+                <button
+                  className={buttonClasses()}
+                  type="button"
+                  onClick={() => void testConnection()}
+                >
                   Uji koneksi
                 </button>
                 <button
-                  className="button button-primary"
+                  className={buttonClasses({variant: "primary"})}
                   type="submit"
                   form="device-wizard-form"
                   disabled={saving}
@@ -415,13 +487,15 @@ export function DeviceWizardDrawer({
                     ? "Menyimpan…"
                     : form.prometheus_job === "icmp"
                       ? "Simpan & aktifkan ICMP"
-                      : "Simpan & temukan port"}
+                      : ["linux_server", "windows_server", "website"].includes(form.kind)
+                        ? "Simpan layanan"
+                        : "Simpan & temukan port"}
                 </button>
               </>
             )}
             {step === 3 && (
               <button
-                className="button button-primary"
+                className={buttonClasses({variant: "primary"})}
                 type="button"
                 onClick={() => void finish()}
                 disabled={saving}
@@ -433,6 +507,25 @@ export function DeviceWizardDrawer({
         </footer>
       </section>
     </>
+  );
+}
+
+function SectionHead({
+  id,
+  title,
+  description,
+}: {
+  id: string;
+  title: string;
+  description: string;
+}) {
+  return (
+    <div>
+      <h3 id={id} className="m-0 text-ink-900 text-[14px] font-[750]">
+        {title}
+      </h3>
+      <p className="mt-[2px] mb-0 text-ink-500 text-[12px]">{description}</p>
+    </div>
   );
 }
 
@@ -448,40 +541,52 @@ function IdentityStep({
   changeKind: (kind: DeviceKind) => void;
 }) {
   return (
-    <div className="wizard-stack">
-      <section className="wizard-section" aria-labelledby="identity-section-title">
-        <div className="wizard-section-head">
-          <h3 id="identity-section-title">Identitas &amp; jaringan</h3>
-          <p>Informasi utama perangkat dan alamat jaringan yang dipantau.</p>
-        </div>
-        <div className="form-grid">
-          <div className="field field-full">
-            <label htmlFor="name">Nama perangkat</label>
+    <div className={wizardStackClasses}>
+      <section className={wizardSectionClasses} aria-labelledby="identity-section-title">
+        <SectionHead
+          id="identity-section-title"
+          title="Identitas & jaringan"
+          description="Informasi utama perangkat dan alamat jaringan yang dipantau."
+        />
+        <div className={formGridClasses}>
+          <div className={cn(fieldClasses, fieldFullClasses)}>
+            <label htmlFor="name" className={fieldLabelClasses}>
+              Nama perangkat
+            </label>
             <input
               id="name"
+              className={inputClasses}
               required
               value={form.name}
               onChange={(event) => setField("name", event.target.value)}
             />
           </div>
-          <div className="field">
-            <label htmlFor="kind">Jenis</label>
+          <div className={fieldClasses}>
+            <label htmlFor="kind" className={fieldLabelClasses}>
+              Jenis
+            </label>
             <select
               id="kind"
+              className={inputClasses}
               value={form.kind}
               onChange={(event) => changeKind(event.target.value as DeviceKind)}
             >
-              {Object.entries(kindLabels).map(([value, label]) => (
-                <option value={value} key={value}>
-                  {label}
-                </option>
-              ))}
+              {Object.entries(kindLabels)
+                .filter(([value]) => value !== "website")
+                .map(([value, label]) => (
+                  <option value={value} key={value}>
+                    {label}
+                  </option>
+                ))}
             </select>
           </div>
-          <div className="field">
-            <label htmlFor="network-role">Peran jaringan</label>
+          <div className={fieldClasses}>
+            <label htmlFor="network-role" className={fieldLabelClasses}>
+              Peran jaringan
+            </label>
             <select
               id="network-role"
+              className={inputClasses}
               value={form.network_role}
               onChange={(event) =>
                 setField("network_role", event.target.value as DeviceInput["network_role"])
@@ -493,10 +598,13 @@ function IdentityStep({
               <option value="endpoint">Perangkat akhir</option>
             </select>
           </div>
-          <div className="field">
-            <label htmlFor="address">IP atau hostname</label>
+          <div className={fieldClasses}>
+            <label htmlFor="address" className={fieldLabelClasses}>
+              IP atau hostname
+            </label>
             <input
               id="address"
+              className={inputClasses}
               required
               value={form.address}
               onChange={(event) => {
@@ -505,10 +613,13 @@ function IdentityStep({
               }}
             />
           </div>
-          <div className="field">
-            <label htmlFor="asset-tag">Label aset</label>
+          <div className={fieldClasses}>
+            <label htmlFor="asset-tag" className={fieldLabelClasses}>
+              Label aset
+            </label>
             <input
               id="asset-tag"
+              className={inputClasses}
               value={form.asset_tag ?? ""}
               onChange={(event) => setField("asset_tag", event.target.value || null)}
               placeholder="SW-RS-01"
@@ -517,16 +628,20 @@ function IdentityStep({
         </div>
       </section>
 
-      <section className="wizard-section" aria-labelledby="physical-section-title">
-        <div className="wizard-section-head">
-          <h3 id="physical-section-title">Lokasi fisik &amp; catatan</h3>
-          <p>Memudahkan tim teknisi menemukan perangkat saat terjadi gangguan.</p>
-        </div>
-        <div className="form-grid">
-          <div className="field field-full">
-            <label htmlFor="room">Ruang</label>
+      <section className={wizardSectionClasses} aria-labelledby="physical-section-title">
+        <SectionHead
+          id="physical-section-title"
+          title="Lokasi fisik & catatan"
+          description="Memudahkan tim teknisi menemukan perangkat saat terjadi gangguan."
+        />
+        <div className={formGridClasses}>
+          <div className={cn(fieldClasses, fieldFullClasses)}>
+            <label htmlFor="room" className={fieldLabelClasses}>
+              Ruang
+            </label>
             <select
               id="room"
+              className={inputClasses}
               value={form.room_id ?? ""}
               onChange={(event) =>
                 setField("room_id", event.target.value ? Number(event.target.value) : null)
@@ -542,37 +657,49 @@ function IdentityStep({
                 ))}
             </select>
           </div>
-          <div className="field">
-            <label htmlFor="physical-group">Rak atau patokan</label>
+          <div className={fieldClasses}>
+            <label htmlFor="physical-group" className={fieldLabelClasses}>
+              Rak atau patokan
+            </label>
             <input
               id="physical-group"
+              className={inputClasses}
               value={form.physical_group}
               onChange={(event) => setField("physical_group", event.target.value)}
               placeholder="Rack 01 / Koridor timur"
             />
           </div>
-          <div className="field">
-            <label htmlFor="physical-position">Posisi fisik</label>
+          <div className={fieldClasses}>
+            <label htmlFor="physical-position" className={fieldLabelClasses}>
+              Posisi fisik
+            </label>
             <input
               id="physical-position"
+              className={inputClasses}
               value={form.physical_position}
               onChange={(event) => setField("physical_position", event.target.value)}
               placeholder="U12 / plafon dekat pintu"
             />
           </div>
-          <div className="field field-full">
-            <label htmlFor="location-label">Keterangan posisi lama</label>
+          <div className={cn(fieldClasses, fieldFullClasses)}>
+            <label htmlFor="location-label" className={fieldLabelClasses}>
+              Keterangan posisi lama
+            </label>
             <input
               id="location-label"
+              className={inputClasses}
               value={form.location}
               onChange={(event) => setField("location", event.target.value)}
               placeholder="Opsional untuk kompatibilitas data lama"
             />
           </div>
-          <div className="field field-full">
-            <label htmlFor="notes">Catatan</label>
+          <div className={cn(fieldClasses, fieldFullClasses)}>
+            <label htmlFor="notes" className={fieldLabelClasses}>
+              Catatan
+            </label>
             <textarea
               id="notes"
+              className={textareaClasses}
               value={form.notes}
               onChange={(event) => setField("notes", event.target.value)}
             />
@@ -598,32 +725,41 @@ function AccessStep({
 }) {
   const network = ["router", "switch", "access_point"].includes(form.kind);
   return (
-    <div className="wizard-stack">
-      <section className="wizard-section" aria-labelledby="monitoring-section-title">
-        <div className="wizard-section-head">
-          <h3 id="monitoring-section-title">Pengaturan monitoring</h3>
-          <p>Tentukan alamat target dan metode pengambilan metrik perangkat.</p>
-        </div>
-        <div className="form-grid">
-          <div className="field field-full">
-            <label htmlFor="target">Target monitoring</label>
+    <div className={wizardStackClasses}>
+      <section className={wizardSectionClasses} aria-labelledby="monitoring-section-title">
+        <SectionHead
+          id="monitoring-section-title"
+          title="Pengaturan monitoring"
+          description="Tentukan alamat target dan metode pengambilan metrik perangkat."
+        />
+        <div className={formGridClasses}>
+          <div className={cn(fieldClasses, fieldFullClasses)}>
+            <label htmlFor="target" className={fieldLabelClasses}>
+              Target monitoring
+            </label>
             <input
               id="target"
+              className={inputClasses}
               required
               value={form.prometheus_target}
               onChange={(event) => setField("prometheus_target", event.target.value)}
             />
-            <small>
+            <small className={fieldHintClasses}>
               {form.kind === "linux_server"
                 ? "Contoh: 10.0.0.1:9100"
-                : "Biasanya sama dengan IP perangkat."}
+                : form.kind === "windows_server"
+                  ? "Contoh: 10.0.0.2:9182"
+                  : "Biasanya sama dengan IP perangkat."}
             </small>
           </div>
           {network ? (
-            <div className="field field-full">
-              <label htmlFor="job">Metode monitoring</label>
+            <div className={cn(fieldClasses, fieldFullClasses)}>
+              <label htmlFor="job" className={fieldLabelClasses}>
+                Metode monitoring
+              </label>
               <select
                 id="job"
+                className={inputClasses}
                 value={form.prometheus_job}
                 onChange={(event) => {
                   const job = event.target.value;
@@ -636,10 +772,13 @@ function AccessStep({
               </select>
             </div>
           ) : (
-            <div className="field field-full">
-              <label htmlFor="job">Job</label>
+            <div className={cn(fieldClasses, fieldFullClasses)}>
+              <label htmlFor="job" className={fieldLabelClasses}>
+                Job
+              </label>
               <input
                 id="job"
+                className={inputClasses}
                 required
                 value={form.prometheus_job}
                 onChange={(event) => setField("prometheus_job", event.target.value)}
@@ -648,45 +787,52 @@ function AccessStep({
           )}
         </div>
 
-        <div className="wizard-toggle-row">
+        <div className="flex items-start gap-[10px] px-[14px] py-3 bg-[#f8fafc] border border-line rounded-[6px]">
           <input
             id="active"
             type="checkbox"
+            className="size-[18px] mt-[2px] shrink-0 accent-blue-700"
             checked={form.is_active}
             onChange={(event) => setField("is_active", event.target.checked)}
           />
-          <div>
-            <label htmlFor="active">Aktifkan monitoring</label>
-            <small>Perangkat dimasukkan ke jadwal pemeriksaan dan pelaporan status otomatis.</small>
+          <div className="grid gap-[2px]">
+            <label
+              htmlFor="active"
+              className="text-ink-900 text-[13.5px] font-[650] cursor-pointer"
+            >
+              Aktifkan monitoring
+            </label>
+            <small className="text-ink-500 text-[12px] leading-[1.4]">
+              Perangkat dimasukkan ke jadwal pemeriksaan dan pelaporan status otomatis.
+            </small>
           </div>
         </div>
 
         {network && form.prometheus_job === "icmp" && (
-          <div className="notice wizard-notice">
-            <span className="notice-mark">i</span>
-            <div>
-              <strong>Monitoring tanpa SNMP</strong>
-              <p>
-                Monitora akan memeriksa online/offline dan latensi melalui ICMP. Port, klien Wi-Fi,
-                dan metrik internal tidak tersedia.
-              </p>
-            </div>
-          </div>
+          <Notice
+            compact
+            title="Monitoring tanpa SNMP"
+            description="Monitora akan memeriksa online/offline dan latensi melalui ICMP. Port, klien Wi-Fi, dan metrik internal tidak tersedia."
+          />
         )}
       </section>
 
       {form.kind === "cctv" && (
-        <section className="wizard-section" aria-labelledby="cctv-section-title">
-          <div className="wizard-section-head">
-            <h3 id="cctv-section-title">Akses kamera CCTV</h3>
-            <p>Digunakan untuk verifikasi stream RTSP dan status kamera.</p>
-          </div>
-          <div className="wizard-subsection">
-            <div className="form-grid">
-              <div className="field field-full">
-                <label htmlFor="stream">URL stream RTSP</label>
+        <section className={wizardSectionClasses} aria-labelledby="cctv-section-title">
+          <SectionHead
+            id="cctv-section-title"
+            title="Akses kamera CCTV"
+            description="Digunakan untuk verifikasi stream RTSP dan status kamera."
+          />
+          <div className={wizardSubsectionClasses}>
+            <div className={formGridClasses}>
+              <div className={cn(fieldClasses, fieldFullClasses)}>
+                <label htmlFor="stream" className={fieldLabelClasses}>
+                  URL stream RTSP
+                </label>
                 <input
                   id="stream"
+                  className={inputClasses}
                   required
                   value={form.stream_url}
                   onChange={(event) => setField("stream_url", event.target.value)}
@@ -712,17 +858,21 @@ function AccessStep({
       )}
 
       {network && form.prometheus_job === "snmp" && (
-        <section className="wizard-section" aria-labelledby="snmp-section-title">
-          <div className="wizard-section-head">
-            <h3 id="snmp-section-title">Kredensial SNMP</h3>
-            <p>Isi hanya jika ingin memperbarui community atau kredensial akses yang tersimpan.</p>
-          </div>
-          <div className="wizard-subsection">
-            <div className="form-grid">
-              <div className="field">
-                <label htmlFor="snmp-kind">Versi SNMP</label>
+        <section className={wizardSectionClasses} aria-labelledby="snmp-section-title">
+          <SectionHead
+            id="snmp-section-title"
+            title="Kredensial SNMP"
+            description="Isi hanya jika ingin memperbarui community atau kredensial akses yang tersimpan."
+          />
+          <div className={wizardSubsectionClasses}>
+            <div className={formGridClasses}>
+              <div className={fieldClasses}>
+                <label htmlFor="snmp-kind" className={fieldLabelClasses}>
+                  Versi SNMP
+                </label>
                 <select
                   id="snmp-kind"
+                  className={inputClasses}
                   value={credential.kind}
                   onChange={(event) =>
                     setCredential((current) => ({
@@ -780,15 +930,7 @@ function AccessStep({
         </section>
       )}
 
-      {testResult && (
-        <div className="notice wizard-notice">
-          <span className="notice-mark">i</span>
-          <div>
-            <strong>Hasil pemeriksaan</strong>
-            <p>{testResult}</p>
-          </div>
-        </div>
-      )}
+      {testResult && <Notice compact title="Hasil pemeriksaan" description={testResult} />}
     </div>
   );
 }
@@ -807,10 +949,13 @@ function SecretField({
   password?: boolean;
 }) {
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
+    <div className={fieldClasses}>
+      <label htmlFor={id} className={fieldLabelClasses}>
+        {label}
+      </label>
       <input
         id={id}
+        className={inputClasses}
         type={password ? "password" : "text"}
         value={value ?? ""}
         onChange={(event) => onChange(event.target.value)}
@@ -864,41 +1009,41 @@ function PortConfirmation({
   }
 
   return (
-    <div className="wizard-stack">
-      <div
-        className={`notice wizard-notice ${
-          discovery.state === "unavailable" ? "notice-warning" : ""
-        }`}
-      >
-        <span className="notice-mark">i</span>
-        <div>
-          <strong>
-            {discovery.state === "ready" ? "Discovery selesai" : "Discovery sebagian"}
-          </strong>
-          <p>{discovery.message}</p>
-        </div>
-      </div>
+    <div className={wizardStackClasses}>
+      <Notice
+        compact
+        tone={discovery.state === "unavailable" ? "warning" : "info"}
+        title={discovery.state === "ready" ? "Discovery selesai" : "Discovery sebagian"}
+        description={discovery.message}
+      />
 
       {gateway && (
-        <section className="wizard-subsection" aria-labelledby="gateway-isp-title">
-          <div className="wizard-section-head">
-            <h3 id="gateway-isp-title">Koneksi ISP (Gateway)</h3>
-            <p>Menandai interface WAN utama agar status konektivitas internet terbaca akurat.</p>
-          </div>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="isp-name">Nama ISP</label>
+        <section className={wizardSubsectionClasses} aria-labelledby="gateway-isp-title">
+          <SectionHead
+            id="gateway-isp-title"
+            title="Koneksi ISP (Gateway)"
+            description="Menandai interface WAN utama agar status konektivitas internet terbaca akurat."
+          />
+          <div className={formGridClasses}>
+            <div className={fieldClasses}>
+              <label htmlFor="isp-name" className={fieldLabelClasses}>
+                Nama ISP
+              </label>
               <input
                 id="isp-name"
+                className={inputClasses}
                 value={ispName}
                 onChange={(event) => setIspName(event.target.value)}
                 placeholder="Contoh: Telkom"
               />
             </div>
-            <div className="field">
-              <label htmlFor="wan-interface">Interface penerima ISP</label>
+            <div className={fieldClasses}>
+              <label htmlFor="wan-interface" className={fieldLabelClasses}>
+                Interface penerima ISP
+              </label>
               <select
                 id="wan-interface"
+                className={inputClasses}
                 value={wanIfIndex ?? ""}
                 onChange={(event) => {
                   if (!event.target.value) {
@@ -924,7 +1069,7 @@ function PortConfirmation({
                     );
                   })}
               </select>
-              <small>
+              <small className={fieldHintClasses}>
                 Pilih port MikroTik yang menerima koneksi ISP, misalnya ether1 atau pppoe-out1.
               </small>
             </div>
@@ -938,18 +1083,20 @@ function PortConfirmation({
           description="Simpan perangkat dan audit kembali setelah mesin monitoring tersedia."
         />
       ) : (
-        <section className="port-section" aria-labelledby="port-list-heading">
-          <div className="port-list-toolbar">
-            <div className="port-list-title">
-              <h3 id="port-list-heading">Daftar port</h3>
-              <span className="port-list-summary">
+        <section className="grid gap-[10px]" aria-labelledby="port-list-heading">
+          <div className="flex items-baseline justify-between gap-3 flex-wrap">
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <h3 id="port-list-heading" className="m-0 text-ink-900 text-[14px] font-[750]">
+                Daftar port
+              </h3>
+              <span className="text-ink-500 text-[12px] tabular-nums">
                 {discovery.ports.length} port · {activeCount} aktif · {downCount} kosong/down
               </span>
             </div>
             {activeCount > 0 && (
               <button
                 type="button"
-                className="port-quick-action"
+                className="py-[2px] px-0 text-blue-700 bg-transparent border-0 text-[12px] font-bold cursor-pointer hover:underline hover:underline-offset-[3px]"
                 onClick={markActiveAsRequired}
               >
                 Tandai aktif sebagai wajib
@@ -957,13 +1104,16 @@ function PortConfirmation({
             )}
           </div>
 
-          <div className="port-config-table">
-            <div className="port-config-head" aria-hidden="true">
+          <div className="border border-line rounded-[6px] bg-white overflow-hidden">
+            <div
+              className="grid grid-cols-[minmax(0,1fr)_124px_156px] max-[620px]:hidden gap-3 items-center px-[14px] py-[9px] text-ink-600 bg-[#f2f5f7] border-b border-line-strong text-[11px] font-[750] tracking-[0.04em] uppercase"
+              aria-hidden="true"
+            >
               <span>Interface</span>
               <span>Status link</span>
               <span>Fungsi port</span>
             </div>
-            <div className="port-config-list">
+            <div className="grid">
               {discovery.ports.map((port) => (
                 <PortConfigRow
                   key={port.id}
@@ -999,28 +1149,38 @@ function PortConfigRow({
   const meta = [description, speed].filter(Boolean).join(" · ");
 
   return (
-    <div className="port-config">
-      <div className="port-config-identity">
-        <div className="port-config-name-row">
-          <strong className="port-config-name" title={port.name}>
+    <div className="grid grid-cols-[minmax(0,1fr)_124px_156px] max-[620px]:grid-cols-[minmax(0,1fr)_auto] gap-3 max-[620px]:gap-x-[10px] max-[620px]:gap-y-2 items-center px-[14px] py-[10px] max-[620px]:px-3 max-[620px]:py-[11px] border-b border-line last:border-b-0 transition-colors duration-120 hover:bg-[#f8fafb]">
+      <div className="min-w-0 flex flex-col gap-[2px]">
+        <div className="flex items-center gap-[6px] min-w-0">
+          <strong
+            className="text-ink-900 text-[13.5px] font-[650] leading-[1.3] overflow-hidden text-ellipsis whitespace-nowrap"
+            title={port.name}
+          >
             {port.name}
           </strong>
-          {isWan && <span className="port-wan-tag">WAN</span>}
+          {isWan && (
+            <span className="shrink-0 px-[6px] py-[1px] text-blue-700 bg-blue-50 border border-[#bddaf0] rounded-[3px] text-[10px] font-extrabold tracking-[0.04em] leading-[1.4]">
+              WAN
+            </span>
+          )}
         </div>
         {meta && (
-          <span className="port-config-meta" title={meta}>
+          <span
+            className="text-ink-500 text-[12px] leading-[1.3] overflow-hidden text-ellipsis whitespace-nowrap tabular-nums"
+            title={meta}
+          >
             {meta}
           </span>
         )}
       </div>
-      <div className="port-config-status">
+      <div className="flex items-center justify-start min-w-0">
         <StatusBadge
           status={port.oper_status === "up" ? "online" : "unknown"}
           label={port.oper_status === "up" ? "Sedang aktif" : "Kosong/down"}
         />
       </div>
       <select
-        className="port-mode-select"
+        className="w-full max-[620px]:col-span-full h-[34px] px-[10px] text-ink-900 bg-white border border-line-strong rounded-[5px] text-[13px] font-medium cursor-pointer hover:border-[#7e8f9b] focus-visible:outline-none focus-visible:border-blue-700 focus-visible:shadow-[0_0_0_3px_rgba(18,97,160,0.14)]"
         aria-label={`Fungsi ${port.name}`}
         value={mode}
         onChange={(event) => onChange(event.target.value as PortExpectation)}

@@ -4,20 +4,78 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from core.exceptions import DuplicateDataError, NotFoundError, UnprocessableEntityError
+from core.exceptions import (
+    DuplicateDataError,
+    ForbiddenError,
+    NotFoundError,
+    UnprocessableEntityError,
+)
 from core.security import encrypt_credentials
 from models.credential import CredentialProfile
-from models.device import Device
+from models.device import Device, DeviceKind, NetworkRole
 from models.location import Location, LocationKind
 from schemas.credential import CredentialSecret
-from schemas.device import BulkPlacementUpdate, DeviceCreate, DeviceUpdate
+from schemas.device import BulkPlacementUpdate, DeviceCreate, DeviceRead, DeviceUpdate
 from services.network_sync import clear_legacy_observation
 
+SERVICE_KINDS = frozenset(
+    {
+        DeviceKind.LINUX_SERVER.value,
+        DeviceKind.WINDOWS_SERVER.value,
+        DeviceKind.WEBSITE.value,
+    }
+)
 
-def list_devices(db: Session) -> list[Device]:
-    return list(
-        db.scalars(select(Device).where(Device.archived_at.is_(None)).order_by(Device.name))
+
+def redact_device_for_viewer(device: Device) -> DeviceRead:
+    """Samarkan metadata infrastruktur sensitif (OS, IP, Hypervisor) untuk role viewer."""
+    service_name = device.web_name or device.name
+    kind = (
+        DeviceKind.WEBSITE
+        if device.kind in {DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}
+        else DeviceKind(device.kind)
     )
+    return DeviceRead(
+        id=device.id,
+        name=service_name,
+        kind=kind,
+        address="",
+        location=device.location,
+        prometheus_job="",
+        prometheus_target="",
+        notes=device.notes,
+        is_active=device.is_active,
+        room_id=device.room_id,
+        credential_profile_id=None,
+        librenms_device_id=None,
+        capabilities={},
+        monitoring_level=device.monitoring_level,
+        stream_url="",
+        floorplan_x=device.floorplan_x,
+        floorplan_y=device.floorplan_y,
+        asset_tag=device.asset_tag,
+        physical_group=device.physical_group,
+        physical_position=device.physical_position,
+        network_role=NetworkRole(device.network_role),
+        isp_name="",
+        wan_if_name="",
+        wan_if_index=None,
+        web_name=service_name,
+        web_url="",
+        hypervisor_host="",
+        last_seen_at=device.last_seen_at,
+        archived_at=device.archived_at,
+        created_at=device.created_at,
+        updated_at=device.updated_at,
+    )
+
+
+def list_devices(db: Session, *, is_admin: bool = True) -> list[Device] | list[DeviceRead]:
+    query = select(Device).where(Device.archived_at.is_(None)).order_by(Device.name)
+    if not is_admin:
+        query = query.where(Device.kind.in_(SERVICE_KINDS))
+        return [redact_device_for_viewer(device) for device in db.scalars(query)]
+    return list(db.scalars(query))
 
 
 def bulk_place_devices(payload: BulkPlacementUpdate, db: Session) -> list[Device]:
@@ -114,6 +172,17 @@ def get_device_or_404(device_id: int, db: Session) -> Device:
     if device is None or device.archived_at is not None:
         raise NotFoundError("Perangkat tidak ditemukan")
     return device
+
+
+def get_device_for_user(
+    device_id: int, db: Session, *, is_admin: bool = True
+) -> Device | DeviceRead:
+    device = get_device_or_404(device_id, db)
+    if is_admin:
+        return device
+    if device.kind not in SERVICE_KINDS:
+        raise ForbiddenError("Detail perangkat infrastruktur hanya untuk administrator")
+    return redact_device_for_viewer(device)
 
 
 def update_device(device_id: int, payload: DeviceUpdate, db: Session) -> Device:

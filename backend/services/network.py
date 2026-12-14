@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from core.config import settings
 from core.exceptions import (
+    ForbiddenError,
     NotFoundError,
     ServiceUnavailableError,
     UnprocessableEntityError,
@@ -364,13 +365,21 @@ def update_port_expectations(
     return device_health(device, db)
 
 
-def get_device_health(device_id: int, db: Session) -> DeviceHealthRead:
+def get_device_health(device_id: int, db: Session, *, is_admin: bool = True) -> DeviceHealthRead:
     device = get_device_or_404(device_id, db)
+    if not is_admin and device.kind not in {
+        DeviceKind.LINUX_SERVER.value,
+        DeviceKind.WINDOWS_SERVER.value,
+        DeviceKind.WEBSITE.value,
+    }:
+        raise ForbiddenError("Akses detail perangkat ini hanya untuk administrator")
     health = device_health(device, db)
     if health.status == "unknown":
         summary = prometheus_client.summary([device])
         metric_status = summary.devices[0].status if summary.devices else None
         health = combine_reachability(health, metric_status)
+    if not is_admin:
+        health.ports = []
     return health
 
 
@@ -431,18 +440,22 @@ def find_gateway_path_ids(
     return path_ids, True
 
 
-def _build_topology_nodes(devices: list[Device], db: Session) -> list[TopologyNode]:
+def _build_topology_nodes(
+    devices: list[Device], db: Session, *, is_admin: bool = True
+) -> list[TopologyNode]:
     prometheus_summary = prometheus_client.summary(devices)
     prometheus_status = {item.device_id: item.status for item in prometheus_summary.devices}
     nodes: list[TopologyNode] = []
     for device in devices:
         health = combine_reachability(device_health(device, db), prometheus_status.get(device.id))
+        node_name = device.name if is_admin else (device.web_name or device.name)
+        node_kind = DeviceKind(device.kind) if is_admin else DeviceKind.WEBSITE
         nodes.append(
             TopologyNode(
                 id=device.id,
-                name=device.name,
-                kind=DeviceKind(device.kind),
-                address=device.address,
+                name=node_name,
+                kind=node_kind,
+                address=device.address if is_admin else "",
                 room_id=device.room_id,
                 location=device.location,
                 status=health.status,
@@ -488,14 +501,26 @@ def get_topology(
     room_id: int | None = None,
     focus_device_id: int | None = None,
     scope: Literal["all", "neighbors", "path"] = "all",
+    *,
+    is_admin: bool = True,
 ) -> TopologyRead:
     query = select(Device).where(Device.archived_at.is_(None), Device.is_active.is_(True))
+    if not is_admin:
+        query = query.where(
+            Device.kind.in_(
+                {
+                    DeviceKind.LINUX_SERVER.value,
+                    DeviceKind.WINDOWS_SERVER.value,
+                    DeviceKind.WEBSITE.value,
+                }
+            )
+        )
     if room_id is not None:
         query = query.where(Device.room_id == room_id)
     devices = list(db.scalars(query.order_by(Device.name)))
     device_ids = {device.id for device in devices}
-    nodes = _build_topology_nodes(devices, db)
-    edges = _build_topology_edges(device_ids, db)
+    nodes = _build_topology_nodes(devices, db, is_admin=is_admin)
+    edges = _build_topology_edges(device_ids, db) if is_admin else []
     path_complete: bool | None = None
     if focus_device_id is not None:
         if focus_device_id not in device_ids:

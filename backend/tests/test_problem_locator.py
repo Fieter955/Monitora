@@ -151,3 +151,63 @@ def test_focused_topology_returns_gateway_path(admin_client):
         "Hub Utama",
         "Komputer 2",
     }
+
+
+def test_building_site_plan_coordinates_validation(admin_client):
+    _, building, _, _ = create_location_tree(admin_client, " Peta")
+    updated = admin_client.patch(
+        f"/api/v1/locations/{building['id']}",
+        json={"map_x": 32.5, "map_y": 60.0},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["map_x"] == 32.5
+    assert updated.json()["map_y"] == 60.0
+
+    invalid = admin_client.patch(
+        f"/api/v1/locations/{building['id']}",
+        json={"map_x": 120.0},
+    )
+    assert invalid.status_code == 422
+
+
+def test_moving_device_between_rooms_updates_location_path(admin_client):
+    _, _, floor, room_a = create_location_tree(admin_client, " Pindah")
+    room_b = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Ruang Kerja Pindah", "kind": "room", "parent_id": floor["id"]},
+    ).json()
+    created = admin_client.post(
+        "/api/v1/devices",
+        json=device_payload("Switch Dipindah", room_a["id"], location="Ruang Server Pindah"),
+    ).json()
+
+    moved = admin_client.patch(
+        f"/api/v1/devices/{created['id']}",
+        json={
+            "room_id": room_b["id"],
+            "location": room_b["name"],
+            "floorplan_x": 62.5,
+            "floorplan_y": 35.0,
+            "physical_group": "Rack 02",
+        },
+    )
+    assert moved.status_code == 200
+    assert moved.json()["room_id"] == room_b["id"]
+    assert moved.json()["location"] == "Ruang Kerja Pindah"
+    assert moved.json()["physical_group"] == "Rack 02"
+
+    with SessionLocal() as db:
+        db.add(
+            DeviceObservation(
+                device_id=created["id"],
+                source="icmp",
+                status="offline",
+                reason="Ping gagal",
+                checked_at=utcnow(),
+            )
+        )
+        db.commit()
+
+    problems = admin_client.get("/api/v1/operations/problems").json()
+    target_problem = next(item for item in problems if item["device_id"] == created["id"])
+    assert target_problem["location_path"][-1] == "Ruang Kerja Pindah"

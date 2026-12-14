@@ -15,7 +15,15 @@ from services.network_sync import device_health, sync_all, sync_network_device
 from services.probes import ProbeResult
 
 
-def test_location_hierarchy_and_floorplan_validation(admin_client):
+def test_viewer_cannot_update_map_layout(viewer_client):
+    response = viewer_client.put(
+        "/api/v1/locations/1/layout",
+        json={"elements": []},
+    )
+    assert response.status_code == 403
+
+
+def test_location_hierarchy_and_map_layout_validation(admin_client):
     site = admin_client.post("/api/v1/locations", json={"name": "Kampus", "kind": "site"})
     assert site.status_code == 201
     building = admin_client.post(
@@ -37,24 +45,135 @@ def test_location_hierarchy_and_floorplan_validation(admin_client):
         },
     )
     assert floor.status_code == 201
-    invalid_floorplan = admin_client.post(
-        f"/api/v1/locations/{floor.json()['id']}/floorplan",
-        files={"file": ("denah.txt", b"not-an-image", "text/plain")},
+    room = admin_client.post(
+        "/api/v1/locations",
+        json={
+            "name": "Ruang Server",
+            "kind": "room",
+            "parent_id": floor.json()["id"],
+        },
     )
-    assert invalid_floorplan.status_code == 415
-    disguised_file = admin_client.post(
-        f"/api/v1/locations/{floor.json()['id']}/floorplan",
-        files={"file": ("denah.png", b"not-an-image", "image/png")},
+    assert room.status_code == 201
+
+    invalid_bounds = admin_client.put(
+        f"/api/v1/locations/{floor.json()['id']}/layout",
+        json={
+            "elements": [
+                {
+                    "id": "r1",
+                    "kind": "room",
+                    "label": "Ruang Server",
+                    "x": 80,
+                    "y": 10,
+                    "width": 30,
+                    "height": 20,
+                }
+            ]
+        },
     )
-    assert disguised_file.status_code == 422
-    uploaded = admin_client.post(
-        f"/api/v1/locations/{floor.json()['id']}/floorplan",
-        files={"file": ("denah.png", b"\x89PNG\r\n\x1a\nminimal", "image/png")},
+    assert invalid_bounds.status_code == 422
+
+    invalid_kind = admin_client.put(
+        f"/api/v1/locations/{floor.json()['id']}/layout",
+        json={
+            "elements": [
+                {
+                    "id": "b1",
+                    "kind": "building",
+                    "label": "Gedung A",
+                    "x": 10,
+                    "y": 10,
+                    "width": 30,
+                    "height": 20,
+                }
+            ]
+        },
     )
-    assert uploaded.status_code == 201
-    image = admin_client.get(uploaded.json()["image_url"])
-    assert image.status_code == 200
-    assert image.headers["content-type"] == "image/png"
+    assert invalid_kind.status_code == 422
+
+    floor_layout = admin_client.put(
+        f"/api/v1/locations/{floor.json()['id']}/layout",
+        json={
+            "canvas_width": 1600,
+            "canvas_height": 1000,
+            "grid_size": 2,
+            "elements": [
+                {
+                    "id": "room-1",
+                    "kind": "room",
+                    "label": "Ruang Server",
+                    "category": "server",
+                    "shape": "rect",
+                    "location_id": room.json()["id"],
+                    "x": 10,
+                    "y": 10,
+                    "width": 40,
+                    "height": 40,
+                    "rotation": 0,
+                },
+                {
+                    "id": "stairs-1",
+                    "kind": "stairs",
+                    "label": "Tangga Utama",
+                    "x": 54,
+                    "y": 10,
+                    "width": 12,
+                    "height": 16,
+                    "rotation": 90,
+                },
+            ],
+        },
+    )
+    assert floor_layout.status_code == 200
+    assert len(floor_layout.json()["elements"]) == 2
+
+    site_layout = admin_client.put(
+        f"/api/v1/locations/{site.json()['id']}/layout",
+        json={
+            "elements": [
+                {
+                    "id": "bld-1",
+                    "kind": "building",
+                    "label": "Gedung A",
+                    "shape": "l_top_right",
+                    "location_id": building.json()["id"],
+                    "x": 20,
+                    "y": 30,
+                    "width": 40,
+                    "height": 30,
+                    "rotation": 0,
+                },
+                {
+                    "id": "road-1",
+                    "kind": "road",
+                    "label": "Jalan Masuk",
+                    "x": 5,
+                    "y": 70,
+                    "width": 90,
+                    "height": 10,
+                    "rotation": 0,
+                },
+            ]
+        },
+    )
+    assert site_layout.status_code == 200
+    all_layouts = admin_client.get("/api/v1/locations/layouts")
+    assert all_layouts.status_code == 200
+    assert len(all_layouts.json()) == 2
+
+    locations = admin_client.get("/api/v1/locations").json()
+    synced_building = next(item for item in locations if item["id"] == building.json()["id"])
+    assert synced_building["map_x"] == 40.0
+    assert synced_building["map_y"] == 45.0
+
+    invalid_target = admin_client.put(
+        f"/api/v1/locations/{building.json()['id']}/layout",
+        json={"elements": []},
+    )
+    assert invalid_target.status_code == 422
+
+    deleted_layout = admin_client.delete(f"/api/v1/locations/{floor.json()['id']}/layout")
+    assert deleted_layout.status_code == 204
 
 
 def test_credentials_are_encrypted_and_authenticated():

@@ -1,0 +1,278 @@
+"use client";
+
+import {useEffect, useMemo, useRef, useState} from "react";
+import {MapElementsSvg} from "@/components/peta/map-elements-svg";
+import {EmptyState, StatusBadge} from "@/components/status";
+import {cn} from "@/lib/cn";
+import {
+  computeLocationHealth,
+  computeSiteBackboneEdges,
+  orderLocations,
+  type HealthStatus,
+  type LocationHealthSummary,
+} from "@/lib/location-map";
+import type {Device, Location, MapElement, TopologyEdge} from "@/lib/types";
+
+const statusDotClasses: Record<HealthStatus, string> = {
+  healthy: "bg-success",
+  warning: "bg-[#c37816]",
+  critical: "bg-danger",
+  unknown: "bg-ink-500",
+};
+
+const backboneColors: Record<HealthStatus, string> = {
+  healthy: "#1261a0",
+  warning: "#c37816",
+  critical: "#b42318",
+  unknown: "#6d7b87",
+};
+
+/**
+ * Tampilan level Site: denah kompleks 2D berbasis vektor antar-gedung beserta backbone jaringan.
+ */
+export function SitePlanView({
+  site,
+  elements,
+  buildings,
+  locations,
+  devices,
+  edges,
+  statusById,
+  isAdmin,
+  onSelectLocation,
+}: {
+  site: Location;
+  elements: MapElement[];
+  buildings: Location[];
+  locations: Location[];
+  devices: Device[];
+  edges: TopologyEdge[];
+  statusById: Map<number, HealthStatus>;
+  isAdmin: boolean;
+  onSelectLocation: (id: number) => void;
+}) {
+  const [stageSize, setStageSize] = useState({width: 0, height: 0});
+  const stageRef = useRef<HTMLDivElement>(null);
+
+  const ordered = useMemo(() => orderLocations(locations), [locations]);
+
+  const backboneEdges = useMemo(
+    () => computeSiteBackboneEdges(site.id, locations, devices, edges, statusById),
+    [site.id, locations, devices, edges, statusById],
+  );
+
+  const locationHealthById = useMemo(() => {
+    const map = new Map<number, LocationHealthSummary>();
+    for (const building of buildings) {
+      map.set(building.id, computeLocationHealth(building.id, locations, devices, statusById));
+    }
+    return map;
+  }, [buildings, locations, devices, statusById]);
+
+  const buildingCenterById = useMemo(() => {
+    const map = new Map<number, {x: number; y: number}>();
+    for (const el of elements) {
+      if (el.kind === "building" && el.location_id != null) {
+        map.set(el.location_id, {
+          x: el.x + el.width / 2,
+          y: el.y + el.height / 2,
+        });
+      }
+    }
+    for (const building of buildings) {
+      if (!map.has(building.id) && building.map_x != null && building.map_y != null) {
+        map.set(building.id, {x: building.map_x, y: building.map_y});
+      }
+    }
+    return map;
+  }, [elements, buildings]);
+
+  useEffect(() => {
+    const element = stageRef.current;
+    if (!element) return;
+    const update = () => {
+      const rect = element.getBoundingClientRect();
+      setStageSize({width: rect.width, height: rect.height});
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    const frame = window.requestAnimationFrame(update);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [elements]);
+
+  function openBuilding(building: Location) {
+    const floors = ordered.filter(
+      (item) => item.kind === "floor" && item.parent_id === building.id,
+    );
+    onSelectLocation(floors[0]?.id ?? building.id);
+  }
+
+  if (buildings.length === 0 && elements.length === 0) {
+    return (
+      <div className="p-4">
+        <EmptyState
+          title="Belum ada gedung di site ini"
+          description={
+            isAdmin
+              ? "Klik Desain Peta untuk menambahkan gedung, jalan, parkir, dan gerbang secara visual."
+              : "Admin dapat menyusun tata letak gedung pada Site Plan."
+          }
+        />
+      </div>
+    );
+  }
+
+  const buildingElements = elements.filter(
+    (el) => el.kind === "building" && el.location_id != null,
+  );
+
+  return (
+    <div className="p-3 max-[620px]:p-2 grid gap-3">
+      <p className="m-0 text-[12px] text-ink-500">
+        {buildings.length} gedung · {backboneEdges.length} kelompok jalur antar-gedung
+      </p>
+
+      <div className="overflow-auto bg-[#edf1f3] border border-line-strong rounded-[6px]">
+        <div ref={stageRef} className="relative w-full aspect-[16/10] select-none">
+          <div className="absolute inset-0">
+            <MapElementsSvg
+              elements={elements}
+              locationHealthById={locationHealthById}
+              onElementClick={(el) => {
+                if (el.kind === "building" && el.location_id != null) {
+                  const target = buildings.find((item) => item.id === el.location_id);
+                  if (target) openBuilding(target);
+                }
+              }}
+            />
+          </div>
+
+          {stageSize.width > 0 && stageSize.height > 0 && backboneEdges.length > 0 && (
+            <svg
+              width={stageSize.width}
+              height={stageSize.height}
+              viewBox={`0 0 ${stageSize.width} ${stageSize.height}`}
+              aria-hidden="true"
+              className="absolute inset-0 pointer-events-none z-[1]"
+            >
+              {backboneEdges.map((edge) => {
+                const posA = buildingCenterById.get(edge.buildingAId);
+                const posB = buildingCenterById.get(edge.buildingBId);
+                if (!posA || !posB) return null;
+                const x1 = (posA.x / 100) * stageSize.width;
+                const y1 = (posA.y / 100) * stageSize.height;
+                const x2 = (posB.x / 100) * stageSize.width;
+                const y2 = (posB.y / 100) * stageSize.height;
+                const mx = (x1 + x2) / 2;
+                const my = (y1 + y2) / 2;
+                const color = edge.activeCount === 0 ? "#b42318" : backboneColors[edge.status];
+                const label =
+                  edge.maxUtilization != null
+                    ? `${edge.links.length} jalur · ${edge.maxUtilization}%`
+                    : `${edge.links.length} jalur antar-gedung`;
+
+                return (
+                  <g key={edge.key}>
+                    <line
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      stroke={color}
+                      strokeWidth={3.5}
+                      strokeDasharray={edge.activeCount === 0 ? "6 5" : undefined}
+                    />
+                    <text
+                      x={mx}
+                      y={my - 8}
+                      className="fill-ink-900 text-[11px] font-extrabold [text-anchor:middle] [paint-order:stroke] stroke-white stroke-[5px]"
+                    >
+                      {label}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          )}
+
+          {buildingElements.map((el) => {
+            const building = buildings.find((item) => item.id === el.location_id);
+            if (!building) return null;
+            const health =
+              locationHealthById.get(building.id) ??
+              computeLocationHealth(building.id, locations, devices, statusById);
+            const floors = ordered.filter(
+              (item) => item.kind === "floor" && item.parent_id === building.id,
+            );
+            return (
+              <div
+                key={el.id}
+                style={{
+                  left: `${el.x + el.width / 2}%`,
+                  top: `${el.y + el.height / 2}%`,
+                }}
+                className="absolute z-[3] -translate-x-1/2 -translate-y-1/2 w-[min(215px,90%)] bg-white/[0.95] border border-line-strong rounded-[8px] shadow-[0_8px_22px_rgba(8,36,61,0.14)] p-2.5 grid gap-1.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openBuilding(building)}
+                    className="text-left bg-transparent border-0 p-0 cursor-pointer hover:text-blue-700"
+                  >
+                    <strong className="block text-[13.5px] font-extrabold leading-[1.2]">
+                      {building.name}
+                    </strong>
+                    <small className="block text-[11px] text-ink-500 mt-[2px]">
+                      {health.total} perangkat · {health.problemCount} gangguan
+                    </small>
+                  </button>
+                  <StatusBadge
+                    status={health.status === "healthy" ? "online" : health.status}
+                    label=""
+                  />
+                </div>
+                {floors.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-1 border-t border-line">
+                    {floors.map((floor) => {
+                      const floorHealth = computeLocationHealth(
+                        floor.id,
+                        locations,
+                        devices,
+                        statusById,
+                      );
+                      return (
+                        <button
+                          key={floor.id}
+                          type="button"
+                          onClick={() => onSelectLocation(floor.id)}
+                          className="inline-flex items-center gap-[5px] px-2 py-0.5 bg-[#f4f7fa] hover:bg-blue-100 border border-line rounded-[4px] text-[11px] font-bold text-ink-900 cursor-pointer"
+                        >
+                          <span
+                            className={cn(
+                              "size-[7px] rounded-full",
+                              statusDotClasses[floorHealth.status],
+                            )}
+                            aria-hidden="true"
+                          />
+                          <span>{floor.name}</span>
+                          {floorHealth.problemCount > 0 && (
+                            <span className="text-danger font-black">
+                              ({floorHealth.problemCount})
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}

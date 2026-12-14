@@ -1,0 +1,300 @@
+import httpx
+from test_devices import DEVICE
+
+from services.prometheus import prometheus_client
+from services.telemetry import (
+    build_aligned_panel,
+    clear_telemetry_cache,
+    resolve_time_window,
+)
+from services.telemetry_queries import PanelQuerySpec, QueryTargetSpec
+
+
+def test_resolve_time_window_bounds_point_count_and_supports_delta():
+    for preset in ("15m", "1h", "6h", "24h", "7d", "30d"):
+        start, end, step, rate_window = resolve_time_window(preset, now_unix=1_700_000_000)
+        assert step >= 15
+        assert end > start
+        assert (end - start) // step <= 360
+        assert rate_window.endswith(("s", "m", "h"))
+
+    delta_start, delta_end, delta_step, _ = resolve_time_window(
+        "15m", since_unix=1_699_999_940, now_unix=1_700_000_000
+    )
+    assert delta_step == 15
+    assert delta_end - delta_start <= 90
+
+
+def test_build_aligned_panel_inserts_null_gaps_and_drops_non_finite():
+    spec = PanelQuerySpec(
+        panel_id="cpu",
+        title="CPU",
+        subtitle="Test",
+        unit="percent",
+        min_value=0.0,
+        max_value=100.0,
+        targets=(QueryTargetSpec("up"),),
+    )
+    raw = [
+        (
+            "",
+            [
+                {
+                    "metric": {"instance": "10.0.0.10:9100", "device_name": "Web 01"},
+                    "values": [[1000, "20"], [1015, "NaN"], [1030, "40"]],
+                },
+                {
+                    "metric": {"instance": "10.0.0.11:9100", "device_name": "DB 01"},
+                    "values": [[1000, "10"], [1015, "30"], [1030, "+Inf"]],
+                },
+            ],
+        )
+    ]
+
+    panel = build_aligned_panel(spec, raw, {})
+
+    assert panel.timestamps == [1000, 1015, 1030]
+    assert len(panel.series) == 2
+    assert panel.series[0].values == [20.0, None, 40.0]
+    assert panel.series[0].last == 40.0
+    assert panel.series[0].mean == 30.0
+    assert panel.series[0].max == 40.0
+    assert panel.series[1].values == [10.0, 30.0, None]
+
+
+def test_telemetry_endpoint_requires_session(client):
+    response = client.get("/api/v1/monitoring/telemetry")
+    assert response.status_code == 401
+
+
+def test_telemetry_endpoint_returns_aligned_overview_and_network_top_n(admin_client, monkeypatch):
+    clear_telemetry_cache()
+    created = admin_client.post("/api/v1/devices", json=DEVICE)
+    assert created.status_code == 201
+    device_id = created.json()["id"]
+
+    def fake_query_range(expression, start, end, step):
+        if "node_cpu_seconds_total" in expression:
+            return [
+                {
+                    "metric": {
+                        "instance": DEVICE["prometheus_target"],
+                        "device_name": DEVICE["name"],
+                    },
+                    "values": [[start, "25.5"], [start + step, "35.5"]],
+                }
+            ]
+        return []
+
+    monkeypatch.setattr(prometheus_client, "query_range", fake_query_range)
+    monkeypatch.setattr(prometheus_client, "query", lambda _expr: [])
+
+    res = admin_client.get("/api/v1/monitoring/telemetry?category=overview&range_key=15m")
+    assert res.status_code == 200
+    payload = res.json()
+    assert payload["available"] is True
+    assert payload["step_seconds"] == 15
+    assert payload["panels"][0]["series"][0]["label"] == DEVICE["name"]
+    assert payload["panels"][0]["series"][0]["last"] == 35.5
+
+    dev_res = admin_client.get(f"/api/v1/monitoring/devices/{device_id}/telemetry?range_key=1h")
+    assert dev_res.status_code == 200
+    assert dev_res.json()["available"] is True
+
+
+def test_telemetry_endpoint_degrades_gracefully_when_prometheus_down(admin_client, monkeypatch):
+    clear_telemetry_cache()
+
+    def broken_range(_expr, _start, _end, _step):
+        raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(prometheus_client, "query_range", broken_range)
+
+    res = admin_client.get("/api/v1/monitoring/telemetry?category=linux&range_key=6h")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["available"] is False
+    assert body["panels"] == []
+    assert "Prometheus belum dapat dihubungi" in body["message"]
+
+
+def test_device_telemetry_returns_404_for_missing_device(admin_client):
+    res = admin_client.get("/api/v1/monitoring/devices/99999/telemetry")
+    assert res.status_code == 404
+
+
+def test_service_cards_unified_storage_and_hypervisor_filter(admin_client, monkeypatch):
+    clear_telemetry_cache()
+    vm1 = admin_client.post(
+        "/api/v1/devices",
+        json={
+            **DEVICE,
+            "name": "vm-linux-01",
+            "web_name": "SIMPEG",
+            "web_url": "https://simpeg.kantor.go.id",
+            "hypervisor_host": "esxi",
+            "address": "10.10.0.11",
+            "prometheus_target": "10.10.0.11:9100",
+        },
+    )
+    assert vm1.status_code == 201
+    vm2 = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "vm-win-01",
+            "kind": "windows_server",
+            "address": "10.10.0.12",
+            "location": "Ruang Server",
+            "prometheus_job": "windows",
+            "prometheus_target": "10.10.0.12:9182",
+            "web_name": "E-Arsip",
+            "hypervisor_host": "proxmox",
+        },
+    )
+    assert vm2.status_code == 201
+
+    gib = 1024**3
+
+    def fake_query(expression):
+        if expression == "up":
+            return [
+                {"metric": {"instance": "10.10.0.11:9100"}, "value": [0, "1"]},
+                {"metric": {"instance": "10.10.0.12:9182"}, "value": [0, "1"]},
+            ]
+        if expression == "probe_success":
+            return [
+                {"metric": {"instance": "https://simpeg.kantor.go.id"}, "value": [0, "1"]},
+            ]
+        if "probe_duration_seconds" in expression:
+            return [
+                {"metric": {"instance": "https://simpeg.kantor.go.id"}, "value": [0, "85.2"]},
+            ]
+        if "node_cpu_seconds_total" in expression:
+            return [
+                {"metric": {"instance": "10.10.0.11:9100"}, "value": [0, "92.0"]},
+                {"metric": {"instance": "10.10.0.12:9182"}, "value": [0, "25.0"]},
+            ]
+        if "node_memory_MemAvailable_bytes" in expression:
+            return [
+                {"metric": {"instance": "10.10.0.11:9100"}, "value": [0, "55.0"]},
+                {"metric": {"instance": "10.10.0.12:9182"}, "value": [0, "40.0"]},
+            ]
+        if (
+            "node_filesystem_size_bytes" in expression
+            and "node_filesystem_avail_bytes" in expression
+        ):
+            return [{"metric": {"instance": "10.10.0.11:9100"}, "value": [0, str(72 * gib)]}]
+        if "node_filesystem_size_bytes" in expression and "sum by(instance)" in expression:
+            return [{"metric": {"instance": "10.10.0.11:9100"}, "value": [0, str(80 * gib)]}]
+        if (
+            "windows_logical_disk_size_bytes" in expression
+            and "windows_logical_disk_free_bytes" in expression
+        ):
+            return [{"metric": {"instance": "10.10.0.12:9182"}, "value": [0, str(50 * gib)]}]
+        if "windows_logical_disk_size_bytes" in expression and "sum by(instance)" in expression:
+            return [{"metric": {"instance": "10.10.0.12:9182"}, "value": [0, str(100 * gib)]}]
+        return []
+
+    monkeypatch.setattr(prometheus_client, "query_range", lambda *_args: [])
+    monkeypatch.setattr(prometheus_client, "query", fake_query)
+
+    res = admin_client.get("/api/v1/monitoring/telemetry?category=services&range_key=6h")
+    assert res.status_code == 200
+    cards = res.json()["services"]
+    assert [c["service_name"] for c in cards] == ["SIMPEG", "E-Arsip"]
+    assert cards[0]["load_level"] == "full"
+    assert cards[0]["storage_used_percent"] == 90.0
+    assert cards[0]["storage_used_gb"] == 72.0
+    assert cards[0]["storage_total_gb"] == 80.0
+    assert cards[0]["web_online"] is True
+    assert cards[0]["web_latency_ms"] == 85.2
+    assert cards[0]["os_kind"] == "linux_server"
+    assert cards[0]["hypervisor_host"] == "esxi"
+    assert cards[1]["load_level"] == "normal"
+    assert cards[1]["storage_used_percent"] == 50.0
+    assert cards[1]["storage_used_gb"] == 50.0
+    assert cards[1]["storage_total_gb"] == 100.0
+    assert cards[1]["os_kind"] == "windows_server"
+    assert cards[1]["hypervisor_host"] == "proxmox"
+
+    esxi_res = admin_client.get(
+        "/api/v1/monitoring/telemetry?category=services&range_key=6h&hypervisor=esxi"
+    )
+    assert esxi_res.status_code == 200
+    assert [c["service_name"] for c in esxi_res.json()["services"]] == ["SIMPEG"]
+
+
+def test_viewer_telemetry_blocks_admin_tabs_and_redacts_sensitive_fields(
+    admin_client, monkeypatch
+):
+    clear_telemetry_cache()
+    admin_client.post(
+        "/api/v1/devices",
+        json={
+            **DEVICE,
+            "name": "vm-secret-linux",
+            "web_name": "SIMPEG",
+            "web_url": "https://simpeg.kantor.go.id",
+            "hypervisor_host": "esxi",
+            "address": "10.10.0.11",
+            "prometheus_target": "10.10.0.11:9100",
+        },
+    )
+    sw = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Switch Core",
+            "kind": "switch",
+            "address": "10.10.0.2",
+            "location": "Rack 1",
+            "prometheus_job": "snmp",
+            "prometheus_target": "10.10.0.2",
+        },
+    )
+    assert sw.status_code == 201
+    switch_id = sw.json()["id"]
+
+    login_viewer = admin_client.post(
+        "/api/v1/auth/login",
+        json={"username": "viewer", "password": "viewer-password"},
+    )
+    assert login_viewer.status_code == 200
+
+    assert admin_client.get("/api/v1/monitoring/telemetry?category=network").status_code == 403
+    assert admin_client.get("/api/v1/monitoring/telemetry?category=linux").status_code == 403
+    assert admin_client.get("/api/v1/monitoring/telemetry?category=windows").status_code == 403
+    assert (
+        admin_client.get(
+            "/api/v1/monitoring/telemetry?category=services&hypervisor=esxi"
+        ).status_code
+        == 403
+    )
+    assert admin_client.get(f"/api/v1/monitoring/devices/{switch_id}/telemetry").status_code == 403
+
+    monkeypatch.setattr(
+        prometheus_client,
+        "query_range",
+        lambda expr, start, end, step: [
+            {
+                "metric": {"instance": "10.10.0.11:9100", "device_name": "vm-secret-linux"},
+                "values": [[start, "40.0"]],
+            }
+        ]
+        if "node_cpu_seconds_total" in expr
+        else [],
+    )
+    monkeypatch.setattr(prometheus_client, "query", lambda _expr: [])
+
+    res = admin_client.get("/api/v1/monitoring/telemetry?category=services&range_key=6h")
+    assert res.status_code == 200
+    raw_text = res.text
+    for forbidden in ("linux_server", "windows_server", "esxi", "proxmox", "10.10.0.11"):
+        assert forbidden not in raw_text
+    payload = res.json()
+    assert payload["services"][0]["service_name"] == "SIMPEG"
+    assert payload["services"][0]["vm_name"] is None
+    assert payload["services"][0]["os_kind"] is None
+    assert payload["services"][0]["hypervisor_host"] is None
+    assert payload["services"][0]["address"] is None
+    assert payload["services"][0]["partitions"] == []
+    assert payload["panels"][0]["series"][0]["label"] == "SIMPEG"

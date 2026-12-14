@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#e4ebf1" stroke-width="1"/>
+    </pattern>
+    <filter id="cardShadow" x="-5%" y="-5%" width="110%" height="112%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0b304f" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <style>
+    .font-sans { font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif; }
+    .title { font-size: 24px; font-weight: 800; fill: #0f172a; letter-spacing: 0.02em; }
+    .subtitle { font-size: 13px; font-weight: 500; fill: #475569; }
+    .bldg-title { font-size: 20px; font-weight: 800; fill: #0b304f; text-anchor: middle; }
+    .bldg-sub { font-size: 13px; font-weight: 600; fill: #1261a0; text-anchor: middle; }
+    .label-md { font-size: 15px; font-weight: 700; fill: #1e293b; text-anchor: middle; }
+    .label-sm { font-size: 13px; font-weight: 700; fill: #334155; text-anchor: middle; }
+    .label-xs { font-size: 11px; font-weight: 600; fill: #64748b; text-anchor: middle; }
+  </style>
+
+  <!-- Canvas & Grid -->
+  <rect width="1600" height="1000" fill="#f6f8fa"/>
+  <rect width="1600" height="1000" fill="url(#grid)"/>
+
+  <!-- Header -->
+  <g class="font-sans">
+    <text x="56" y="48" class="title">SITE PLAN KOMPLEKS · BALAI TEKNIK PANTAI</text>
+    <text x="56" y="72" class="subtitle">Posisi Gedung Kantor (2 Lantai), Gedung Dormi (2 Lantai), Mess, Area Parkir &amp; Akses Jalan</text>
+
+    <!-- North Compass -->
+    <g transform="translate(1510, 52)">
+      <circle cx="0" cy="0" r="24" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+      <path d="M 0 -14 L 7 8 L 0 3 L -7 8 Z" fill="#0b304f"/>
+      <text x="0" y="20" class="label-xs" font-weight="800" fill="#0b304f">U</text>
+    </g>
+  </g>
+
+  <!-- Internal Access Road & Mess Loop -->
+  <g>
+    <!-- Entrance road vertical -->
+    <rect x="546" y="662" width="38" height="254" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2"/>
+    <!-- Road horizontal connector -->
+    <rect x="546" y="662" width="484" height="36" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2"/>
+    <!-- Vertical branch right of Kantor -->
+    <rect x="996" y="486" width="34" height="212" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2"/>
+    <!-- Loop top -->
+    <rect x="996" y="486" width="242" height="28" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2"/>
+    <!-- Loop right -->
+    <rect x="1210" y="486" width="28" height="142" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2"/>
+    <!-- Loop bottom -->
+    <rect x="996" y="600" width="242" height="28" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2"/>
+
+    <!-- Clean road junctions (hide interior seams) -->
+    <rect x="548" y="664" width="34" height="32" fill="#e2e8f0"/>
+    <rect x="998" y="664" width="30" height="32" fill="#e2e8f0"/>
+    <rect x="998" y="488" width="30" height="138" fill="#e2e8f0"/>
+    <rect x="1212" y="488" width="24" height="138" fill="#e2e8f0"/>
+
+    <!-- Subtle center dashes on entrance lane -->
+    <line x1="565" y1="680" x2="565" y2="908" stroke="#ffffff" stroke-width="2" stroke-dasharray="10 8"/>
+    <line x1="565" y1="680" x2="1012" y2="680" stroke="#ffffff" stroke-width="2" stroke-dasharray="10 8"/>
+  </g>
+
+  <!-- Primary Building 1: Gedung Kantor Balai Teknik Pantai -->
+  <g filter="url(#cardShadow)" class="font-sans">
+    <rect x="546" y="108" width="420" height="520" rx="6" fill="#ffffff" stroke="#0b304f" stroke-width="4"/>
+    <rect x="556" y="118" width="400" height="500" rx="3" fill="none" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="756" y="340" class="bldg-title">GEDUNG KANTOR</text>
+    <text x="756" y="368" class="bldg-title">BALAI TEKNIK PANTAI</text>
+    <rect x="646" y="388" width="220" height="30" rx="15" fill="#e6f0f8" stroke="#9ec5e3" stroke-width="1.5"/>
+    <text x="756" y="408" class="bldg-sub">Gedung 1 · 2 Lantai · Server Lt. 2</text>
+    <!-- Entrance indicator at bottom -->
+    <rect x="722" y="620" width="68" height="10" fill="#1874bc" rx="2"/>
+    <text x="756" y="610" class="label-xs">Pintu Utama</text>
+  </g>
+
+  <!-- Parkir Motor (above Dormi) -->
+  <g class="font-sans">
+    <rect x="1080" y="108" width="184" height="56" rx="4" fill="#eef2f6" stroke="#64748b" stroke-width="2"/>
+    <line x1="1116" y1="114" x2="1116" y2="128" stroke="#cbd5e1" stroke-width="1.5"/>
+    <line x1="1152" y1="114" x2="1152" y2="128" stroke="#cbd5e1" stroke-width="1.5"/>
+    <line x1="1188" y1="114" x2="1188" y2="128" stroke="#cbd5e1" stroke-width="1.5"/>
+    <line x1="1224" y1="114" x2="1224" y2="128" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="1172" y="146" class="label-sm">Parkir Motor</text>
+  </g>
+
+  <!-- Primary Building 2: Gedung Dormi -->
+  <g filter="url(#cardShadow)" class="font-sans">
+    <rect x="1080" y="178" width="184" height="282" rx="6" fill="#ffffff" stroke="#0b304f" stroke-width="4"/>
+    <rect x="1090" y="188" width="164" height="262" rx="3" fill="none" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="1172" y="302" class="bldg-title" font-size="18">GEDUNG</text>
+    <text x="1172" y="326" class="bldg-title" font-size="18">DORMI</text>
+    <rect x="1102" y="344" width="140" height="28" rx="14" fill="#e6f0f8" stroke="#9ec5e3" stroke-width="1.5"/>
+    <text x="1172" y="363" class="bldg-sub" font-size="12">Gedung 2 · 2 Lantai</text>
+    <rect x="1146" y="452" width="52" height="10" fill="#1874bc" rx="2"/>
+  </g>
+
+  <!-- Mess & Parkir Mobil Area -->
+  <g class="font-sans">
+    <!-- Mess 1 (inside loop) -->
+    <rect x="1072" y="530" width="96" height="54" rx="4" fill="#ffffff" stroke="#64748b" stroke-width="2.5"/>
+    <text x="1120" y="562" class="label-sm">Mess 1</text>
+
+    <!-- Mess 2 (below loop) -->
+    <rect x="1072" y="646" width="96" height="54" rx="4" fill="#ffffff" stroke="#64748b" stroke-width="2.5"/>
+    <text x="1120" y="678" class="label-sm">Mess 2</text>
+
+    <!-- Parkir Mobil top-right -->
+    <rect x="1266" y="486" width="164" height="48" rx="4" fill="#eef2f6" stroke="#64748b" stroke-width="2"/>
+    <text x="1348" y="515" class="label-sm">Parkir Mobil</text>
+
+    <!-- Mess 4 -->
+    <rect x="1266" y="548" width="104" height="54" rx="4" fill="#ffffff" stroke="#64748b" stroke-width="2.5"/>
+    <text x="1318" y="580" class="label-sm">Mess 4</text>
+
+    <!-- Mess 3 -->
+    <rect x="1266" y="616" width="104" height="54" rx="4" fill="#ffffff" stroke="#64748b" stroke-width="2.5"/>
+    <text x="1318" y="648" class="label-sm">Mess 3</text>
+
+    <!-- Parkir Mobil bottom-right -->
+    <rect x="1220" y="684" width="210" height="58" rx="4" fill="#eef2f6" stroke="#64748b" stroke-width="2"/>
+    <line x1="1262" y1="690" x2="1262" y2="704" stroke="#cbd5e1" stroke-width="1.5"/>
+    <line x1="1304" y1="690" x2="1304" y2="704" stroke="#cbd5e1" stroke-width="1.5"/>
+    <line x1="1346" y1="690" x2="1346" y2="704" stroke="#cbd5e1" stroke-width="1.5"/>
+    <line x1="1388" y1="690" x2="1388" y2="704" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="1325" y="724" class="label-sm">Parkir Mobil</text>
+  </g>
+
+  <!-- Lapangan GateBall (Bottom Left) -->
+  <g class="font-sans">
+    <rect x="64" y="722" width="396" height="170" rx="5" fill="#ebf2ec" stroke="#9eb8a3" stroke-width="2.5"/>
+    <rect x="82" y="738" width="360" height="138" fill="none" stroke="#c3d6c6" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="262" y="812" class="label-md" fill="#2c4a34">Lapangan GateBall</text>
+  </g>
+
+  <!-- Jalan Masuk Label & Pos Satpam -->
+  <g class="font-sans">
+    <text x="504" y="794" class="label-xs" font-weight="700">Jalan</text>
+    <text x="504" y="809" class="label-xs" font-weight="700">Masuk →</text>
+    <rect x="476" y="830" width="56" height="62" rx="4" fill="#ffffff" stroke="#475569" stroke-width="2.5"/>
+    <text x="504" y="857" class="label-sm" font-size="12">Pos</text>
+    <text x="504" y="874" class="label-sm" font-size="12">Satpam</text>
+  </g>
+
+  <!-- Lapangan Bola (Bottom Center) -->
+  <g class="font-sans">
+    <rect x="602" y="722" width="428" height="170" rx="5" fill="#ebf2ec" stroke="#9eb8a3" stroke-width="2.5"/>
+    <rect x="618" y="736" width="396" height="142" fill="none" stroke="#c3d6c6" stroke-width="1.5"/>
+    <line x1="816" y1="736" x2="816" y2="878" stroke="#c3d6c6" stroke-width="1.5"/>
+    <circle cx="816" cy="807" r="32" fill="none" stroke="#c3d6c6" stroke-width="1.5"/>
+    <rect x="618" y="772" width="42" height="70" fill="none" stroke="#c3d6c6" stroke-width="1.5"/>
+    <rect x="972" y="772" width="42" height="70" fill="none" stroke="#c3d6c6" stroke-width="1.5"/>
+    <rect x="746" y="791" width="140" height="32" rx="4" fill="#ebf2ec" fill-opacity="0.9"/>
+    <text x="816" y="812" class="label-md" fill="#2c4a34">Lapangan Bola</text>
+  </g>
+
+  <!-- Jalan Raya (Bottom Strip) -->
+  <g class="font-sans">
+    <rect x="44" y="916" width="1512" height="56" rx="4" fill="#dce3eb" stroke="#94a3b8" stroke-width="2"/>
+    <line x1="60" y1="944" x2="1540" y2="944" stroke="#ffffff" stroke-width="3" stroke-dasharray="18 14"/>
+    <rect x="734" y="928" width="132" height="32" rx="16" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="800" y="949" class="label-sm" letter-spacing="0.06em">JALAN RAYA</text>
+  </g>
+</svg>

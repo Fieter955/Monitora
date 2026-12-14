@@ -13,7 +13,7 @@
 - **Cek Akses Jaringan Kontainer:** Secara default, konfigurasi Docker Compose tertentu mengisolasi jaringan. Pastikan service `prometheus` memiliki akses `egress` atau berada di network yang diizinkan untuk merutekan trafik keluar ke jaringan LAN. Anda bisa mencoba mengeksekusi `curl` langsung dari dalam kontainer: `docker compose exec prometheus curl ...`
 - **Cek Target Prometheus:** Akses antarmuka web Prometheus di `http://<IP_SERVER>:9090/targets`. Periksa status target perangkat Windows. Jika statusnya `DOWN`, lihat pesan error yang muncul di baris tersebut untuk petunjuk lebih lanjut.
 - **Cek Log Service Utama:** Pantau log kontainer backend dan prometheus jika mendapati keanehan saat mendaftarkan perangkat atau metrik tidak tersimpan: `docker compose logs -f backend prometheus`.
-- **Cek Kompatibilitas Query (PromQL):** Jika dashboard Grafana terlihat kosong padahal target `UP`, pastikan query tidak kedaluwarsa. Versi exporter baru sering kali mengubah format atau nama metrik (misalnya `windows_cs_physical_memory_bytes` yang kini berubah menjadi `windows_memory_physical_total_bytes`).
+- **Cek Kompatibilitas Query (PromQL):** Jika grafik pada menu Telemetri terlihat kosong padahal target `UP`, pastikan query di backend selaras dengan nama metrik exporter terbaru (misalnya `windows_cs_physical_memory_bytes` yang kini berubah menjadi `windows_memory_physical_total_bytes`).
 
 ### 2. Sisi Target (Windows Server)
 

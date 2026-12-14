@@ -38,14 +38,92 @@ Ringkasan arsitektur jaringan, kendala teknis, dan solusi implementasi monitorin
 
 ## 2. Masalah yang Dihadapi & Solusinya
 
-| # | Masalah | Penyebab | Solusi |
-| :--- | :--- | :--- | :--- |
-| 1 | **SNMP timeout (`request timeout`)** | Trafik dari server `192.168.0.231` di-NAT oleh `MikroTik Astinet Bigdata`, sehingga tiba di `MikroTik Staff` sebagai `src-address` `12.12.12.1` dan ditolak filter `/32`. | Mengizinkan `192.168.0.231/32,12.12.12.1/32` pada community SNMP read-only di MikroTik serta menonaktifkan community bawaan `public` (`::/0`). |
-| 2 | **`snmp-exporter` gagal auth (`office_v2` HTTP 500)** | Flag `--config.expand-environment-variables` milik `snmp_exporter` tidak mengekspansi `${SNMP_COMMUNITY}` pada field `community` SNMPv2c. | Mengubah `compose.yaml` pada service `snmp-exporter` agar merender `/tmp/auth.yml` dari env `SNMP_COMMUNITY` (`.env`) saat startup container, tanpa menyimpan rahasia di `infra/snmp/auth.yml`. |
-| 3 | **LibreNMS `get_ports` ditolak (`HTTP 400`)** | LibreNMS `26.6.1` menolak kolom `ifHighSpeed`, `ifInDiscards_delta`, dan `ifOutDiscards_delta`. | Menghapus ketiga kolom tersebut di `backend/services/librenms.py` dan menampilkan pesan JSON error asli dari LibreNMS pada `LibreNMSUnavailable`. |
-| 4 | **LibreNMS `add_device` error duplikat (`HTTP 500`)** | Error `HTTP 400` sebelumnya memicu `db.rollback()` sehingga `librenms_device_id` di DB Monitora kembali `NULL`, lalu percobaan ulang mengirim `POST /api/v0/devices` duplikat. | Menambahkan `find_device_by_hostname` di `backend/services/librenms.py` agar `add_device` memakai ulang `device_id` yang sudah terdaftar di LibreNMS. |
-| 5 | **Peringatan `Data monitoring terlambat` (`network-worker`)** | Proses standalone `network-worker` gagal dengan `NoReferencedTableError` karena tabel `locations` belum terdaftar di metadata SQLAlchemy. | Mengimpor `CredentialProfile` dan `Location` di `backend/models/device.py` serta menambahkan unit test isolasi `network_worker`. |
-| 6 | **Warning `VSPHERE_PASSWORD` di Docker Compose** | Variabel opsional profil `vmware` belum memiliki nilai default kosong. | Mengubah `${VSPHERE_PASSWORD}` menjadi `${VSPHERE_PASSWORD:-}` di `compose.yaml`. |
+| # | Masalah | Penyebab | Solusi | Script / Perintah |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | **SNMP timeout (`request timeout`)** | Trafik dari server `192.168.0.231` di-NAT oleh `MikroTik Astinet Bigdata`, sehingga tiba di `MikroTik Staff` sebagai `src-address` `12.12.12.1` dan ditolak filter `/32`. | Mengizinkan `192.168.0.231/32,12.12.12.1/32` pada community SNMP read-only di MikroTik serta menonaktifkan community bawaan `public` (`::/0`). | `/snmp community set [find name=<SNMP_COMMUNITY>] addresses=192.168.0.231/32,12.12.12.1/32` dan `/snmp community disable [find name=public]` |
+| 2 | **`snmp-exporter` gagal auth (`office_v2` HTTP 500)** | Flag `--config.expand-environment-variables` milik `snmp_exporter` tidak mengekspansi `${SNMP_COMMUNITY}` pada field `community` SNMPv2c. | Mengubah `compose.yaml` pada service `snmp-exporter` agar merender `/tmp/auth.yml` dari env `SNMP_COMMUNITY` (`.env`) saat startup container, tanpa menyimpan rahasia di `infra/snmp/auth.yml`. | `compose.yaml` (`entrypoint` render `/tmp/auth.yml`) + `docker compose up -d --force-recreate snmp-exporter` |
+| 3 | **LibreNMS `get_ports` ditolak (`HTTP 400`)** | LibreNMS `26.6.1` menolak kolom `ifHighSpeed`, `ifInDiscards_delta`, dan `ifOutDiscards_delta`. | Menghapus ketiga kolom tersebut di `backend/services/librenms.py` dan menampilkan pesan JSON error asli dari LibreNMS pada `LibreNMSUnavailable`. | `backend/services/librenms.py` (`get_ports` 14 kolom valid) + `docker compose up -d --build backend network-worker` |
+| 4 | **LibreNMS `add_device` error duplikat (`HTTP 500`)** | Error `HTTP 400` sebelumnya memicu `db.rollback()` sehingga `librenms_device_id` di DB Monitora kembali `NULL`, lalu percobaan ulang mengirim `POST /api/v0/devices` duplikat. | Menambahkan `find_device_by_hostname` di `backend/services/librenms.py` agar `add_device` memakai ulang `device_id` yang sudah terdaftar di LibreNMS. | `backend/services/librenms.py` (`find_device_by_hostname`) + `UPDATE devices SET librenms_device_id = 1 WHERE address = '12.12.12.2';` |
+| 5 | **Peringatan `Data monitoring terlambat` (`network-worker`)** | Proses standalone `network-worker` gagal dengan `NoReferencedTableError` karena tabel `locations` belum terdaftar di metadata SQLAlchemy. | Mengimpor `CredentialProfile` dan `Location` di `backend/models/device.py` serta menambahkan unit test isolasi `network_worker`. | `backend/models/device.py` (impor `CredentialProfile` & `Location`) + `docker compose up -d --build backend network-worker` |
+| 6 | **Warning `VSPHERE_PASSWORD` di Docker Compose** | Variabel opsional profil `vmware` belum memiliki nilai default kosong. | Mengubah `${VSPHERE_PASSWORD}` menjadi `${VSPHERE_PASSWORD:-}` di `compose.yaml`. | `compose.yaml` (`VSPHERE_PASSWORD: ${VSPHERE_PASSWORD:-}`) / `echo 'VSPHERE_PASSWORD=' >> .env` |
+
+### Script yang Digunakan (#1–#6)
+
+**#1 — MikroTik (Terminal WinBox)**
+```routeros
+/snmp set enabled=yes contact="Admin BTP" location="Balai Teknik Pantai"
+/snmp community add name=<SNMP_COMMUNITY> addresses=192.168.0.231/32,12.12.12.1/32 read-access=yes
+/snmp community disable [find name=public]
+
+# Cek sumber IP NAT & verifikasi community
+/tool sniffer quick ip-protocol=udp port=161
+/snmp community print
+```
+
+**#2 — Render `auth.yml` `snmp-exporter` & tes tarikan SNMP**
+```yaml
+# compose.yaml (service: snmp-exporter)
+entrypoint:
+  - /bin/sh
+  - -ec
+  - |
+    umask 077 && mkdir -p /tmp
+    # escape tanda kutip tunggal pada $$SNMP_COMMUNITY -> $$escaped
+    printf "auths:\n  office_v2:\n    version: 2\n    community: '%s'\n" "$$escaped" > /tmp/auth.yml
+    exec /bin/snmp_exporter \
+      --config.file=/etc/snmp_exporter/snmp.yml \
+      --config.file=/tmp/auth.yml \
+      --config.expand-environment-variables
+```
+```bash
+docker compose up -d --force-recreate snmp-exporter
+docker compose exec grafana wget -qO- "http://snmp-exporter:9116/snmp?target=12.12.12.2&auth=office_v2&module=if_mib" | head -n 15
+```
+
+**#3 — Perbaikan kolom `get_ports` LibreNMS**
+```python
+# backend/services/librenms.py (LibreNMSClient.get_ports)
+columns = (
+    "port_id,device_id,ifIndex,ifName,ifDescr,ifAlias,ifAdminStatus,"
+    "ifOperStatus,ifSpeed,ifPhysAddress,ifInOctets_rate,"
+    "ifOutOctets_rate,ifInErrors_delta,ifOutErrors_delta"
+)
+```
+```bash
+docker compose up -d --build backend network-worker
+```
+
+**#4 — Idempoten `add_device` & hotfix tautan DB server**
+```python
+# backend/services/librenms.py (LibreNMSClient.add_device)
+existing_id = self.find_device_by_hostname(hostname)
+if existing_id is not None:
+    return existing_id
+```
+```bash
+docker compose exec db psql -U monitoring -d monitoring -c "UPDATE devices SET librenms_device_id = 1 WHERE address = '12.12.12.2';"
+```
+
+**#5 — Registrasi tabel FK untuk `network-worker`**
+```python
+# backend/models/device.py
+from models.credential import CredentialProfile  # noqa: F401
+from models.location import Location  # noqa: F401
+```
+```bash
+docker compose up -d --build backend network-worker
+docker compose logs --tail=20 network-worker
+```
+
+**#6 — Hilangkan warning `VSPHERE_PASSWORD`**
+```yaml
+# compose.yaml (service: telegraf-vsphere)
+VSPHERE_PASSWORD: ${VSPHERE_PASSWORD:-}
+```
+```bash
+# Alternatif cepat langsung di server
+echo 'VSPHERE_PASSWORD=' >> .env
+```
 
 ---
 

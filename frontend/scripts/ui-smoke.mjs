@@ -33,28 +33,58 @@ try {
   await page.getByRole("heading", {name: "Ringkasan Infrastruktur"}).waitFor();
   await page.getByText("Kesehatan perangkat").waitFor();
 
+  await page.goto(`${baseUrl}/`);
+  await page.getByRole("heading", {name: "Ringkasan Infrastruktur"}).waitFor();
+  await page.getByText("Kesehatan perangkat").waitFor();
+
+  await page.goto(`${baseUrl}/website`, {waitUntil: "domcontentloaded"});
+  await page.getByRole("heading", {name: "Layanan Website"}).waitFor();
+  await page.getByLabel("Cari layanan website").waitFor();
+
+  await page.goto(`${baseUrl}/telemetri`, {waitUntil: "domcontentloaded"});
+  await page.getByRole("heading", {name: "Telemetri Grafik & Jaringan"}).waitFor();
+  await page.getByRole("button", {name: "Live 15m"}).waitFor();
+
   await page.goto(`${baseUrl}/peta`, {waitUntil: "domcontentloaded"});
   await page.getByRole("heading", {name: "Pencari Gangguan"}).waitFor();
-  await page.getByLabel("Cari perangkat, IP, label, atau ruang").waitFor();
+  if (await page.getByRole("heading", {name: "Lokasi & tindakan"}).count()) {
+    throw new Error("Panel Lokasi & tindakan seharusnya tersembunyi sebelum perangkat/aksi diklik.");
+  }
+  if (await page.getByText("Peta Geografis").count()) {
+    throw new Error("Peta Geografis seharusnya sudah dihapus.");
+  }
+  if (await page.getByRole("button", {name: "Bandingkan"}).count()) {
+    throw new Error("Tombol Bandingkan seharusnya sudah dihapus.");
+  }
+  await page.getByRole("button", {name: /Jelajah lokasi/}).click();
   await page.getByRole("heading", {name: "Lokasi & tindakan"}).waitFor();
+  await page.getByRole("button", {name: "Tutup panel"}).click();
+  if (await page.getByRole("button", {name: "Desain Peta"}).count()) {
+    await page.getByRole("button", {name: "Desain Peta"}).click();
+    await page.getByRole("heading", {name: "Komponen Peta"}).waitFor();
+    await page.getByRole("button", {name: "Batal"}).click();
+  }
 
-  await page.goto(`${baseUrl}/topologi`, {waitUntil: "domcontentloaded"});
-  await page.getByRole("heading", {name: "Jalur Koneksi"}).waitFor();
-  const topologyPanel = page.getByLabel("Topologi aktif");
-  await page.getByRole("button", {name: "Layar penuh"}).click();
-  if (!await topologyPanel.evaluate((element) => element.classList.contains("topology-panel-fullscreen"))) {
-    throw new Error("Panel topologi tidak masuk ke mode layar penuh.");
+  // Fitur /topologi dinonaktifkan sementara di frontend (lihat GEMINI.md).
+  if (process.env.CHECK_TOPOLOGY === "1") {
+    await page.goto(`${baseUrl}/topologi`, {waitUntil: "domcontentloaded"});
+    await page.getByRole("heading", {name: "Jalur Koneksi"}).waitFor();
+    const topologyPanel = page.getByLabel("Topologi aktif");
+    await page.getByRole("button", {name: "Layar penuh"}).click();
+    if (!await topologyPanel.evaluate((element) => element.classList.contains("topology-panel-fullscreen"))) {
+      throw new Error("Panel topologi tidak masuk ke mode layar penuh.");
+    }
+    await page.getByRole("button", {name: "Pas ke layar"}).waitFor();
+    await page.keyboard.press("Escape");
+    if (await topologyPanel.evaluate((element) => element.classList.contains("topology-panel-fullscreen"))) {
+      throw new Error("Tombol Escape tidak keluar dari mode layar penuh.");
+    }
+    await page.getByRole("button", {name: "Layar penuh"}).click();
+    await page.getByRole("button", {name: "Keluar layar penuh"}).waitFor();
+    await page.getByRole("button", {name: "Pas ke layar"}).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", {name: "Layar penuh"}).waitFor();
   }
-  await page.getByRole("button", {name: "Pas ke layar"}).waitFor();
-  await page.keyboard.press("Escape");
-  if (await topologyPanel.evaluate((element) => element.classList.contains("topology-panel-fullscreen"))) {
-    throw new Error("Tombol Escape tidak keluar dari mode layar penuh.");
-  }
-  await page.getByRole("button", {name: "Layar penuh"}).click();
-  await page.getByRole("button", {name: "Keluar layar penuh"}).waitFor();
-  await page.getByRole("button", {name: "Pas ke layar"}).click();
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", {name: "Layar penuh"}).waitFor();
 
   await page.goto(`${baseUrl}/perangkat`, {waitUntil: "domcontentloaded"});
   await page.getByRole("button", {name: "Tambah perangkat"}).click();
@@ -80,6 +110,17 @@ try {
   }
 
   await page.setViewportSize({width: 390, height: 844});
+  await page.goto(`${baseUrl}/`);
+  await page.getByRole("heading", {name: "Ringkasan Infrastruktur"}).waitFor();
+  await page.getByText("Kesehatan perangkat").waitFor();
+
+  await page.goto(`${baseUrl}/website`, {waitUntil: "domcontentloaded"});
+  await page.getByRole("heading", {name: "Layanan Website"}).waitFor();
+
+  await page.goto(`${baseUrl}/telemetri`, {waitUntil: "domcontentloaded"});
+  await page.getByRole("heading", {name: "Telemetri Grafik & Jaringan"}).waitFor();
+  await page.getByRole("button", {name: "Live 15m"}).waitFor();
+
   await page.goto(`${baseUrl}/peta`, {waitUntil: "domcontentloaded"});
   await page.getByRole("button", {name: "Buka navigasi"}).waitFor();
   await page.getByRole("heading", {name: "Pencari Gangguan"}).waitFor();

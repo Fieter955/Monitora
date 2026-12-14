@@ -1,175 +1,342 @@
-"use client";
-
-import {useEffect, useState} from "react";
-import {api, formatBits} from "@/lib/api";
-import type {Device, DeviceHealth, NetworkPort} from "@/lib/types";
-import {Icon} from "./icons";
-import {EmptyState, StatusBadge} from "./status";
-
-const healthLabels = {
-  healthy: "Sehat",
-  warning: "Perlu perhatian",
-  critical: "Bermasalah",
-  unknown: "Belum diketahui",
-};
-
-export function DeviceHealthDrawer({
-  device,
-  onClose,
-}: {
-  device: Device | null;
-  onClose: () => void;
-}) {
-  const [health, setHealth] = useState<DeviceHealth | null>(null);
-  const [advanced, setAdvanced] = useState(false);
-
-  useEffect(() => {
-    const initial = window.setTimeout(() => {
-      setHealth(null);
-      setAdvanced(false);
-      if (device) void api<DeviceHealth>(`/devices/${device.id}/health`).then(setHealth);
-    }, 0);
-    return () => window.clearTimeout(initial);
-  }, [device]);
-
-  if (!device) return null;
-  const status = health?.status ?? "unknown";
-  return (
-    <>
-      <button className="drawer-scrim" aria-label="Tutup detail perangkat" onClick={onClose}/>
-      <aside className="drawer health-drawer" role="dialog" aria-modal="true" aria-labelledby="health-title">
-        <header className="drawer-header">
-          <div>
-            <p className="eyebrow">Kondisi perangkat</p>
-            <h2 id="health-title">{device.name}</h2>
-            <p>{device.location || device.address}</p>
-          </div>
-          <button className="icon-button" aria-label="Tutup" onClick={onClose}><Icon name="close"/></button>
-        </header>
-        <div className="drawer-body">
-          <div className="health-hero">
-            <StatusBadge
-              status={status === "healthy" ? "online" : status}
-              label={healthLabels[status]}
-            />
-            <p>{health?.reason || summaryFor(status)}</p>
-            <small>Terakhir diperiksa: {formatDate(health?.checked_at)}</small>
-            {getGrafanaDeviceUrl(device) && (
-              <div style={{ marginTop: "1rem" }}>
-                <a
-                  className="button button-primary"
-                  href={getGrafanaDeviceUrl(device)!}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", textDecoration: "none" }}
-                >
-                  <Icon name="external" />
-                  <span>Buka Grafik di Grafana</span>
-                </a>
-              </div>
-            )}
-          </div>
-
-          <section className="health-section" aria-labelledby="physical-title">
-            <h3 id="physical-title">Lokasi fisik</h3>
-            <dl className="definition-list technical-details">
-              <div><dt>Label aset</dt><dd>{device.asset_tag || "Belum dicatat"}</dd></div>
-              <div><dt>Rak/patokan</dt><dd>{device.physical_group || "Belum dicatat"}</dd></div>
-              <div><dt>Posisi</dt><dd>{device.physical_position || "Belum dicatat"}</dd></div>
-            </dl>
-          </section>
-
-          <section className="health-section" aria-labelledby="action-title">
-            <h3 id="action-title">Yang perlu diperiksa</h3>
-            {!health ? (
-              <p className="muted">Memuat kondisi terbaru…</p>
-            ) : health.issues.length === 0 ? (
-              <EmptyState title="Tidak ada masalah aktif" description="Semua pemeriksaan yang tersedia dalam kondisi normal."/>
-            ) : (
-              <div className="issue-stack">
-                {health.issues.map((issue, index) => (
-                  <article className={`issue-card issue-${issue.severity}`} key={`${issue.code}-${issue.port_id}-${index}`}>
-                    <span aria-hidden="true">!</span>
-                    <div><strong>{issue.title}</strong><p>{issue.detail}</p></div>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {health && health.ports.length > 0 && (
-            <section className="health-section" aria-labelledby="ports-title">
-              <div className="section-heading"><div><h3 id="ports-title">Port dan koneksi</h3><p>{health.ports.length} interface ditemukan</p></div></div>
-              <div className="compact-port-list">
-                {health.ports.map((port) => <PortRow port={port} key={port.id}/>) }
-              </div>
-            </section>
-          )}
-
-          <section className="health-section advanced-section">
-            <button className="advanced-toggle" onClick={() => setAdvanced((value) => !value)} aria-expanded={advanced}>
-              <span>Detail lanjutan</span><span aria-hidden="true">{advanced ? "−" : "+"}</span>
-            </button>
-            {advanced && (
-              <dl className="definition-list technical-details">
-                <div><dt>Alamat</dt><dd>{device.address}</dd></div>
-                <div><dt>Level monitoring</dt><dd>{device.monitoring_level}</dd></div>
-                <div><dt>ID LibreNMS</dt><dd>{device.librenms_device_id ?? "—"}</dd></div>
-                <div><dt>Kemampuan</dt><dd>{Object.keys(device.capabilities).join(", ") || "Belum diaudit"}</dd></div>
-                <div><dt>Target Prometheus</dt><dd><code>{device.prometheus_target}</code></dd></div>
-              </dl>
-            )}
-          </section>
-        </div>
-      </aside>
-    </>
-  );
-}
-
-function PortRow({port}: {port: NetworkPort}) {
-  const conditionLabels: Record<string, string> = {
-    healthy: "Aktif",
-    normal_empty: "Kosong normal",
-    disconnected: "Terputus",
-    unexpected_active: "Asing aktif",
-    unknown: "Belum diketahui",
-  };
-  return (
-    <article className={`compact-port port-${port.condition}`}>
-      <div><strong>{port.name}</strong><span>{port.expectation_label || port.alias || expectationLabel(port.expectation)}</span></div>
-      <div className="port-traffic"><strong>{formatBits(Math.max(port.rx_bps ?? 0, port.tx_bps ?? 0))}</strong><span>{port.utilization_percent == null ? "—" : `${port.utilization_percent}% kapasitas`}</span></div>
-      <StatusBadge status={port.condition === "healthy" ? "online" : port.condition === "disconnected" ? "critical" : port.condition === "unexpected_active" ? "warning" : "unknown"} label={conditionLabels[port.condition] ?? port.condition}/>
-    </article>
-  );
-}
-
-function expectationLabel(value: NetworkPort["expectation"]) {
-  return value === "required" ? "Port wajib" : value === "spare" ? "Port cadangan" : "Diabaikan";
-}
-
-function summaryFor(status: DeviceHealth["status"]) {
-  if (status === "healthy") return "Seluruh pemeriksaan yang tersedia berjalan normal.";
-  if (status === "critical") return "Ada gangguan yang perlu segera ditindaklanjuti.";
-  if (status === "warning") return "Ada perubahan yang perlu dikonfirmasi oleh tim IT.";
-  return "Data monitoring perangkat belum tersedia.";
-}
-
-function formatDate(value: string | null | undefined) {
-  return value ? new Intl.DateTimeFormat("id-ID", {dateStyle: "medium", timeStyle: "short"}).format(new Date(value)) : "belum tersedia";
-}
-
-function getGrafanaDeviceUrl(device: Device): string | null {
-  if (device.kind === "linux_server") {
-    return `/grafana/d/servers-linux?kiosk=tv&var-server=${encodeURIComponent(device.name)}`;
-  }
-  if (device.kind === "windows_server") {
-    return `/grafana/d/servers-windows?kiosk=tv&var-server=${encodeURIComponent(device.name)}`;
-  }
-  if (["router", "switch", "access_point"].includes(device.kind)) {
-    return "/grafana/d/network-devices?kiosk=tv";
-  }
-  if (device.kind === "website") {
-    return "/grafana/d/infrastructure-overview?kiosk=tv";
-  }
-  return null;
-}
+"use client";
+
+import Link from "next/link";
+import {useEffect, useState} from "react";
+import {UPlotChart} from "@/components/charts/uplot-chart";
+import {
+  DrawerScrim,
+  buttonClasses,
+  definitionListClasses,
+  drawerBodyClasses,
+  drawerClasses,
+  drawerHeaderClasses,
+  drawerSubtitleClasses,
+  drawerTitleClasses,
+  eyebrowClasses,
+  iconButtonClasses,
+  mutedClasses,
+} from "@/components/ui";
+import {api, formatBits} from "@/lib/api";
+import {cn} from "@/lib/cn";
+import type {Device, DeviceHealth, NetworkPort} from "@/lib/types";
+import {useLiveTelemetry} from "@/lib/use-live-telemetry";
+import {Icon} from "./icons";
+import {EmptyState, StatusBadge} from "./status";
+
+const healthLabels = {
+  healthy: "Sehat",
+  warning: "Perlu perhatian",
+  critical: "Bermasalah",
+  unknown: "Belum diketahui",
+};
+
+export function DeviceHealthDrawer({
+  device,
+  onClose,
+}: {
+  device: Device | null;
+  onClose: () => void;
+}) {
+  const [health, setHealth] = useState<DeviceHealth | null>(null);
+  const [advanced, setAdvanced] = useState(false);
+
+  const telemetryEndpoint = device ? `/monitoring/devices/${device.id}/telemetry?range_key=1h` : null;
+  const {data: telemetry, loading: telemetryLoading} = useLiveTelemetry({
+    endpoint: telemetryEndpoint,
+    rangeKey: "1h",
+    liveEnabled: Boolean(device),
+    enabled: Boolean(device),
+  });
+
+  useEffect(() => {
+    const initial = window.setTimeout(() => {
+      setHealth(null);
+      setAdvanced(false);
+      if (device) void api<DeviceHealth>(`/devices/${device.id}/health`).then(setHealth);
+    }, 0);
+    return () => window.clearTimeout(initial);
+  }, [device]);
+
+  if (!device) return null;
+  const status = health?.status ?? "unknown";
+  const telemetryUrl = getTelemetryDeviceUrl(device);
+
+  return (
+    <>
+      <DrawerScrim label="Tutup detail perangkat" onClick={onClose} />
+      <aside className={drawerClasses()} role="dialog" aria-modal="true" aria-labelledby="health-title">
+        <header className={drawerHeaderClasses()}>
+          <div>
+            <p className={eyebrowClasses}>Kondisi perangkat</p>
+            <h2 id="health-title" className={drawerTitleClasses()}>
+              {device.name}
+            </h2>
+            <p className={drawerSubtitleClasses()}>{device.location || device.address}</p>
+          </div>
+          <button className={iconButtonClasses()} aria-label="Tutup" onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </header>
+        <div className={drawerBodyClasses()}>
+          <div className="p-4 bg-blue-50 border border-[#c4dff2] rounded-lg">
+            <StatusBadge
+              status={status === "healthy" ? "online" : status}
+              label={healthLabels[status]}
+            />
+            <p className="mt-3 mb-1 text-[14px]">{health?.reason || summaryFor(status)}</p>
+            <small className="text-ink-500 text-[12px] tabular-nums">
+              Terakhir diperiksa: {formatDate(health?.checked_at)}
+            </small>
+            <div className="mt-4">
+              <Link
+                className={buttonClasses({variant: "primary"})}
+                href={telemetryUrl}
+                onClick={onClose}
+              >
+                <Icon name="telemetry" />
+                <span>Buka Analisis Lengkap</span>
+              </Link>
+            </div>
+          </div>
+
+          <section className="mt-6" aria-labelledby="drawer-telemetry-title">
+            <div className="mb-3">
+              <h3 id="drawer-telemetry-title" className="m-0 text-[15px] font-semibold">
+                Tren performa (1 jam · Live 15 dtk)
+              </h3>
+              <p className="mt-0.5 mb-0 text-ink-500 text-[12px]">
+                Grafik historis singkat langsung dari Prometheus
+              </p>
+            </div>
+            {telemetryLoading && !telemetry ? (
+              <p className={mutedClasses}>Memuat grafik performa…</p>
+            ) : !telemetry?.available || telemetry.panels.length === 0 ? (
+              <EmptyState
+                title="Grafik belum tersedia"
+                description={telemetry?.message || "Prometheus belum merekam sampel untuk perangkat ini"}
+              />
+            ) : (
+              <div className="grid gap-4">
+                {telemetry.panels.slice(0, 2).map((panel) => (
+                  <div key={panel.id} className="p-3 bg-surface border border-line rounded-lg">
+                    <p className="m-0 mb-2 text-[13px] font-medium text-ink-900">{panel.title}</p>
+                    <UPlotChart
+                      panel={panel}
+                      height={145}
+                      syncKey={`drawer-${device.id}`}
+                      compact
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="mt-6" aria-labelledby="physical-title">
+            <h3 id="physical-title" className="m-0 mb-3 text-[15px] font-semibold">
+              Lokasi fisik
+            </h3>
+            <dl className={cn(definitionListClasses, "text-[12px]")}>
+              <div>
+                <dt>Label aset</dt>
+                <dd>{device.asset_tag || "Belum dicatat"}</dd>
+              </div>
+              <div>
+                <dt>Rak/patokan</dt>
+                <dd>{device.physical_group || "Belum dicatat"}</dd>
+              </div>
+              <div>
+                <dt>Posisi</dt>
+                <dd>{device.physical_position || "Belum dicatat"}</dd>
+              </div>
+            </dl>
+            <div className="mt-3">
+              <Link
+                className={buttonClasses({size: "sm"})}
+                href={`/peta?device=${device.id}`}
+                onClick={onClose}
+              >
+                <Icon name="map" />
+                Lihat di denah
+              </Link>
+            </div>
+          </section>
+
+          <section className="mt-6" aria-labelledby="action-title">
+            <h3 id="action-title" className="m-0 mb-3 text-[15px] font-semibold">
+              Yang perlu diperiksa
+            </h3>
+            {!health ? (
+              <p className={mutedClasses}>Memuat kondisi terbaru…</p>
+            ) : health.issues.length === 0 ? (
+              <EmptyState
+                title="Tidak ada masalah aktif"
+                description="Semua pemeriksaan yang tersedia dalam kondisi normal."
+              />
+            ) : (
+              <div className="grid gap-2">
+                {health.issues.map((issue, index) => (
+                  <article
+                    className={cn(
+                      "grid grid-cols-[25px_1fr] gap-[10px] p-[11px] border border-l-[3px] rounded-[5px]",
+                      issue.severity === "critical"
+                        ? "text-[#762018] bg-danger-bg border-[#efbdb8] border-l-danger"
+                        : "border-[#ead09a] border-l-warning bg-warning-bg",
+                    )}
+                    key={`${issue.code}-${issue.port_id}-${index}`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="size-[22px] grid place-items-center border border-current rounded-full font-black"
+                    >
+                      !
+                    </span>
+                    <div>
+                      <strong className="text-[13px] font-bold">{issue.title}</strong>
+                      <p className="mt-[2px] mb-0 text-[12px]">{issue.detail}</p>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {health && health.ports.length > 0 && (
+            <section className="mt-6" aria-labelledby="ports-title">
+              <div className="mb-3">
+                <h3 id="ports-title" className="m-0 text-[15px] font-semibold">
+                  Port dan koneksi
+                </h3>
+                <p className="mt-0.5 mb-0 text-ink-500 text-[13px]">
+                  {health.ports.length} interface ditemukan
+                </p>
+              </div>
+              <div className="grid border border-line rounded-lg overflow-hidden">
+                {health.ports.map((port) => (
+                  <PortRow port={port} key={port.id} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className="mt-6">
+            <button
+              className="w-full flex justify-between py-3 text-blue-700 bg-transparent border-0 border-t border-line font-medium cursor-pointer"
+              onClick={() => setAdvanced((value) => !value)}
+              aria-expanded={advanced}
+            >
+              <span>Detail lanjutan</span>
+              <span aria-hidden="true">{advanced ? "−" : "+"}</span>
+            </button>
+            {advanced && (
+              <dl className={cn(definitionListClasses, "text-[12px]")}>
+                <div>
+                  <dt>Alamat</dt>
+                  <dd>{device.address}</dd>
+                </div>
+                <div>
+                  <dt>Level monitoring</dt>
+                  <dd>{device.monitoring_level}</dd>
+                </div>
+                <div>
+                  <dt>ID LibreNMS</dt>
+                  <dd>{device.librenms_device_id ?? "—"}</dd>
+                </div>
+                <div>
+                  <dt>Kemampuan</dt>
+                  <dd>{Object.keys(device.capabilities).join(", ") || "Belum diaudit"}</dd>
+                </div>
+                <div>
+                  <dt>Target Prometheus</dt>
+                  <dd>
+                    <code>{device.prometheus_target}</code>
+                  </dd>
+                </div>
+              </dl>
+            )}
+          </section>
+        </div>
+      </aside>
+    </>
+  );
+}
+
+function PortRow({port}: {port: NetworkPort}) {
+  const conditionLabels: Record<string, string> = {
+    healthy: "Aktif",
+    normal_empty: "Kosong normal",
+    disconnected: "Terputus",
+    unexpected_active: "Asing aktif",
+    unknown: "Belum diketahui",
+  };
+  return (
+    <article
+      className={cn(
+        "grid grid-cols-[minmax(130px,1fr)_110px_auto] max-[620px]:grid-cols-[1fr_auto] gap-3 items-center p-3 border-b border-line last:border-0",
+        port.condition === "disconnected" && "bg-danger-bg",
+        port.condition === "unexpected_active" && "bg-warning-bg",
+      )}
+    >
+      <div>
+        <strong className="block font-medium text-[13px]">{port.name}</strong>
+        <span className="block text-ink-500 text-[12px]">
+          {port.expectation_label || port.alias || expectationLabel(port.expectation)}
+        </span>
+      </div>
+      <div className="text-right max-[620px]:text-left tabular-nums">
+        <strong className="block font-medium text-[13px]">
+          {formatBits(Math.max(port.rx_bps ?? 0, port.tx_bps ?? 0))}
+        </strong>
+        <span className="block text-ink-500 text-[12px]">
+          {port.utilization_percent == null ? "—" : `${port.utilization_percent}% kapasitas`}
+        </span>
+      </div>
+      <StatusBadge
+        className="max-[620px]:col-span-full max-[620px]:w-full"
+        status={
+          port.condition === "healthy"
+            ? "online"
+            : port.condition === "disconnected"
+              ? "critical"
+              : port.condition === "unexpected_active"
+                ? "warning"
+                : "unknown"
+        }
+        label={conditionLabels[port.condition] ?? port.condition}
+      />
+    </article>
+  );
+}
+
+function expectationLabel(value: NetworkPort["expectation"]) {
+  return value === "required"
+    ? "Port wajib"
+    : value === "spare"
+      ? "Port cadangan"
+      : "Diabaikan";
+}
+
+function summaryFor(status: DeviceHealth["status"]) {
+  if (status === "healthy") return "Seluruh pemeriksaan yang tersedia berjalan normal.";
+  if (status === "critical") return "Ada gangguan yang perlu segera ditindaklanjuti.";
+  if (status === "warning") return "Ada perubahan yang perlu dikonfirmasi oleh tim IT.";
+  return "Data monitoring perangkat belum tersedia.";
+}
+
+function formatDate(value: string | null | undefined) {
+  return value
+    ? new Intl.DateTimeFormat("id-ID", {dateStyle: "medium", timeStyle: "short"}).format(
+        new Date(value),
+      )
+    : "belum tersedia";
+}
+
+function getTelemetryDeviceUrl(device: Device): string {
+  if (["linux_server", "windows_server", "website"].includes(device.kind)) {
+    return `/telemetri?tab=services&device=${device.id}`;
+  }
+  if (["router", "switch", "access_point"].includes(device.kind)) {
+    return `/telemetri?tab=network&device=${device.id}`;
+  }
+  return "/telemetri?tab=services";
+}

@@ -33,7 +33,6 @@ class Settings(BaseSettings):
     admin_username: str = "admin"
     admin_password: str = "admin12345"
     admin_full_name: str = "Administrator Infrastruktur"
-    grafana_admin_password: str = ""
 
     @property
     def allowed_host_list(self) -> list[str]:

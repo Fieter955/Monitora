@@ -1,4 +1,32 @@
 groups:
+  - name: monitora_telemetry_recording
+    rules:
+      - record: monitora:cpu_usage_percent
+        expr: |
+          (100 - (avg by(instance, device_name) (rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100))
+          or (100 - (avg by(instance, device_name) (rate(windows_cpu_time_total{mode="idle"}[1m])) * 100))
+          or avg by(instance, device_name) (hrProcessorLoad)
+
+      - record: monitora:memory_usage_percent
+        expr: |
+          (100 * (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)))
+          or (100 * (1 - (windows_memory_available_bytes / windows_memory_physical_total_bytes)))
+          or (100 * (1 - (windows_memory_available_bytes / windows_cs_physical_memory_bytes)))
+          or max by(instance, device_name) (100 * hrStorageUsed{hrStorageType="1.3.6.1.2.1.25.2.1.2"} / (hrStorageSize{hrStorageType="1.3.6.1.2.1.25.2.1.2"} > 0))
+          or max by(instance, device_name) (100 * hrStorageUsed{hrStorageDescr=~"(?i)^(main memory|physical memory|memory|ram)$"} / (hrStorageSize{hrStorageDescr=~"(?i)^(main memory|physical memory|memory|ram)$"} > 0))
+
+      - record: monitora:network_receive_bps
+        expr: |
+          sum by(instance, device_name) (rate(node_network_receive_bytes_total{device!~"lo|veth.*"}[1m]))
+          or sum by(instance, device_name) (rate(windows_net_bytes_received_total[1m]))
+          or sum by(instance, device_name) (rate(ifHCInOctets[1m]))
+
+      - record: monitora:network_transmit_bps
+        expr: |
+          sum by(instance, device_name) (rate(node_network_transmit_bytes_total{device!~"lo|veth.*"}[1m]))
+          or sum by(instance, device_name) (rate(windows_net_bytes_sent_total[1m]))
+          or sum by(instance, device_name) (rate(ifHCOutOctets[1m]))
+
   - name: infrastructure
     rules:
       - alert: TargetTidakTerjangkau

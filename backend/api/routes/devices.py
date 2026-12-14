@@ -4,12 +4,12 @@ from sqlalchemy.orm import Session
 from api.deps import get_current_user, get_db, require_admin
 from models.credential import CredentialProfile
 from models.device import Device
-from models.user import User
+from models.user import User, UserRole
 from schemas.credential import CredentialProfileRead
 from schemas.device import BulkPlacementUpdate, DeviceCreate, DeviceRead, DeviceUpdate
 from services.device import (
     bulk_place_devices,
-    get_device_or_404,
+    get_device_for_user,
     list_credential_profiles,
 )
 from services.device import (
@@ -33,9 +33,10 @@ def list_devices(
     limit: int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
-) -> list[Device]:
-    return list_devices_svc(db)[offset : offset + limit]
+    current_user: User = Depends(get_current_user),
+) -> list[Device] | list[DeviceRead]:
+    is_admin = current_user.role == UserRole.ADMIN.value
+    return list_devices_svc(db, is_admin=is_admin)[offset : offset + limit]
 
 
 @router.patch("/bulk-placement", response_model=list[DeviceRead])
@@ -70,9 +71,10 @@ def create_device(
 def get_device(
     device_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
-) -> Device:
-    return get_device_or_404(device_id, db)
+    current_user: User = Depends(get_current_user),
+) -> Device | DeviceRead:
+    is_admin = current_user.role == UserRole.ADMIN.value
+    return get_device_for_user(device_id, db, is_admin=is_admin)
 
 
 @router.patch("/{device_id}", response_model=DeviceRead)

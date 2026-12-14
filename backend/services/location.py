@@ -6,13 +6,11 @@ from core.exceptions import (
     ConflictError,
     DuplicateDataError,
     NotFoundError,
-    PayloadTooLargeError,
     UnprocessableEntityError,
-    UnsupportedMediaTypeError,
 )
 from models.device import Device
-from models.location import Floorplan, Location, LocationKind
-from schemas.location import FloorplanRead, LocationCreate, LocationUpdate
+from models.location import Location, LocationKind, MapLayout
+from schemas.location import LocationCreate, LocationUpdate, MapElementItem, MapLayoutUpsert
 
 PARENT_KIND = {
     LocationKind.SITE.value: None,
@@ -20,18 +18,8 @@ PARENT_KIND = {
     LocationKind.FLOOR.value: LocationKind.BUILDING.value,
     LocationKind.ROOM.value: LocationKind.FLOOR.value,
 }
-ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
-MAX_FLOORPLAN_BYTES = 10 * 1024 * 1024
-
-
-def valid_image_signature(content_type: str, content: bytes) -> bool:
-    if content_type == "image/png":
-        return content.startswith(b"\x89PNG\r\n\x1a\n")
-    if content_type == "image/jpeg":
-        return content.startswith(b"\xff\xd8\xff")
-    if content_type == "image/webp":
-        return content.startswith(b"RIFF") and content[8:12] == b"WEBP"
-    return False
+SITE_ELEMENT_KINDS = {"building", "road", "parking", "gate", "green_zone", "label"}
+FLOOR_ELEMENT_KINDS = {"room", "corridor", "stairs", "door", "toilet", "rack", "label"}
 
 
 def get_location_or_404(location_id: int, db: Session) -> Location:
@@ -51,13 +39,13 @@ def validate_parent(kind: str, parent_id: int | None, db: Session) -> None:
         raise UnprocessableEntityError(f"{kind} harus memiliki lokasi induk")
     parent = get_location_or_404(parent_id, db)
     if parent.kind != expected:
-        raise UnprocessableEntityError(
-            f"Induk {kind} harus berjenis {expected}"
-        )
+        raise UnprocessableEntityError(f"Induk {kind} harus berjenis {expected}")
 
 
 def list_locations(db: Session) -> list[Location]:
-    return list(db.scalars(select(Location).order_by(Location.sort_order, Location.name)))
+    return list(
+        db.scalars(select(Location).order_by(Location.sort_order, Location.name, Location.id))
+    )
 
 
 def create_location(payload: LocationCreate, db: Session) -> Location:
@@ -68,33 +56,64 @@ def create_location(payload: LocationCreate, db: Session) -> Location:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise DuplicateDataError(
-            "Nama lokasi sudah digunakan pada induk ini"
-        ) from exc
+        raise DuplicateDataError("Nama lokasi sudah digunakan pada induk ini") from exc
     db.refresh(location)
     return location
 
 
-def update_location(
-    location_id: int, payload: LocationUpdate, db: Session
-) -> Location:
+def _sync_parent_layout_label(
+    parent_id: int | None, child_id: int, new_name: str, db: Session
+) -> None:
+    if parent_id is None:
+        return
+    layout = db.scalar(select(MapLayout).where(MapLayout.location_id == parent_id))
+    if layout is None:
+        return
+    changed = False
+    updated_elements: list[dict] = []
+    for el in layout.elements:
+        if el.get("location_id") == child_id and el.get("label") != new_name:
+            updated_elements.append({**el, "label": new_name})
+            changed = True
+        else:
+            updated_elements.append(el)
+    if changed:
+        layout.elements = updated_elements
+
+
+def update_location(location_id: int, payload: LocationUpdate, db: Session) -> Location:
     location = get_location_or_404(location_id, db)
     values = payload.model_dump(exclude_unset=True)
+    old_parent_id = location.parent_id
+    old_name = location.name
     parent_id = values.get("parent_id", location.parent_id)
     validate_parent(location.kind, parent_id, db)
     if parent_id == location.id:
         raise UnprocessableEntityError("Lokasi tidak dapat menjadi induknya sendiri")
     for key, value in values.items():
         setattr(location, key, value)
+    if location.parent_id != old_parent_id:
+        _prune_parent_layout_element(old_parent_id, location.id, db)
+    elif location.name != old_name:
+        _sync_parent_layout_label(location.parent_id, location.id, location.name, db)
     try:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise DuplicateDataError(
-            "Nama lokasi sudah digunakan pada induk ini"
-        ) from exc
+        raise DuplicateDataError("Nama lokasi sudah digunakan pada induk ini") from exc
     db.refresh(location)
     return location
+
+
+def _prune_parent_layout_element(parent_id: int | None, child_id: int, db: Session) -> None:
+    if parent_id is None:
+        return
+    layout = db.scalar(select(MapLayout).where(MapLayout.location_id == parent_id))
+    if layout is None:
+        return
+    filtered = [el for el in layout.elements if el.get("location_id") != child_id]
+    if len(filtered) != len(layout.elements):
+        layout.elements = filtered
 
 
 def delete_location(location_id: int, db: Session) -> None:
@@ -102,65 +121,99 @@ def delete_location(location_id: int, db: Session) -> None:
     has_devices = db.scalar(select(Device.id).where(Device.room_id == location.id).limit(1))
     has_children = db.scalar(select(Location.id).where(Location.parent_id == location.id).limit(1))
     if has_devices or has_children:
-        raise ConflictError(
-            "Pindahkan perangkat dan hapus lokasi turunannya terlebih dahulu"
-        )
+        raise ConflictError("Pindahkan perangkat dan hapus lokasi turunannya terlebih dahulu")
+    _prune_parent_layout_element(location.parent_id, location.id, db)
     db.delete(location)
     db.commit()
 
 
-def floorplan_read(floorplan: Floorplan) -> FloorplanRead:
-    return FloorplanRead(
-        id=floorplan.id,
-        location_id=floorplan.location_id,
-        filename=floorplan.filename,
-        content_type=floorplan.content_type,
-        image_url=f"/api/v1/locations/floorplans/{floorplan.id}/image",
-        updated_at=floorplan.updated_at,
+def list_map_layouts(db: Session) -> list[MapLayout]:
+    return list(db.scalars(select(MapLayout).order_by(MapLayout.location_id)))
+
+
+def _validate_layout_elements(
+    parent: Location, elements: list[MapElementItem], db: Session
+) -> dict[int, Location]:
+    allowed_kinds = (
+        SITE_ELEMENT_KINDS if parent.kind == LocationKind.SITE.value else FLOOR_ELEMENT_KINDS
     )
+    expected_child_kind = (
+        LocationKind.BUILDING.value
+        if parent.kind == LocationKind.SITE.value
+        else LocationKind.ROOM.value
+    )
+    seen_ids: set[str] = set()
+    bound_ids: list[int] = []
+    for element in elements:
+        if element.id in seen_ids:
+            raise UnprocessableEntityError(f"ID elemen peta duplikat: {element.id}")
+        seen_ids.add(element.id)
+        if element.kind.value not in allowed_kinds:
+            raise UnprocessableEntityError(
+                f"Elemen {element.kind.value} tidak diizinkan pada peta {parent.kind}"
+            )
+        if element.location_id is not None:
+            if element.kind.value != expected_child_kind:
+                raise UnprocessableEntityError(
+                    f"Hanya elemen {expected_child_kind} yang dapat terikat ke lokasi"
+                )
+            if element.location_id in bound_ids:
+                raise UnprocessableEntityError(
+                    "Satu lokasi tidak boleh muncul lebih dari satu kali"
+                )
+            bound_ids.append(element.location_id)
+
+    bound_locations: dict[int, Location] = {}
+    if bound_ids:
+        rows = list(db.scalars(select(Location).where(Location.id.in_(bound_ids))))
+        bound_locations = {row.id: row for row in rows}
+        for loc_id in bound_ids:
+            target = bound_locations.get(loc_id)
+            if (
+                target is None
+                or target.parent_id != parent.id
+                or target.kind != expected_child_kind
+            ):
+                raise UnprocessableEntityError(
+                    "Elemen lokasi harus merujuk langsung ke anak dari peta ini"
+                )
+    return bound_locations
 
 
-def list_floorplans(db: Session) -> list[FloorplanRead]:
-    return [floorplan_read(item) for item in db.scalars(select(Floorplan))]
-
-
-def upload_floorplan(
-    location_id: int,
-    filename: str | None,
-    content_type: str | None,
-    content: bytes,
-    db: Session,
-) -> FloorplanRead:
-    location = get_location_or_404(location_id, db)
-    if location.kind not in {LocationKind.FLOOR.value, LocationKind.ROOM.value}:
+def upsert_map_layout(location_id: int, payload: MapLayoutUpsert, db: Session) -> MapLayout:
+    parent = get_location_or_404(location_id, db)
+    if parent.kind not in {LocationKind.SITE.value, LocationKind.FLOOR.value}:
         raise UnprocessableEntityError(
-            "Denah hanya dapat dipasang pada lantai atau ruang"
+            "Desain peta hanya dapat disimpan pada Site Plan atau Lantai"
         )
-    if not content_type or content_type not in ALLOWED_IMAGE_TYPES:
-        raise UnsupportedMediaTypeError("Gunakan gambar PNG, JPG, atau WebP")
-    if len(content) > MAX_FLOORPLAN_BYTES:
-        raise PayloadTooLargeError("Ukuran denah maksimal 10 MB")
-    if not content:
-        raise UnprocessableEntityError("Berkas denah kosong")
-    if not valid_image_signature(content_type, content):
-        raise UnprocessableEntityError("Isi berkas tidak cocok dengan format gambar")
-    floorplan = db.scalar(select(Floorplan).where(Floorplan.location_id == location_id))
-    if floorplan is None:
-        floorplan = Floorplan(location_id=location_id, filename="", content_type="", image_data=b"")
-        db.add(floorplan)
-    floorplan.filename = (filename or "denah")[:255]
-    floorplan.content_type = content_type
-    floorplan.image_data = content
+    bound_locations = _validate_layout_elements(parent, payload.elements, db)
+    if parent.kind == LocationKind.SITE.value:
+        for element in payload.elements:
+            if element.location_id is not None and element.location_id in bound_locations:
+                building = bound_locations[element.location_id]
+                building.map_x = round(element.x + element.width / 2, 2)
+                building.map_y = round(element.y + element.height / 2, 2)
+
+    layout = db.scalar(select(MapLayout).where(MapLayout.location_id == location_id))
+    if layout is None:
+        layout = MapLayout(location_id=location_id)
+        db.add(layout)
+    layout.canvas_width = payload.canvas_width
+    layout.canvas_height = payload.canvas_height
+    layout.grid_size = payload.grid_size
+    layout.elements = [item.model_dump(mode="json") for item in payload.elements]
     db.commit()
-    db.refresh(floorplan)
-    return floorplan_read(floorplan)
+    db.refresh(layout)
+    return layout
 
 
-def get_floorplan_or_404(floorplan_id: int, db: Session) -> Floorplan:
-    floorplan = db.get(Floorplan, floorplan_id)
-    if floorplan is None:
-        raise NotFoundError("Denah tidak ditemukan")
-    return floorplan
+def delete_map_layout(location_id: int, db: Session) -> None:
+    get_location_or_404(location_id, db)
+    layout = db.scalar(select(MapLayout).where(MapLayout.location_id == location_id))
+    if layout is None:
+        raise NotFoundError("Desain peta untuk lokasi ini belum tersedia")
+    db.delete(layout)
+    db.commit()
 
 
 def get_location_devices(location_id: int, db: Session) -> list[dict]:

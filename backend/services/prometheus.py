@@ -169,6 +169,23 @@ class PrometheusClient:
         data = self._get("/api/v1/query", {"query": expression})
         return data.get("result", []) if isinstance(data, dict) else []
 
+    def query_range(
+        self, expression: str, start: int, end: int, step: int
+    ) -> list[dict[str, Any]]:
+        data = self._get(
+            "/api/v1/query_range",
+            {
+                "query": expression,
+                "start": str(start),
+                "end": str(end),
+                "step": str(step),
+            },
+        )
+        return data.get("result", []) if isinstance(data, dict) else []
+
+    def close(self) -> None:
+        self._client.close()
+
     def snmp_interfaces(self, target: str) -> list[SnmpInterfaceRead]:
         escaped = _promql_string(target)
         series = self._get("/api/v1/series", {"match[]": f'ifOperStatus{{instance="{escaped}"}}'})

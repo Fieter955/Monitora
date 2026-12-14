@@ -39,6 +39,12 @@ class NetworkRole(StrEnum):
     ENDPOINT = "endpoint"
 
 
+class HypervisorHost(StrEnum):
+    NONE = ""
+    ESXI = "esxi"
+    PROXMOX = "proxmox"
+
+
 class Device(Base):
     __tablename__ = "devices"
 
@@ -72,6 +78,9 @@ class Device(Base):
     isp_name: Mapped[str] = mapped_column(String(160), default="")
     wan_if_name: Mapped[str] = mapped_column(String(160), default="")
     wan_if_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    web_name: Mapped[str] = mapped_column(String(160), default="")
+    web_url: Mapped[str] = mapped_column(String(500), default="")
+    hypervisor_host: Mapped[str] = mapped_column(String(32), default="", index=True)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -1,11 +1,32 @@
+import ipaddress
 from datetime import datetime
 from typing import Self
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from models.device import DeviceKind, NetworkRole
+from models.device import DeviceKind, HypervisorHost, NetworkRole
 from schemas.credential import CredentialSecret
+
+INTERNAL_WEB_HOSTS = frozenset(
+    {
+        "localhost",
+        "backend",
+        "frontend",
+        "gateway",
+        "db",
+        "prometheus",
+        "alertmanager",
+        "blackbox-exporter",
+        "snmp-exporter",
+        "node-exporter",
+        "librenms",
+        "librenms-db",
+        "librenms-redis",
+        "librenms-rrdcached",
+        "telegraf-vsphere",
+    }
+)
 
 
 def validate_stream_url(value: str) -> str:
@@ -21,6 +42,29 @@ def validate_stream_url(value: str) -> str:
             "Jangan masukkan kredensial ke URL stream; gunakan kolom username/password"
         )
     return value
+
+
+def validate_web_url(value: str) -> str:
+    cleaned = value.strip()
+    if not cleaned:
+        return ""
+    if any(char in cleaned for char in ("\r", "\n", " ", "\t")):
+        raise ValueError("URL web tidak boleh memuat spasi atau karakter baris baru")
+    parsed = urlparse(cleaned)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("URL web harus memakai skema http:// atau https:// yang valid")
+    if parsed.username or parsed.password:
+        raise ValueError("URL web tidak boleh menyertakan username atau password")
+    hostname = parsed.hostname.strip(".").lower()
+    if hostname in INTERNAL_WEB_HOSTS:
+        raise ValueError("URL web tidak boleh mengarah ke layanan internal monitoring")
+    try:
+        ip_obj = ipaddress.ip_address(hostname)
+    except ValueError:
+        return cleaned
+    if ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_unspecified:
+        raise ValueError("URL web tidak boleh mengarah ke alamat loopback atau link-local")
+    return cleaned
 
 
 class DeviceBase(BaseModel):
@@ -44,6 +88,9 @@ class DeviceBase(BaseModel):
     isp_name: str = Field(default="", max_length=160)
     wan_if_name: str = Field(default="", max_length=160)
     wan_if_index: int | None = Field(default=None, ge=1)
+    web_name: str = Field(default="", max_length=160)
+    web_url: str = Field(default="", max_length=500)
+    hypervisor_host: HypervisorHost = HypervisorHost.NONE
 
     @field_validator("name", "address", "prometheus_job", "prometheus_target")
     @classmethod
@@ -54,6 +101,19 @@ class DeviceBase(BaseModel):
         if any(c in value for c in ("\r", "\n")):
             raise ValueError("Nilai tidak boleh memuat karakter baris baru")
         return value
+
+    @field_validator("web_name")
+    @classmethod
+    def strip_web_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if any(c in cleaned for c in ("\r", "\n")):
+            raise ValueError("Nama layanan web tidak boleh memuat karakter baris baru")
+        return cleaned
+
+    @field_validator("web_url")
+    @classmethod
+    def check_web_url(cls, value: str) -> str:
+        return validate_web_url(value)
 
     @field_validator("stream_url")
     @classmethod
@@ -102,6 +162,9 @@ class DeviceUpdate(BaseModel):
     isp_name: str | None = Field(default=None, max_length=160)
     wan_if_name: str | None = Field(default=None, max_length=160)
     wan_if_index: int | None = Field(default=None, ge=1)
+    web_name: str | None = Field(default=None, max_length=160)
+    web_url: str | None = Field(default=None, max_length=500)
+    hypervisor_host: HypervisorHost | None = None
 
     @field_validator("name", "address", "prometheus_job", "prometheus_target")
     @classmethod
@@ -115,6 +178,21 @@ class DeviceUpdate(BaseModel):
             raise ValueError("Nilai tidak boleh memuat karakter baris baru")
         return value
 
+    @field_validator("web_name")
+    @classmethod
+    def strip_optional_web_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if any(c in cleaned for c in ("\r", "\n")):
+            raise ValueError("Nama layanan web tidak boleh memuat karakter baris baru")
+        return cleaned
+
+    @field_validator("web_url")
+    @classmethod
+    def check_optional_web_url(cls, value: str | None) -> str | None:
+        return validate_web_url(value) if value is not None else None
+
     @field_validator("stream_url")
     @classmethod
     def reject_embedded_stream_credentials(cls, value: str | None) -> str | None:
@@ -126,15 +204,38 @@ class DeviceUpdate(BaseModel):
         return value.strip().upper() or None if value is not None else None
 
 
-class DeviceRead(DeviceBase):
+class DeviceRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    librenms_device_id: int | None
-    capabilities: dict
-    monitoring_level: str
-    last_seen_at: datetime | None
-    archived_at: datetime | None
+    name: str
+    kind: DeviceKind
+    address: str = ""
+    location: str = ""
+    prometheus_job: str = ""
+    prometheus_target: str = ""
+    notes: str = ""
+    is_active: bool
+    room_id: int | None = None
+    credential_profile_id: int | None = None
+    librenms_device_id: int | None = None
+    capabilities: dict = Field(default_factory=dict)
+    monitoring_level: str = "basic"
+    stream_url: str = ""
+    floorplan_x: float | None = None
+    floorplan_y: float | None = None
+    asset_tag: str | None = None
+    physical_group: str = ""
+    physical_position: str = ""
+    network_role: NetworkRole = NetworkRole.ENDPOINT
+    isp_name: str = ""
+    wan_if_name: str = ""
+    wan_if_index: int | None = None
+    web_name: str = ""
+    web_url: str = ""
+    hypervisor_host: str = ""
+    last_seen_at: datetime | None = None
+    archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

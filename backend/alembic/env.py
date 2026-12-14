@@ -7,7 +7,7 @@ from core.config import settings
 from db.base import Base
 from models.credential import CredentialProfile  # noqa: F401
 from models.device import Device  # noqa: F401
-from models.location import Floorplan, Location  # noqa: F401
+from models.location import Location, MapLayout  # noqa: F401
 from models.network import (  # noqa: F401
     DeviceObservation,
     NetworkLink,

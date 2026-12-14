@@ -12,7 +12,7 @@ def test_system_capabilities_exposes_active_profile(admin_client):
         "deployment_profile": "docker_full",
         "librenms": True,
         "snmp": True,
-        "grafana": True,
+        "telemetry": True,
         "vmware": False,
         "advanced_topology": True,
     }

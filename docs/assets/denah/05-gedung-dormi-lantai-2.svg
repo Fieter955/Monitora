@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1400" viewBox="0 0 1000 1400">
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#e4ebf1" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <style>
+    .font-sans { font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif; }
+    .header-title { font-size: 22px; font-weight: 800; fill: #0f172a; letter-spacing: 0.02em; }
+    .header-sub { font-size: 13px; font-weight: 500; fill: #475569; }
+    .room-title { font-size: 16px; font-weight: 700; fill: #0f172a; text-anchor: middle; }
+    .room-sub { font-size: 12px; font-weight: 600; fill: #64748b; text-anchor: middle; }
+    .wing-label { font-size: 14px; font-weight: 700; fill: #94a3b8; text-anchor: middle; letter-spacing: 0.06em; }
+    .ap-label { font-size: 13px; font-weight: 700; fill: #1261a0; text-anchor: middle; }
+    .ap-sub { font-size: 11px; font-weight: 600; fill: #64748b; text-anchor: middle; }
+  </style>
+
+  <!-- Canvas & Grid -->
+  <rect width="1000" height="1400" fill="#f6f8fa"/>
+  <rect width="1000" height="1400" fill="url(#grid)"/>
+
+  <!-- Header -->
+  <g class="font-sans">
+    <text x="80" y="54" class="header-title">GEDUNG DORMI — LANTAI 2</text>
+    <text x="80" y="78" class="header-sub">Denah Cakupan 2 Pemancar Jaringan (AP Utara &amp; AP Selatan) · Bukan Per-Kamar</text>
+
+    <g transform="translate(895, 56)">
+      <circle cx="0" cy="0" r="24" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+      <path d="M 0 -14 L 7 8 L 0 3 L -7 8 Z" fill="#0b304f"/>
+      <text x="0" y="20" font-size="10" font-weight="800" fill="#0b304f" text-anchor="middle">U</text>
+    </g>
+  </g>
+
+  <!-- Outer Building Footprint (Corridor Base) -->
+  <rect x="120" y="120" width="760" height="1180" fill="#f1f5f9" stroke="#334155" stroke-width="6"/>
+
+  <!-- Left Wing (Schematic Rooms) -->
+  <g class="font-sans">
+    <rect x="120" y="120" width="286" height="1100" fill="#ffffff" stroke="#64748b" stroke-width="2.5"/>
+    <g stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4">
+      <line x1="124" y1="285" x2="402" y2="285"/>
+      <line x1="124" y1="450" x2="402" y2="450"/>
+      <line x1="124" y1="935" x2="402" y2="935"/>
+      <line x1="124" y1="1080" x2="402" y2="1080"/>
+    </g>
+    <text x="208" y="394" class="wing-label">AREA KAMAR</text>
+    <text x="208" y="416" class="wing-label">SAYAP KIRI</text>
+    <text x="208" y="954" class="wing-label">AREA KAMAR</text>
+    <text x="208" y="976" class="wing-label">SAYAP KIRI</text>
+
+    <!-- Tangga (aligned with Lt. 1) -->
+    <rect x="120" y="618" width="180" height="150" fill="#f8fafc" stroke="#64748b" stroke-width="2.5"/>
+    <g stroke="#cbd5e1" stroke-width="1.5">
+      <line x1="150" y1="622" x2="150" y2="764"/>
+      <line x1="180" y1="622" x2="180" y2="764"/>
+      <line x1="210" y1="622" x2="210" y2="764"/>
+      <line x1="240" y1="622" x2="240" y2="764"/>
+      <line x1="270" y1="622" x2="270" y2="764"/>
+    </g>
+    <rect x="148" y="666" width="124" height="54" rx="4" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1"/>
+    <text x="210" y="689" class="room-title" font-size="15">Tangga</text>
+    <text x="210" y="708" class="room-sub">↓ Turun Lt. 1</text>
+  </g>
+
+  <!-- Right Wing (Schematic Rooms) -->
+  <g class="font-sans">
+    <rect x="594" y="120" width="286" height="1100" fill="#ffffff" stroke="#64748b" stroke-width="2.5"/>
+    <g stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4">
+      <line x1="598" y1="285" x2="876" y2="285"/>
+      <line x1="598" y1="450" x2="876" y2="450"/>
+      <line x1="598" y1="618" x2="876" y2="618"/>
+      <line x1="598" y1="768" x2="876" y2="768"/>
+      <line x1="598" y1="935" x2="876" y2="935"/>
+      <line x1="598" y1="1080" x2="876" y2="1080"/>
+    </g>
+    <text x="792" y="394" class="wing-label">AREA KAMAR</text>
+    <text x="792" y="416" class="wing-label">SAYAP KANAN</text>
+    <text x="792" y="954" class="wing-label">AREA KAMAR</text>
+    <text x="792" y="976" class="wing-label">SAYAP KANAN</text>
+  </g>
+
+  <!-- Bottom Strip: Balkon / Teras Lt. 2 -->
+  <g class="font-sans">
+    <rect x="120" y="1220" width="760" height="80" fill="#eef2f6" stroke="#64748b" stroke-width="2.5"/>
+    <text x="500" y="1266" class="wing-label" font-size="14" fill="#64748b">BALKON / TERAS LANTAI 2</text>
+  </g>
+
+  <!-- Central Corridor Label -->
+  <g class="font-sans">
+    <text x="500" y="696" class="wing-label" font-size="13">KORIDOR UTAMA LT. 2</text>
+  </g>
+
+  <!-- 2 Wireless Coverage Rings (AP Utara & AP Selatan) -->
+  <g class="font-sans">
+    <!-- Zona Pemancar 1 (Utara) -->
+    <circle cx="500" cy="400" r="196" fill="#1874bc" fill-opacity="0.04" stroke="#1874bc" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="8 6"/>
+    <g transform="translate(500, 400)">
+      <circle cx="0" cy="0" r="18" fill="#ffffff" stroke="#1874bc" stroke-width="2" stroke-dasharray="4 3"/>
+      <line x1="-9" y1="0" x2="9" y2="0" stroke="#1874bc" stroke-width="2"/>
+      <line x1="0" y1="-9" x2="0" y2="9" stroke="#1874bc" stroke-width="2"/>
+    </g>
+    <rect x="372" y="428" width="256" height="44" rx="6" fill="#ffffff" fill-opacity="0.92" stroke="#cbd5e1"/>
+    <text x="500" y="447" class="ap-label">Zona Pemancar 1 (Utara)</text>
+    <text x="500" y="463" class="ap-sub">Est. Titik AP Utara Lt. 2</text>
+
+    <!-- Zona Pemancar 2 (Selatan) -->
+    <circle cx="500" cy="960" r="196" fill="#1874bc" fill-opacity="0.04" stroke="#1874bc" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="8 6"/>
+    <g transform="translate(500, 960)">
+      <circle cx="0" cy="0" r="18" fill="#ffffff" stroke="#1874bc" stroke-width="2" stroke-dasharray="4 3"/>
+      <line x1="-9" y1="0" x2="9" y2="0" stroke="#1874bc" stroke-width="2"/>
+      <line x1="0" y1="-9" x2="0" y2="9" stroke="#1874bc" stroke-width="2"/>
+    </g>
+    <rect x="372" y="988" width="256" height="44" rx="6" fill="#ffffff" fill-opacity="0.92" stroke="#cbd5e1"/>
+    <text x="500" y="1007" class="ap-label">Zona Pemancar 2 (Selatan)</text>
+    <text x="500" y="1023" class="ap-sub">Est. Titik AP Selatan Lt. 2</text>
+  </g>
+
+  <!-- Re-stroke exterior perimeter cleanly -->
+  <rect x="120" y="120" width="760" height="1180" fill="none" stroke="#334155" stroke-width="6"/>
+</svg>

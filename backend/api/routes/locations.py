@@ -1,20 +1,16 @@
-from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from api.deps import get_current_user, get_db, require_admin
-from models.location import Location
+from models.location import Location, MapLayout
 from models.user import User
 from schemas.location import (
-    FloorplanRead,
     LocationCreate,
     LocationDeviceRead,
     LocationRead,
     LocationUpdate,
-)
-from services.location import (
-    MAX_FLOORPLAN_BYTES,
-    get_floorplan_or_404,
-    get_location_devices,
+    MapLayoutRead,
+    MapLayoutUpsert,
 )
 from services.location import (
     create_location as create_location_svc,
@@ -23,16 +19,22 @@ from services.location import (
     delete_location as delete_location_svc,
 )
 from services.location import (
-    list_floorplans as list_floorplans_svc,
+    delete_map_layout as delete_map_layout_svc,
+)
+from services.location import (
+    get_location_devices,
 )
 from services.location import (
     list_locations as list_locations_svc,
 )
 from services.location import (
+    list_map_layouts as list_map_layouts_svc,
+)
+from services.location import (
     update_location as update_location_svc,
 )
 from services.location import (
-    upload_floorplan as upload_floorplan_svc,
+    upsert_map_layout as upsert_map_layout_svc,
 )
 
 router = APIRouter(prefix="/locations", tags=["locations"])
@@ -77,43 +79,34 @@ def delete_location(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/floorplans", response_model=list[FloorplanRead])
-def list_floorplans(
+@router.get("/layouts", response_model=list[MapLayoutRead])
+def list_map_layouts(
     limit: int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
-) -> list[FloorplanRead]:
-    return list_floorplans_svc(db)[offset : offset + limit]
+) -> list[MapLayout]:
+    return list_map_layouts_svc(db)[offset : offset + limit]
 
 
-@router.post(
-    "/{location_id}/floorplan",
-    response_model=FloorplanRead,
-    status_code=status.HTTP_201_CREATED,
-)
-def upload_floorplan(
+@router.put("/{location_id}/layout", response_model=MapLayoutRead)
+def upsert_map_layout(
+    location_id: int,
+    payload: MapLayoutUpsert,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> MapLayout:
+    return upsert_map_layout_svc(location_id, payload, db)
+
+
+@router.delete("/{location_id}/layout", status_code=status.HTTP_204_NO_CONTENT)
+def delete_map_layout(
     location_id: int,
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
-    file: UploadFile = File(),
-) -> FloorplanRead:
-    content = file.file.read(MAX_FLOORPLAN_BYTES + 1)
-    return upload_floorplan_svc(location_id, file.filename, file.content_type, content, db)
-
-
-@router.get("/floorplans/{floorplan_id}/image", response_class=Response)
-def floorplan_image(
-    floorplan_id: int,
-    db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
 ) -> Response:
-    floorplan = get_floorplan_or_404(floorplan_id, db)
-    return Response(
-        content=floorplan.image_data,
-        media_type=floorplan.content_type,
-        headers={"Cache-Control": "private, max-age=60"},
-    )
+    delete_map_layout_svc(location_id, db)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{location_id}/devices", response_model=list[LocationDeviceRead])

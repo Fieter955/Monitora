@@ -5,7 +5,7 @@ from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session
 
 from api.deps import get_current_user, get_db, require_admin
-from models.user import User
+from models.user import User, UserRole
 from schemas.monitoring import SnmpInterfaceRead
 from schemas.network import (
     ConnectionTestRequest,
@@ -110,9 +110,11 @@ def update_port_expectations(
 def get_device_health(
     device_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> DeviceHealthRead:
-    return get_device_health_svc(device_id, db)
+    return get_device_health_svc(
+        device_id, db, is_admin=current_user.role == UserRole.ADMIN.value
+    )
 
 
 @router.post(
@@ -132,12 +134,18 @@ def create_manual_link(
 @router.get("/topology", response_model=TopologyRead)
 def topology(
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     room_id: int | None = None,
     focus_device_id: int | None = None,
     scope: Literal["all", "neighbors", "path"] = "all",
 ) -> TopologyRead:
-    return get_topology(db, room_id, focus_device_id, scope)
+    return get_topology(
+        db,
+        room_id,
+        focus_device_id,
+        scope,
+        is_admin=current_user.role == UserRole.ADMIN.value,
+    )
 
 
 @router.post(

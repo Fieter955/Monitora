@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1380" viewBox="0 0 1200 1380">
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#e4ebf1" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <style>
+    .font-sans { font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif; }
+    .header-title { font-size: 22px; font-weight: 800; fill: #0f172a; letter-spacing: 0.02em; }
+    .header-sub { font-size: 13px; font-weight: 500; fill: #475569; }
+    .room-title { font-size: 16px; font-weight: 700; fill: #0f172a; text-anchor: middle; }
+    .room-title-lg { font-size: 20px; font-weight: 800; fill: #0f172a; text-anchor: middle; }
+    .room-sub { font-size: 12px; font-weight: 600; fill: #64748b; text-anchor: middle; }
+    .reticle-label { font-size: 11px; font-weight: 600; fill: #64748b; text-anchor: middle; }
+  </style>
+
+  <!-- Canvas & Grid -->
+  <rect width="1200" height="1380" fill="#f6f8fa"/>
+  <rect width="1200" height="1380" fill="url(#grid)"/>
+
+  <!-- Header -->
+  <g class="font-sans">
+    <text x="80" y="54" class="header-title">GEDUNG KANTOR BALAI TEKNIK PANTAI — LANTAI 2</text>
+    <text x="80" y="78" class="header-sub">Denah Operasional 2D · Ruang Server Utama, Lingkungan Divisi Teknis &amp; Admin, Ruang Rapat, Pantry &amp; Musola</text>
+
+    <g transform="translate(1090, 56)">
+      <circle cx="0" cy="0" r="24" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+      <path d="M 0 -14 L 7 8 L 0 3 L -7 8 Z" fill="#0b304f"/>
+      <text x="0" y="20" font-size="10" font-weight="800" fill="#0b304f" text-anchor="middle">U</text>
+    </g>
+  </g>
+
+  <!-- Outer Floor Footprint (Central & Side Corridors) -->
+  <rect x="80" y="110" width="1040" height="1190" fill="#f1f5f9" stroke="#334155" stroke-width="6"/>
+
+  <!-- Tangga Kanan Kiri (Top Center) -->
+  <g class="font-sans">
+    <rect x="558" y="126" width="224" height="116" fill="#ffffff" stroke="#64748b" stroke-width="2.5"/>
+    <g stroke="#cbd5e1" stroke-width="1.5">
+      <line x1="586" y1="130" x2="586" y2="238"/>
+      <line x1="614" y1="130" x2="614" y2="238"/>
+      <line x1="642" y1="130" x2="642" y2="238"/>
+      <line x1="670" y1="130" x2="670" y2="238"/>
+      <line x1="698" y1="130" x2="698" y2="238"/>
+      <line x1="726" y1="130" x2="726" y2="238"/>
+      <line x1="754" y1="130" x2="754" y2="238"/>
+    </g>
+    <rect x="582" y="158" width="176" height="52" rx="4" fill="#ffffff" fill-opacity="0.94"/>
+    <text x="670" y="180" class="room-title" font-size="15">Tangga Kanan Kiri</text>
+    <text x="670" y="200" class="room-sub">↓ Turun ke Lt. 1</text>
+  </g>
+
+  <!-- Left Strip: Ruang Server, WC, Musola -->
+  <g class="font-sans">
+    <!-- Ruang Server (Steel-blue highlight) -->
+    <rect x="80" y="236" width="112" height="380" fill="#e6f0f8" stroke="#1874bc" stroke-width="3"/>
+    <rect x="90" y="246" width="92" height="360" fill="none" stroke="#1874bc" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <!-- Rack icon motif -->
+    <g transform="translate(114, 300)" fill="none" stroke="#1261a0" stroke-width="2">
+      <rect x="0" y="0" width="44" height="62" rx="3" fill="#ffffff"/>
+      <line x1="6" y1="14" x2="38" y2="14"/>
+      <line x1="6" y1="28" x2="38" y2="28"/>
+      <line x1="6" y1="42" x2="38" y2="42"/>
+      <circle cx="11" cy="7" r="2" fill="#18794e" stroke="none"/>
+      <circle cx="11" cy="21" r="2" fill="#18794e" stroke="none"/>
+      <circle cx="11" cy="35" r="2" fill="#1261a0" stroke="none"/>
+    </g>
+    <text x="136" y="405" class="room-title" fill="#0b304f">Ruang</text>
+    <text x="136" y="427" class="room-title" fill="#0b304f">Server</text>
+    <text x="136" y="454" class="room-sub" fill="#1261a0">Core / Router</text>
+    <text x="136" y="470" class="room-sub" fill="#1261a0">&amp; Switch</text>
+
+    <!-- WC (Left) -->
+    <rect x="80" y="734" width="112" height="118" fill="#eef2f6" stroke="#64748b" stroke-width="2.5"/>
+    <text x="136" y="798" class="room-title">WC</text>
+
+    <!-- Musola -->
+    <rect x="80" y="852" width="112" height="448" fill="#f4f6f1" stroke="#64748b" stroke-width="2.5"/>
+    <text x="136" y="1082" class="room-title">Musola</text>
+  </g>
+
+  <!-- Lingkungan Divisi Teknis (Left-Center Large Zone) -->
+  <g class="font-sans">
+    <rect x="236" y="236" width="298" height="1064" fill="#ffffff" stroke="#64748b" stroke-width="2.5"/>
+    <!-- Subtle desk bay grid -->
+    <g fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5">
+      <rect x="274" y="290" width="222" height="58" rx="3"/>
+      <rect x="274" y="380" width="222" height="58" rx="3"/>
+      <rect x="274" y="860" width="222" height="58" rx="3"/>
+      <rect x="274" y="1020" width="222" height="58" rx="3"/>
+      <rect x="274" y="1140" width="222" height="58" rx="3"/>
+    </g>
+    <text x="385" y="642" class="room-title-lg">Lingkungan</text>
+    <text x="385" y="670" class="room-title-lg">Divisi Teknis</text>
+
+    <!-- Estimated AP reticle -->
+    <g transform="translate(385, 510)">
+      <circle cx="0" cy="0" r="18" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 3"/>
+      <line x1="-10" y1="0" x2="10" y2="0" stroke="#94a3b8" stroke-width="1.5"/>
+      <line x1="0" y1="-10" x2="0" y2="10" stroke="#94a3b8" stroke-width="1.5"/>
+      <text x="0" y="34" class="reticle-label">Est. AP Teknis</text>
+    </g>
+  </g>
+
+  <!-- Lingkungan Divisi Admin (Right Large Zone) -->
+  <g class="font-sans">
+    <rect x="826" y="236" width="294" height="1064" fill="#ffffff" stroke="#64748b" stroke-width="2.5"/>
+    <!-- Subtle desk bay grid -->
+    <g fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5">
+      <rect x="862" y="290" width="222" height="58" rx="3"/>
+      <rect x="862" y="380" width="222" height="58" rx="3"/>
+      <rect x="862" y="860" width="222" height="58" rx="3"/>
+      <rect x="862" y="1020" width="222" height="58" rx="3"/>
+      <rect x="862" y="1140" width="222" height="58" rx="3"/>
+    </g>
+    <text x="973" y="642" class="room-title-lg">Lingkungan</text>
+    <text x="973" y="670" class="room-title-lg">Divisi Admin</text>
+
+    <!-- Estimated AP reticle -->
+    <g transform="translate(973, 510)">
+      <circle cx="0" cy="0" r="18" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 3"/>
+      <line x1="-10" y1="0" x2="10" y2="0" stroke="#94a3b8" stroke-width="1.5"/>
+      <line x1="0" y1="-10" x2="0" y2="10" stroke="#94a3b8" stroke-width="1.5"/>
+      <text x="0" y="34" class="reticle-label">Est. AP Admin</text>
+    </g>
+  </g>
+
+  <!-- Central Corridor Elements (WC, Pantry, Doors, Ruang Rapat) -->
+  <g class="font-sans">
+    <!-- WC (Upper Right of Corridor) -->
+    <rect x="714" y="258" width="112" height="114" fill="#eef2f6" stroke="#64748b" stroke-width="2.5"/>
+    <text x="770" y="320" class="room-title">WC</text>
+
+    <!-- Pantry -->
+    <rect x="714" y="596" width="112" height="154" fill="#eef2f6" stroke="#64748b" stroke-width="2.5"/>
+    <text x="770" y="678" class="room-title">Pantry</text>
+
+    <!-- Pintu ke Teknis -->
+    <rect x="534" y="874" width="84" height="144" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+    <path d="M 534 912 A 42 42 0 0 0 492 954" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="576" y="936" class="room-title" font-size="14">Pintu ke</text>
+    <text x="576" y="958" class="room-title" font-size="14">Teknis</text>
+    <text x="576" y="980" class="room-sub">← Masuk</text>
+
+    <!-- Pintu ke Admin -->
+    <rect x="742" y="874" width="84" height="144" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+    <path d="M 826 912 A 42 42 0 0 1 868 954" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="784" y="936" class="room-title" font-size="14">Pintu ke</text>
+    <text x="784" y="958" class="room-title" font-size="14">Admin</text>
+    <text x="784" y="980" class="room-sub">Masuk →</text>
+
+    <!-- Ruang Rapat (Bottom Center) -->
+    <rect x="534" y="1172" width="292" height="128" fill="#ffffff" stroke="#64748b" stroke-width="2.5"/>
+    <rect x="594" y="1202" width="172" height="68" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="680" y="1242" class="room-title">Ruang Rapat</text>
+  </g>
+
+  <!-- Re-stroke exterior perimeter cleanly -->
+  <rect x="80" y="110" width="1040" height="1190" fill="none" stroke="#334155" stroke-width="6"/>
+</svg>
