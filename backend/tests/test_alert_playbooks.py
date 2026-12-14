@@ -20,10 +20,8 @@ def test_default_playbooks_are_seeded_with_options(admin_client):
 
 
 def test_admin_can_crud_playbooks_and_options(admin_client):
-    # Ensure initial seed exists
     assert admin_client.get("/api/v1/alerts/playbooks").status_code == 200
 
-    # Create
     created_res = admin_client.post(
         "/api/v1/alerts/playbooks",
         json={
@@ -56,7 +54,6 @@ def test_admin_can_crud_playbooks_and_options(admin_client):
     assert len(created["options"]) == 2
     first_opt_id = created["options"][0]["id"]
 
-    # Duplicate alert_code rejected
     dup_res = admin_client.post(
         "/api/v1/alerts/playbooks",
         json={
@@ -69,7 +66,6 @@ def test_admin_can_crud_playbooks_and_options(admin_client):
     )
     assert dup_res.status_code == 409
 
-    # Update: keep first option edited, remove second, add new
     upd_res = admin_client.put(
         f"/api/v1/alerts/playbooks/{created['id']}",
         json={
@@ -105,14 +101,13 @@ def test_admin_can_crud_playbooks_and_options(admin_client):
         "Kurangi beban PoE sementara",
     ]
 
-    # Delete
     del_res = admin_client.delete(f"/api/v1/alerts/playbooks/{created['id']}")
     assert del_res.status_code == 204
     after = admin_client.get("/api/v1/alerts/playbooks").json()
     assert all(item["id"] != created["id"] for item in after)
 
 
-def test_viewer_cannot_modify_playbooks_or_resolve_alerts(viewer_client):
+def test_viewer_cannot_modify_playbooks(viewer_client):
     res_list = viewer_client.get("/api/v1/alerts/playbooks")
     assert res_list.status_code == 200
     first_id = res_list.json()[0]["id"]
@@ -144,22 +139,9 @@ def test_viewer_cannot_modify_playbooks_or_resolve_alerts(viewer_client):
         == 403
     )
     assert viewer_client.delete(f"/api/v1/alerts/playbooks/{first_id}").status_code == 403
-    assert (
-        viewer_client.post(
-            "/api/v1/alerts/resolutions",
-            json={
-                "alert_code": "WebsiteTidakTersedia",
-                "alert_name": "Website tidak tersedia",
-                "notes": "Viewer tidak boleh resolve",
-            },
-        ).status_code
-        == 403
-    )
 
 
-def test_resolve_alert_requires_option_or_notes_and_attaches_to_active_alerts(
-    admin_client, monkeypatch
-):
+def test_monitoring_alerts_exposes_alert_code_matching_playbook(admin_client, monkeypatch):
     created_web = admin_client.post(
         "/api/v1/devices",
         json={
@@ -174,7 +156,6 @@ def test_resolve_alert_requires_option_or_notes_and_attaches_to_active_alerts(
     assert created_web.status_code == 201
     web_id = created_web.json()["id"]
 
-    active_time = datetime(2026, 12, 14, 3, 0, tzinfo=UTC)
     monkeypatch.setattr(
         prometheus_client,
         "alerts",
@@ -186,68 +167,15 @@ def test_resolve_alert_requires_option_or_notes_and_attaches_to_active_alerts(
                 state="firing",
                 instance="https://portal.btp.test",
                 summary="HTTP gagal",
-                active_since=active_time,
+                active_since=datetime(2026, 12, 14, 3, 0, tzinfo=UTC),
                 device_id=web_id,
             )
         ],
     )
 
-    alerts_before = admin_client.get("/api/v1/monitoring/alerts").json()
-    assert len(alerts_before) == 1
-    target_alert = alerts_before[0]
-    assert target_alert["alert_code"] == "WebsiteTidakTersedia"
-    assert target_alert["fingerprint"]
-    assert target_alert["latest_resolution"] is None
+    alerts = admin_client.get("/api/v1/monitoring/alerts").json()
+    assert len(alerts) == 1
+    assert alerts[0]["alert_code"] == "WebsiteTidakTersedia"
 
-    # Empty resolution rejected
-    empty_res = admin_client.post(
-        "/api/v1/alerts/resolutions",
-        json={
-            "alert_fingerprint": target_alert["fingerprint"],
-            "alert_code": target_alert["alert_code"],
-            "alert_name": target_alert["name"],
-            "severity": target_alert["severity"],
-            "instance": target_alert["instance"],
-            "target_label": "Portal Informasi BTP",
-            "device_id": web_id,
-            "selected_option_ids": [],
-            "notes": "",
-        },
-    )
-    assert empty_res.status_code == 400
-
-    # Pick first option from WebsiteTidakTersedia playbook
     playbooks = admin_client.get("/api/v1/alerts/playbooks").json()
-    web_pb = next(item for item in playbooks if item["alert_code"] == "WebsiteTidakTersedia")
-    chosen_opt = web_pb["options"][0]
-
-    resolve_res = admin_client.post(
-        "/api/v1/alerts/resolutions",
-        json={
-            "alert_fingerprint": target_alert["fingerprint"],
-            "alert_code": target_alert["alert_code"],
-            "alert_name": target_alert["name"],
-            "severity": target_alert["severity"],
-            "instance": target_alert["instance"],
-            "target_label": "Portal Informasi BTP",
-            "device_id": web_id,
-            "problem_type_id": web_pb["id"],
-            "selected_option_ids": [chosen_opt["id"]],
-            "notes": "Nginx direstart melalui systemctl",
-        },
-    )
-    assert resolve_res.status_code == 201
-    saved = resolve_res.json()
-    assert saved["selected_options"][0]["title"] == chosen_opt["title"]
-
-    # Active alert now includes latest_resolution
-    alerts_after = admin_client.get("/api/v1/monitoring/alerts").json()
-    assert alerts_after[0]["latest_resolution"] is not None
-    assert alerts_after[0]["latest_resolution"]["selected_titles"] == [chosen_opt["title"]]
-    assert alerts_after[0]["latest_resolution"]["notes"] == "Nginx direstart melalui systemctl"
-
-    # History survives even if master playbook is deleted
-    assert admin_client.delete(f"/api/v1/alerts/playbooks/{web_pb['id']}").status_code == 204
-    history = admin_client.get("/api/v1/alerts/resolutions").json()
-    assert len(history) == 1
-    assert history[0]["selected_options"][0]["title"] == chosen_opt["title"]
+    assert any(item["alert_code"] == alerts[0]["alert_code"] for item in playbooks)

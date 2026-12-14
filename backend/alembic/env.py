@@ -7,7 +7,6 @@ from core.config import settings
 from db.base import Base
 from models.alert_playbook import (  # noqa: F401
     AlertProblemType,
-    AlertResolution,
     AlertResolutionOption,
 )
 from models.credential import CredentialProfile  # noqa: F401

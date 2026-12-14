@@ -5,10 +5,6 @@ from sqlalchemy.orm import Session
 
 from models.device import Device, DeviceKind
 from schemas.monitoring import AlertRead, MonitoringSummary
-from services.alert_playbook import (
-    build_alert_fingerprint,
-    get_latest_resolutions_by_fingerprint,
-)
 from services.prometheus import prometheus_client
 
 SERVICE_KINDS = frozenset(
@@ -104,9 +100,7 @@ def get_alerts(
 
     devices = list(db.scalars(select(Device).where(Device.archived_at.is_(None))))
     devices_by_id = {device.id: device for device in devices}
-    items_with_fp: list[tuple[AlertRead, Device | None, str, str]] = []
-    fingerprints: list[str] = []
-
+    enriched: list[AlertRead] = []
     for item in filtered:
         device = _resolve_alert_device(item, devices, devices_by_id)
         if not is_admin:
@@ -118,22 +112,10 @@ def get_alerts(
         else:
             instance_value = item.instance
 
-        fingerprint = item.fingerprint or build_alert_fingerprint(
-            item.alert_code or item.name,
-            item.instance,
-            item.active_since,
-        )
-        fingerprints.append(fingerprint)
-        items_with_fp.append((item, device, instance_value, fingerprint))
-
-    latest_map = get_latest_resolutions_by_fingerprint(db, fingerprints)
-    enriched: list[AlertRead] = []
-    for item, device, instance_value, fingerprint in items_with_fp:
         enriched.append(
             AlertRead(
                 name=item.name,
                 alert_code=item.alert_code,
-                fingerprint=fingerprint,
                 severity=item.severity,
                 state=item.state,
                 instance=instance_value,
@@ -143,7 +125,6 @@ def get_alerts(
                 device_name=device.name if device is not None else None,
                 web_name=(device.web_name or None) if device is not None else None,
                 device_kind=device.kind if device is not None else None,
-                latest_resolution=latest_map.get(fingerprint),
             )
         )
     return enriched

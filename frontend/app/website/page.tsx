@@ -313,12 +313,8 @@ export default function WebsitePage() {
                     : undefined
                 }
                 className={cn(
-                  "p-5 rounded-card border bg-surface shadow-card grid gap-4 content-between transition-colors duration-150",
-                  hasIssue
-                    ? card.load_level === "busy"
-                      ? "cursor-pointer border-[#ead09a] hover:border-[#c37816] hover:bg-warning-bg/30"
-                      : "cursor-pointer border-[#efbdb8] hover:border-danger hover:bg-danger-bg/25"
-                    : "border-line hover:border-[#b8c4d0]",
+                  "p-5 rounded-card border border-line bg-surface shadow-card grid gap-4 content-between transition-colors duration-150 hover:border-[#b8c4d0]",
+                  hasIssue && "cursor-pointer",
                 )}
               >
                 <div className="grid gap-3.5">
@@ -337,22 +333,18 @@ export default function WebsitePage() {
                         {metaLine}
                       </p>
                       {hasIssue && isAdmin && (
-                        <p
-                          className={cn(
-                            "m-0 text-[12px] leading-4 mt-1 font-medium truncate",
-                            card.load_level === "busy" ? "text-[#9c5d0b]" : "text-danger",
-                          )}
-                        >
+                        <p className="m-0 text-[12px] leading-4 mt-1 font-medium text-ink-600 truncate">
                           {card.status_summary}
                         </p>
                       )}
                     </div>
                     <span
                       className={cn(
-                        "px-2 py-0.5 rounded-md text-[12px] font-medium leading-4 whitespace-nowrap shrink-0",
+                        "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[12px] font-medium leading-4 whitespace-nowrap shrink-0",
                         badge.classes,
                       )}
                     >
+                      <span aria-hidden="true" className="size-1.5 rounded-full bg-current shrink-0" />
                       {badge.label}
                     </span>
                   </div>
@@ -368,12 +360,14 @@ export default function WebsitePage() {
                   {card.web_online !== null && (
                     <div className="flex items-center justify-between text-[12px] leading-4">
                       <span className="text-ink-500">Respon HTTP</span>
-                      <strong
-                        className={cn(
-                          "font-medium tabular-nums",
-                          card.web_online ? "text-success" : "text-danger",
-                        )}
-                      >
+                      <strong className="inline-flex items-center gap-1.5 font-medium tabular-nums text-ink-800">
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "size-1.5 rounded-full shrink-0",
+                            card.web_online ? "bg-success" : "bg-danger",
+                          )}
+                        />
                         {card.web_online
                           ? `Online${card.web_latency_ms != null ? ` · ${card.web_latency_ms} ms` : ""}`
                           : "Tidak dapat diakses"}
@@ -388,10 +382,7 @@ export default function WebsitePage() {
                       <Link
                         href={alertHref}
                         onClick={(e) => e.stopPropagation()}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 text-[13px] font-semibold no-underline hover:underline hover:underline-offset-4",
-                          card.load_level === "busy" ? "text-[#9c5d0b]" : "text-danger",
-                        )}
+                        className="inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-900 no-underline hover:text-blue-700 hover:underline hover:underline-offset-4"
                       >
                         <span>Lihat Masalah</span>
                         <Icon name="arrow-right" />

@@ -7,14 +7,10 @@ from schemas.alert_playbook import (
     AlertProblemTypeCreate,
     AlertProblemTypeRead,
     AlertProblemTypeUpdate,
-    AlertResolutionCreate,
-    AlertResolutionRead,
 )
 from services.alert_playbook import (
-    create_alert_resolution,
     create_playbook,
     delete_playbook,
-    list_alert_resolutions,
     list_playbooks,
     update_playbook,
 )
@@ -70,34 +66,3 @@ def remove_playbook(
 ) -> Response:
     delete_playbook(db, problem_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-@router.get("/resolutions", response_model=list[AlertResolutionRead])
-def get_resolutions(
-    search: str | None = Query(default=None, max_length=120),
-    limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-) -> list[AlertResolutionRead]:
-    is_admin = current_user.role == UserRole.ADMIN.value
-    return list_alert_resolutions(
-        db,
-        is_admin=is_admin,
-        search=search,
-        limit=limit,
-        offset=offset,
-    )
-
-
-@router.post(
-    "/resolutions",
-    response_model=AlertResolutionRead,
-    status_code=status.HTTP_201_CREATED,
-)
-def post_resolution(
-    payload: AlertResolutionCreate,
-    db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
-) -> AlertResolutionRead:
-    return create_alert_resolution(db, payload, admin)

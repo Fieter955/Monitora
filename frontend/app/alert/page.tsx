@@ -3,9 +3,8 @@
 import Link from "next/link";
 import {useRouter, useSearchParams} from "next/navigation";
 import {Suspense, useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {AlertGuideModal} from "@/components/alerts/alert-guide-modal";
 import {PlaybookCatalog} from "@/components/alerts/playbook-catalog";
-import {ResolutionHistory} from "@/components/alerts/resolution-history";
-import {ResolveAlertModal} from "@/components/alerts/resolve-alert-modal";
 import {AppShell, PageHeader} from "@/components/app-shell";
 import {Icon} from "@/components/icons";
 import {EmptyState, StatusBadge} from "@/components/status";
@@ -28,16 +27,9 @@ import {
 } from "@/components/ui";
 import {api} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import type {
-  AlertItem,
-  AlertProblemType,
-  AlertResolutionRecord,
-  Device,
-  DeviceHealth,
-  User,
-} from "@/lib/types";
+import type {AlertItem, AlertProblemType, Device, DeviceHealth, User} from "@/lib/types";
 
-type AlertPageTab = "active" | "history" | "playbooks";
+type AlertPageTab = "active" | "playbooks";
 
 function AlertsContent() {
   const router = useRouter();
@@ -49,7 +41,6 @@ function AlertsContent() {
   const [activeTab, setActiveTab] = useState<AlertPageTab>("active");
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [playbooks, setPlaybooks] = useState<AlertProblemType[]>([]);
-  const [resolutions, setResolutions] = useState<AlertResolutionRecord[]>([]);
   const [user, setUser] = useState<User | null>(null);
   const [focusedContext, setFocusedContext] = useState<{
     deviceId: number;
@@ -58,9 +49,7 @@ function AlertsContent() {
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [hideHandled, setHideHandled] = useState(false);
-  const [resolvingAlert, setResolvingAlert] = useState<AlertItem | null>(null);
-  const [resolveBanner, setResolveBanner] = useState<string | null>(null);
+  const [guideAlert, setGuideAlert] = useState<AlertItem | null>(null);
   const firstFocusedRowRef = useRef<HTMLTableRowElement | null>(null);
 
   const focusedDevice =
@@ -78,16 +67,14 @@ function AlertsContent() {
       const meData = await api<User>("/auth/me").catch(() => null);
       if (meData) setUser(meData);
       const adminMode = meData?.role === "admin";
-      const [alertData, playbookData, resolutionData] = await Promise.all([
+      const [alertData, playbookData] = await Promise.all([
         api<AlertItem[]>("/monitoring/alerts"),
         api<AlertProblemType[]>(
           adminMode ? "/alerts/playbooks?include_inactive=true" : "/alerts/playbooks",
         ).catch(() => []),
-        api<AlertResolutionRecord[]>("/alerts/resolutions").catch(() => []),
       ]);
       setAlerts(alertData);
       setPlaybooks(playbookData);
-      setResolutions(resolutionData);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -131,22 +118,21 @@ function AlertsContent() {
   }, [focusedDeviceId]);
 
   const orderedAlerts = useMemo(() => {
-    const base = hideHandled ? alerts.filter((item) => !item.latest_resolution) : alerts;
-    if (focusedDeviceId == null) return base;
+    if (focusedDeviceId == null) return alerts;
     const matching: AlertItem[] = [];
     const others: AlertItem[] = [];
-    for (const item of base) {
+    for (const item of alerts) {
       if (item.device_id === focusedDeviceId) matching.push(item);
       else others.push(item);
     }
     return [...matching, ...others];
-  }, [alerts, focusedDeviceId, hideHandled]);
+  }, [alerts, focusedDeviceId]);
 
   const hasFocusedAlert = useMemo(
     () =>
       focusedDeviceId != null &&
-      alerts.some((item) => item.device_id === focusedDeviceId),
-    [focusedDeviceId, alerts],
+      orderedAlerts.some((item) => item.device_id === focusedDeviceId),
+    [focusedDeviceId, orderedAlerts],
   );
 
   useEffect(() => {
@@ -157,27 +143,18 @@ function AlertsContent() {
 
   const isAdmin = user?.role === "admin";
   const critical = alerts.filter((item) => item.severity === "critical").length;
-  const handledCount = alerts.filter((item) => Boolean(item.latest_resolution)).length;
   const focusedLabel = focusedDevice
     ? focusedDevice.web_name || focusedDevice.name
     : focusedDeviceId != null
       ? `Layanan #${focusedDeviceId}`
       : "";
 
-  function handleResolved(record: AlertResolutionRecord) {
-    setResolvingAlert(null);
-    setResolveBanner(
-      `Tindakan penyelesaian untuk "${record.alert_name}" telah disimpan ke riwayat.`,
-    );
-    void load(true);
-  }
-
   return (
     <AppShell>
       <PageHeader
         eyebrow="Tindak lanjut"
         title="Alert"
-        description="Pantau gangguan aktif, selesaikan dengan opsi tindakan terstandar, dan kelola panduan penanganan"
+        description="Kondisi yang melewati ambang batas beserta panduan langkah penanganannya"
         actions={
           <button
             className={buttonClasses()}
@@ -200,24 +177,7 @@ function AlertsContent() {
         />
       )}
 
-      {resolveBanner && (
-        <Notice
-          tone="info"
-          title="Penyelesaian alert tercatat"
-          description={resolveBanner}
-          action={
-            <button
-              type="button"
-              className={buttonClasses({size: "sm"})}
-              onClick={() => setResolveBanner(null)}
-            >
-              Tutup
-            </button>
-          }
-        />
-      )}
-
-      <div className={tabBarClasses} role="tablist" aria-label="Kategori halaman alert">
+      <div className={tabBarClasses} role="tablist" aria-label="Tampilan halaman alert">
         <button
           type="button"
           role="tab"
@@ -228,19 +188,6 @@ function AlertsContent() {
           Alert Aktif
           <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-surface-subtle border border-line text-[11px] font-semibold text-ink-700 tabular-nums">
             {alerts.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "history"}
-          className={tabItemClasses(activeTab === "history")}
-          onClick={() => setActiveTab("history")}
-        >
-          Riwayat Penyelesaian
-          <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-surface-subtle border border-line text-[11px] font-semibold text-ink-700 tabular-nums">
-            {resolutions.length}
           </span>
         </button>
 
@@ -309,7 +256,7 @@ function AlertsContent() {
           )}
 
           <section className={panelClasses} aria-labelledby="alert-list-title">
-            <div className={`${panelHeaderClasses} flex-wrap`}>
+            <div className={panelHeaderClasses}>
               <div>
                 <h2 id="alert-list-title" className={panelTitleClasses}>
                   Daftar alert aktif
@@ -318,28 +265,15 @@ function AlertsContent() {
                   Aturan dievaluasi Prometheus setiap 15 detik
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
-                {handledCount > 0 && (
-                  <label className="inline-flex items-center gap-2 text-[13px] text-ink-700 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={hideHandled}
-                      onChange={(e) => setHideHandled(e.target.checked)}
-                      className="size-4 accent-blue-700"
-                    />
-                    Sembunyikan yang sudah ditindaklanjuti ({handledCount})
-                  </label>
-                )}
-                {focusedDeviceId != null && (
-                  <button
-                    type="button"
-                    className={buttonClasses({size: "sm"})}
-                    onClick={() => router.replace("/alert", {scroll: false})}
-                  >
-                    Reset sorotan ({focusedLabel})
-                  </button>
-                )}
-              </div>
+              {focusedDeviceId != null && (
+                <button
+                  type="button"
+                  className={buttonClasses({size: "sm"})}
+                  onClick={() => router.replace("/alert", {scroll: false})}
+                >
+                  Reset sorotan ({focusedLabel})
+                </button>
+              )}
             </div>
 
             {loading ? (
@@ -351,16 +285,8 @@ function AlertsContent() {
               </div>
             ) : orderedAlerts.length === 0 ? (
               <EmptyState
-                title={
-                  hideHandled && alerts.length > 0
-                    ? "Semua alert aktif sudah ditindaklanjuti"
-                    : "Tidak ada alert aktif"
-                }
-                description={
-                  hideHandled && alerts.length > 0
-                    ? "Nonaktifkan filter di kanan atas untuk melihat alert yang masih menunggu pemulihan Prometheus"
-                    : "Semua target berada dalam kondisi yang ditetapkan"
-                }
+                title="Tidak ada alert aktif"
+                description="Semua target berada dalam kondisi yang ditetapkan"
               />
             ) : (
               <div className={tableWrapClasses}>
@@ -401,11 +327,10 @@ function AlertsContent() {
                         alert.device_kind === "linux_server" ||
                         alert.device_kind === "windows_server" ||
                         Boolean(alert.web_name);
-                      const resolution = alert.latest_resolution;
 
                       return (
                         <tr
-                          key={`${alert.fingerprint || alert.name}-${alert.instance}-${index}`}
+                          key={`${alert.name}-${alert.instance}-${index}`}
                           ref={isFirstFocused ? firstFocusedRowRef : undefined}
                           className={cn(
                             tableRowClasses,
@@ -430,20 +355,11 @@ function AlertsContent() {
                                   Dipilih
                                 </span>
                               )}
-                              {resolution && (
-                                <span className="px-2 py-0.5 rounded-full bg-[#e6f6ee] border border-[#b5e2ca] text-[#11643c] text-[11px] font-semibold leading-none">
-                                  Ditindaklanjuti
-                                </span>
-                              )}
                             </div>
                             <span className={tableSecondaryClasses}>
-                              {alert.state === "pending" ? "Menunggu durasi aturan" : "Sedang aktif"}
-                              {resolution
-                                ? ` · Oleh ${resolution.resolved_by_name} (${new Intl.DateTimeFormat(
-                                    "id-ID",
-                                    {timeStyle: "short", dateStyle: "short"},
-                                  ).format(new Date(resolution.resolved_at))})`
-                                : ""}
+                              {alert.state === "pending"
+                                ? "Menunggu durasi aturan"
+                                : "Sedang aktif"}
                             </span>
                           </td>
                           <td className={tdClasses}>
@@ -480,6 +396,13 @@ function AlertsContent() {
                           </td>
                           <td className={tdClasses}>
                             <div className="flex justify-end gap-2 flex-wrap">
+                              <button
+                                type="button"
+                                className={buttonClasses({size: "sm"})}
+                                onClick={() => setGuideAlert(alert)}
+                              >
+                                Panduan
+                              </button>
                               {alert.device_id &&
                                 (isService || !isAdmin ? (
                                   <Link
@@ -496,18 +419,6 @@ function AlertsContent() {
                                     Temukan
                                   </Link>
                                 ))}
-                              {isAdmin && (
-                                <button
-                                  type="button"
-                                  className={buttonClasses({
-                                    size: "sm",
-                                    variant: resolution ? "default" : "primary",
-                                  })}
-                                  onClick={() => setResolvingAlert(alert)}
-                                >
-                                  {resolution ? "Tindak Lanjut" : "Selesaikan"}
-                                </button>
-                              )}
                             </div>
                           </td>
                         </tr>
@@ -521,10 +432,6 @@ function AlertsContent() {
         </>
       )}
 
-      {activeTab === "history" && (
-        <ResolutionHistory resolutions={resolutions} loading={loading} />
-      )}
-
       {activeTab === "playbooks" && (
         <PlaybookCatalog
           playbooks={playbooks}
@@ -534,11 +441,12 @@ function AlertsContent() {
         />
       )}
 
-      <ResolveAlertModal
-        alert={resolvingAlert}
+      <AlertGuideModal
+        alert={guideAlert}
         playbooks={playbooks}
-        onClose={() => setResolvingAlert(null)}
-        onResolved={handleResolved}
+        isAdmin={isAdmin}
+        onClose={() => setGuideAlert(null)}
+        onManagePlaybooks={() => setActiveTab("playbooks")}
       />
     </AppShell>
   );

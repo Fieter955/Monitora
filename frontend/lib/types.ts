@@ -314,18 +314,9 @@ export interface SystemCapabilities {
   advanced_topology: boolean;
 }
 
-export interface AlertResolutionSummary {
-  id: number;
-  resolved_by_name: string;
-  resolved_at: string;
-  selected_titles: string[];
-  notes: string;
-}
-
 export interface AlertItem {
   name: string;
   alert_code?: string;
-  fingerprint?: string;
   severity: string;
   state: string;
   instance: string;
@@ -335,7 +326,6 @@ export interface AlertItem {
   device_name?: string | null;
   web_name?: string | null;
   device_kind?: DeviceKind | null;
-  latest_resolution?: AlertResolutionSummary | null;
 }
 
 export type AlertProblemCategory = "network" | "web" | "server" | "cctv" | "other";
@@ -380,41 +370,6 @@ export interface AlertProblemTypeInput {
   is_active: boolean;
   sort_order: number;
   options: AlertResolutionOptionInput[];
-}
-
-export interface SelectedResolutionOption {
-  option_id: number | null;
-  title: string;
-}
-
-export interface AlertResolutionRecord {
-  id: number;
-  alert_fingerprint: string;
-  alert_code: string;
-  alert_name: string;
-  severity: string;
-  instance: string;
-  target_label: string;
-  device_id: number | null;
-  problem_type_id: number | null;
-  selected_options: SelectedResolutionOption[];
-  notes: string;
-  resolved_by_name: string;
-  resolved_at: string;
-}
-
-export interface AlertResolutionCreateInput {
-  alert_fingerprint: string;
-  alert_code: string;
-  alert_name: string;
-  severity: string;
-  instance: string;
-  target_label: string;
-  device_id: number | null;
-  problem_type_id: number | null;
-  selected_option_ids: number[];
-  custom_options?: string[];
-  notes: string;
 }
 
 export type TelemetryCategory = "services" | "overview" | "linux" | "windows" | "network";
