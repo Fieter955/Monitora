@@ -335,6 +335,15 @@ DEFAULT_ALERT_PLAYBOOKS: tuple[dict, ...] = (
                 ),
             ),
             (
+                "Periksa perubahan IP server serta aturan blokir IP di .env dan Nginx",
+                (
+                    "Jika muncul gagal terhubung (cannot connect) atau 403 Forbidden, "
+                    "kemungkinan IP server berubah—buka alamat IP yang tepat. Jika masih "
+                    "tidak bisa diakses, pastikan konfigurasi .env dan default Nginx "
+                    "tidak memblokir IP Anda maupun IP server monitoring."
+                ),
+            ),
+            (
                 "Eskalasi ke tim pengembang aplikasi / penyedia hosting",
                 (
                     "Kirimkan tangkapan error log dan status HTTP (502/503/500/timeout) "
