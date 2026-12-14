@@ -256,3 +256,80 @@ def test_prometheus_snmp_configs_enable_host_resource_modules():
         content = (repo_root / relative).read_text(encoding="utf-8")
         assert "module: [if_mib, hrDevice, hrStorage, system]" in content
 
+
+def test_monitoring_alerts_enriches_web_name_and_matches_ip(admin_client, monkeypatch):
+    from schemas.monitoring import AlertRead
+
+    created_web = admin_client.post(
+        "/api/v1/devices",
+        json={
+            **DEVICE,
+            "name": "VM Portal BTP",
+            "address": "192.168.0.55",
+            "prometheus_target": "192.168.0.55:9100",
+            "web_name": "Portal Informasi BTP",
+            "web_url": "https://portal.btp.test",
+        },
+    )
+    assert created_web.status_code == 201
+    web_id = created_web.json()["id"]
+
+    created_router = admin_client.post(
+        "/api/v1/devices",
+        json={
+            **DEVICE,
+            "name": "MikroTik Core",
+            "kind": "router",
+            "address": "192.168.0.1",
+            "prometheus_job": "snmp",
+            "prometheus_target": "192.168.0.1",
+            "web_name": "",
+            "web_url": "",
+        },
+    )
+    assert created_router.status_code == 201
+
+    monkeypatch.setattr(
+        prometheus_client,
+        "alerts",
+        lambda: [
+            AlertRead(
+                name="Website tidak tersedia",
+                severity="critical",
+                state="firing",
+                instance="192.168.0.55:9100",
+                summary="HTTP gagal",
+                device_id=None,
+            ),
+            AlertRead(
+                name="Perangkat jaringan tidak terjangkau",
+                severity="critical",
+                state="firing",
+                instance="192.168.0.1",
+                summary="Router down",
+                device_id=created_router.json()["id"],
+            ),
+        ],
+    )
+
+    admin_res = admin_client.get("/api/v1/monitoring/alerts")
+    assert admin_res.status_code == 200
+    admin_alerts = admin_res.json()
+    assert len(admin_alerts) == 2
+    assert admin_alerts[0]["device_id"] == web_id
+    assert admin_alerts[0]["web_name"] == "Portal Informasi BTP"
+    assert admin_alerts[0]["device_name"] == "VM Portal BTP"
+    assert admin_alerts[0]["instance"] == "192.168.0.55:9100"
+
+    login_viewer = admin_client.post(
+        "/api/v1/auth/login",
+        json={"username": "viewer", "password": "viewer-password"},
+    )
+    assert login_viewer.status_code == 200
+    viewer_res = admin_client.get("/api/v1/monitoring/alerts")
+    assert viewer_res.status_code == 200
+    viewer_alerts = viewer_res.json()
+    assert len(viewer_alerts) == 1
+    assert viewer_alerts[0]["web_name"] == "Portal Informasi BTP"
+    assert viewer_alerts[0]["instance"] == "Portal Informasi BTP"
+

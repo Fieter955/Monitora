@@ -5,6 +5,11 @@ from sqlalchemy import engine_from_config, pool
 from alembic import context
 from core.config import settings
 from db.base import Base
+from models.alert_playbook import (  # noqa: F401
+    AlertProblemType,
+    AlertResolution,
+    AlertResolutionOption,
+)
 from models.credential import CredentialProfile  # noqa: F401
 from models.device import Device  # noqa: F401
 from models.location import Location, MapLayout  # noqa: F401

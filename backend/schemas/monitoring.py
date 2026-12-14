@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from schemas.alert_playbook import AlertResolutionSummary
+
 
 class DeviceMetric(BaseModel):
     device_id: int
@@ -51,12 +53,18 @@ class SnmpInterfaceRead(BaseModel):
 
 class AlertRead(BaseModel):
     name: str
+    alert_code: str = ""
+    fingerprint: str = ""
     severity: str
     state: str
     instance: str
     summary: str
     active_since: datetime | None = None
     device_id: int | None = None
+    device_name: str | None = None
+    web_name: str | None = None
+    device_kind: str | None = None
+    latest_resolution: AlertResolutionSummary | None = None
 
 
 class DiscoveryTargetGroup(BaseModel):

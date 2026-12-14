@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import {useRouter} from "next/navigation";
 import {useCallback, useEffect, useMemo, useState} from "react";
 import {AppShell, PageHeader} from "@/components/app-shell";
 import {Icon} from "@/components/icons";
@@ -49,6 +50,7 @@ function isServiceDevice(device: Device): boolean {
 }
 
 export default function WebsitePage() {
+  const router = useRouter();
   const [devices, setDevices] = useState<Device[]>([]);
   const [user, setUser] = useState<User | null>(null);
   const [hypervisor, setHypervisor] = useState<HypervisorFilter>("all");
@@ -288,11 +290,36 @@ export default function WebsitePage() {
                   .join(" · ")
               : card.status_summary;
             const dev = deviceById.get(card.device_id);
+            const hasIssue =
+              card.load_level === "down" ||
+              card.load_level === "full" ||
+              card.load_level === "busy";
+            const alertHref = `/alert?device=${card.device_id}`;
 
             return (
               <article
                 key={card.device_id}
-                className="p-5 rounded-card border border-line bg-surface shadow-card grid gap-4 content-between transition-colors duration-150 hover:border-[#b8c4d0]"
+                role={hasIssue ? "link" : undefined}
+                tabIndex={hasIssue ? 0 : undefined}
+                onClick={hasIssue ? () => router.push(alertHref) : undefined}
+                onKeyDown={
+                  hasIssue
+                    ? (e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          router.push(alertHref);
+                        }
+                      }
+                    : undefined
+                }
+                className={cn(
+                  "p-5 rounded-card border bg-surface shadow-card grid gap-4 content-between transition-colors duration-150",
+                  hasIssue
+                    ? card.load_level === "busy"
+                      ? "cursor-pointer border-[#ead09a] hover:border-[#c37816] hover:bg-warning-bg/30"
+                      : "cursor-pointer border-[#efbdb8] hover:border-danger hover:bg-danger-bg/25"
+                    : "border-line hover:border-[#b8c4d0]",
+                )}
               >
                 <div className="grid gap-3.5">
                   <div className="flex items-start justify-between gap-3">
@@ -309,6 +336,16 @@ export default function WebsitePage() {
                       >
                         {metaLine}
                       </p>
+                      {hasIssue && isAdmin && (
+                        <p
+                          className={cn(
+                            "m-0 text-[12px] leading-4 mt-1 font-medium truncate",
+                            card.load_level === "busy" ? "text-[#9c5d0b]" : "text-danger",
+                          )}
+                        >
+                          {card.status_summary}
+                        </p>
+                      )}
                     </div>
                     <span
                       className={cn(
@@ -346,20 +383,39 @@ export default function WebsitePage() {
                 </div>
 
                 <div className="flex items-center justify-between gap-2 pt-3 border-t border-line">
-                  <Link
-                    href={`/telemetri?tab=services&device=${card.device_id}`}
-                    className="inline-flex items-center gap-1.5 text-[13px] font-medium text-blue-700 no-underline hover:underline hover:underline-offset-4"
-                  >
-                    <span>Lihat Grafik</span>
-                    <Icon name="arrow-right" />
-                  </Link>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    {hasIssue && (
+                      <Link
+                        href={alertHref}
+                        onClick={(e) => e.stopPropagation()}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 text-[13px] font-semibold no-underline hover:underline hover:underline-offset-4",
+                          card.load_level === "busy" ? "text-[#9c5d0b]" : "text-danger",
+                        )}
+                      >
+                        <span>Lihat Masalah</span>
+                        <Icon name="arrow-right" />
+                      </Link>
+                    )}
+                    <Link
+                      href={`/telemetri?tab=services&device=${card.device_id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1.5 text-[13px] font-medium text-blue-700 no-underline hover:underline hover:underline-offset-4"
+                    >
+                      <span>Lihat Grafik</span>
+                      {!hasIssue && <Icon name="arrow-right" />}
+                    </Link>
+                  </div>
                   {isAdmin && dev && (
                     <div className="flex items-center gap-0.5">
                       <button
                         type="button"
                         className={iconButtonClasses("size-8")}
                         aria-label={`Edit ${card.service_name}`}
-                        onClick={() => setEditing(dev)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditing(dev);
+                        }}
                       >
                         <Icon name="edit" />
                       </button>
@@ -367,7 +423,10 @@ export default function WebsitePage() {
                         type="button"
                         className={iconButtonClasses("size-8")}
                         aria-label={`Arsipkan ${card.service_name}`}
-                        onClick={() => void archiveWebsite(card)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void archiveWebsite(card);
+                        }}
                       >
                         <Icon name="trash" />
                       </button>

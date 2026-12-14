@@ -290,11 +290,13 @@ class PrometheusClient:
             except (AttributeError, ValueError):
                 parsed_active_at = None
             raw_id = str(labels.get("device_id", ""))
+            alert_code = labels.get("alertname", "")
             alerts.append(
                 AlertRead(
                     name=ALERT_DISPLAY_NAMES.get(
-                        labels.get("alertname", ""), labels.get("alertname", "Alert tanpa nama")
+                        alert_code, alert_code or "Alert tanpa nama"
                     ),
+                    alert_code=alert_code,
                     severity=labels.get("severity", "warning"),
                     state=item.get("state", "unknown"),
                     instance=labels.get("instance", labels.get("job", "-")),

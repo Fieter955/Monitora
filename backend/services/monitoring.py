@@ -1,8 +1,14 @@
+from urllib.parse import urlparse
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from models.device import Device, DeviceKind
 from schemas.monitoring import AlertRead, MonitoringSummary
+from services.alert_playbook import (
+    build_alert_fingerprint,
+    get_latest_resolutions_by_fingerprint,
+)
 from services.prometheus import prometheus_client
 
 SERVICE_KINDS = frozenset(
@@ -29,6 +35,59 @@ def get_monitoring_summary(db: Session, *, is_admin: bool = True) -> MonitoringS
     return summary
 
 
+def _extract_host(target: str) -> str:
+    cleaned = target.strip()
+    if not cleaned:
+        return ""
+    if "://" in cleaned:
+        return (urlparse(cleaned).hostname or "").casefold()
+    if ":" in cleaned and cleaned.count(":") == 1:
+        return cleaned.split(":", 1)[0].casefold()
+    return cleaned.casefold()
+
+
+def _resolve_alert_device(
+    item: AlertRead,
+    devices: list[Device],
+    devices_by_id: dict[int, Device],
+) -> Device | None:
+    if item.device_id is not None and item.device_id in devices_by_id:
+        return devices_by_id[item.device_id]
+
+    instance = item.instance.strip()
+    if not instance:
+        return None
+
+    for candidate in devices:
+        if instance in {candidate.prometheus_target, candidate.web_url}:
+            return candidate
+    for candidate in devices:
+        if candidate.address and instance == candidate.address:
+            return candidate
+
+    instance_host = _extract_host(instance)
+    if not instance_host:
+        return None
+
+    host_matches = [
+        candidate
+        for candidate in devices
+        if instance_host
+        in {
+            _extract_host(candidate.address),
+            _extract_host(candidate.prometheus_target),
+            _extract_host(candidate.web_url),
+        }
+        - {""}
+    ]
+    if not host_matches:
+        return None
+    for candidate in host_matches:
+        if candidate.web_name or candidate.kind in SERVICE_KINDS:
+            return candidate
+    return host_matches[0]
+
+
 def get_alerts(
     db: Session | None = None,
     state: str | None = None,
@@ -40,35 +99,54 @@ def get_alerts(
     except Exception:
         return []
     filtered = [item for item in results if state is None or item.state == state]
-    if is_admin or db is None:
+    if db is None:
         return filtered
 
-    devices_by_id = {
-        device.id: device
-        for device in db.scalars(
-            select(Device).where(Device.archived_at.is_(None))
-        )
-    }
-    redacted: list[AlertRead] = []
+    devices = list(db.scalars(select(Device).where(Device.archived_at.is_(None))))
+    devices_by_id = {device.id: device for device in devices}
+    items_with_fp: list[tuple[AlertRead, Device | None, str, str]] = []
+    fingerprints: list[str] = []
+
     for item in filtered:
-        device = devices_by_id.get(item.device_id) if item.device_id is not None else None
-        if device is not None and device.kind not in SERVICE_KINDS:
-            continue
-        service_label = (
-            (device.web_name or device.name) if device is not None else "Layanan internal"
+        device = _resolve_alert_device(item, devices, devices_by_id)
+        if not is_admin:
+            if device is not None and device.kind not in SERVICE_KINDS:
+                continue
+            instance_value = (
+                (device.web_name or device.name) if device is not None else "Layanan internal"
+            )
+        else:
+            instance_value = item.instance
+
+        fingerprint = item.fingerprint or build_alert_fingerprint(
+            item.alert_code or item.name,
+            item.instance,
+            item.active_since,
         )
-        redacted.append(
+        fingerprints.append(fingerprint)
+        items_with_fp.append((item, device, instance_value, fingerprint))
+
+    latest_map = get_latest_resolutions_by_fingerprint(db, fingerprints)
+    enriched: list[AlertRead] = []
+    for item, device, instance_value, fingerprint in items_with_fp:
+        enriched.append(
             AlertRead(
                 name=item.name,
+                alert_code=item.alert_code,
+                fingerprint=fingerprint,
                 severity=item.severity,
                 state=item.state,
-                instance=service_label,
+                instance=instance_value,
                 summary=item.summary,
                 active_since=item.active_since,
-                device_id=item.device_id,
+                device_id=device.id if device is not None else item.device_id,
+                device_name=device.name if device is not None else None,
+                web_name=(device.web_name or None) if device is not None else None,
+                device_kind=device.kind if device is not None else None,
+                latest_resolution=latest_map.get(fingerprint),
             )
         )
-    return redacted
+    return enriched
 
 
 def get_discovery_targets(

@@ -8,6 +8,7 @@ from models.device import Device, DeviceKind, NetworkRole
 from models.location import Location, LocationKind, MapLayout
 from models.network import NetworkLink
 from models.user import User, UserRole, utcnow
+from services.alert_playbook import ensure_default_playbooks
 
 DEMO_DEVICE_SPECS = (
     {
@@ -393,6 +394,7 @@ def bootstrap() -> None:
             seed_demo_network(db)
         elif settings.seed_demo_data and has_legacy_demo_server(db):
             seed_demo_network(db, upgrade_legacy_server=True)
+        ensure_default_playbooks(db)
         db.commit()
 
 

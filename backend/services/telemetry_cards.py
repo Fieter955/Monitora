@@ -110,8 +110,12 @@ def _classify_service(
     storage_pct: float | None,
     web_latency_ms: float | None,
 ) -> tuple[ServiceLoadLevel, str]:
-    if host_up is False or web_online is False:
-        return ("down", "Layanan tidak merespons")
+    if host_up is False and web_online is False:
+        return ("down", "Server VM dan endpoint website tidak merespons")
+    if host_up is False:
+        return ("down", "Server VM / exporter tidak merespons")
+    if web_online is False:
+        return ("down", "Website tidak dapat diakses (probe HTTP gagal)")
 
     if (
         (cpu is not None and cpu >= 90)

@@ -6,7 +6,17 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 
-from api.routes import auth, devices, locations, monitoring, network, operations, reports, system
+from api.routes import (
+    alert_playbooks,
+    auth,
+    devices,
+    locations,
+    monitoring,
+    network,
+    operations,
+    reports,
+    system,
+)
 from core.config import settings
 from core.exceptions import (
     ConflictError,
@@ -100,6 +110,7 @@ app.include_router(locations.router, prefix=api_prefix)
 app.include_router(network.router, prefix=api_prefix)
 app.include_router(operations.router, prefix=api_prefix)
 app.include_router(monitoring.router, prefix=api_prefix)
+app.include_router(alert_playbooks.router, prefix=api_prefix)
 app.include_router(reports.router, prefix=api_prefix)
 app.include_router(system.router, prefix=api_prefix)
 
