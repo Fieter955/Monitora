@@ -115,8 +115,8 @@ services:
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-30d}
-      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-8GB}
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-24h}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-2GB}
       - --web.enable-lifecycle
       - --storage.tsdb.min-block-duration=2h
       - --storage.tsdb.max-block-duration=2h
@@ -247,8 +247,9 @@ services:
       - query
       - --http-address=0.0.0.0:9090
       - --grpc-address=0.0.0.0:10901
-      - --store=thanos-sidecar:10901
-      - --store=thanos-store:10901
+      - --endpoint=thanos-sidecar:10901
+      - --endpoint=thanos-store:10901
+      - --query.replica-label=replica
       - --query.auto-downsampling
     expose: ["9090", "10901"]
     depends_on:
