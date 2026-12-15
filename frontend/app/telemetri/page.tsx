@@ -8,6 +8,7 @@ import {Icon} from "@/components/icons";
 import {EmptyState, MetricBar} from "@/components/status";
 import {
   Notice,
+  SectionDividerHeader,
   buttonClasses,
   iconButtonClasses,
   inputClasses,
@@ -24,11 +25,19 @@ import {
 } from "@/components/ui";
 import {api} from "@/lib/api";
 import {cn} from "@/lib/cn";
+import {
+  HYPERVISOR_GROUPS,
+  HYPERVISOR_OPTIONS,
+  groupByHypervisor,
+  resolveHypervisorGroup,
+  type HypervisorGroupKey,
+} from "@/lib/hypervisor-groups";
 import type {
   Device,
   HypervisorFilter,
   ServiceLoadLevel,
   TelemetryCategory,
+  TelemetryPanel,
   TelemetryRangeKey,
   User,
 } from "@/lib/types";
@@ -41,13 +50,6 @@ const RANGE_OPTIONS: Array<{key: TelemetryRangeKey; label: string}> = [
   {key: "24h", label: "24 Jam"},
   {key: "7d", label: "7 Hari"},
   {key: "30d", label: "30 Hari"},
-];
-
-const HYPERVISOR_OPTIONS: Array<{key: HypervisorFilter; label: string}> = [
-  {key: "all", label: "Semua server induk"},
-  {key: "esxi", label: "Server ESXi"},
-  {key: "proxmox", label: "Server Proxmox"},
-  {key: "other", label: "Fisik / Lainnya"},
 ];
 
 const LOAD_BADGE_MAP: Record<ServiceLoadLevel, {label: string; classes: string}> = {
@@ -191,6 +193,57 @@ function TelemetryContent() {
     [data?.services, effectiveDeviceId],
   );
 
+  const shouldGroupDropdown = isAdmin && category === "services" && hypervisor === "all";
+  const shouldGroupByHost = shouldGroupDropdown && effectiveDeviceId === null;
+
+  const groupedDeviceOptions = useMemo(() => {
+    if (!shouldGroupDropdown) return [];
+    return groupByHypervisor(filteredDevices, (d) =>
+      d.kind === "website" ? "" : d.hypervisor_host,
+    );
+  }, [filteredDevices, shouldGroupDropdown]);
+
+  const groupedTelemetrySections = useMemo(() => {
+    if (!shouldGroupByHost) return [];
+    const deviceHostMap = new Map<number, HypervisorGroupKey>();
+    const deviceCountByHost: Record<HypervisorGroupKey, number> = {
+      esxi: 0,
+      proxmox: 0,
+      other: 0,
+    };
+    for (const dev of filteredDevices) {
+      const key = resolveHypervisorGroup(dev.kind === "website" ? "" : dev.hypervisor_host);
+      deviceHostMap.set(dev.id, key);
+      deviceCountByHost[key] += 1;
+    }
+
+    const sourcePanels = data?.panels ?? [];
+    return HYPERVISOR_GROUPS.map((meta) => {
+      const panels: Array<{originalId: string; panel: TelemetryPanel}> = [];
+      for (const panel of sourcePanels) {
+        const series = panel.series.filter((s) => {
+          const hostKey =
+            s.device_id != null ? deviceHostMap.get(s.device_id) ?? "other" : "other";
+          return hostKey === meta.key;
+        });
+        if (series.length === 0) continue;
+        panels.push({
+          originalId: panel.id,
+          panel: {
+            ...panel,
+            id: `${meta.key}:${panel.id}`,
+            series,
+          },
+        });
+      }
+      return {
+        meta,
+        deviceCount: deviceCountByHost[meta.key],
+        panels,
+      };
+    }).filter((section) => section.deviceCount > 0 || section.panels.length > 0);
+  }, [data?.panels, filteredDevices, shouldGroupByHost]);
+
   return (
     <>
       <PageHeader
@@ -289,13 +342,23 @@ function TelemetryContent() {
             <option value="">
               {category === "network" ? "Semua perangkat jaringan" : "Semua layanan website"}
             </option>
-            {filteredDevices.map((d) => (
-              <option key={d.id} value={d.id}>
-                {isAdmin
-                  ? `${d.web_name || d.name} (${d.address})`
-                  : d.web_name || d.name}
-              </option>
-            ))}
+            {shouldGroupDropdown
+              ? groupedDeviceOptions.map((group) => (
+                  <optgroup key={group.meta.key} label={group.meta.label}>
+                    {group.items.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {`${d.web_name || d.name} (${d.address})`}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))
+              : filteredDevices.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {isAdmin
+                      ? `${d.web_name || d.name} (${d.address})`
+                      : d.web_name || d.name}
+                  </option>
+                ))}
           </select>
 
           {isAdmin && category === "network" && (
@@ -417,6 +480,58 @@ function TelemetryContent() {
         <section className={panelClasses}>
           <div className="p-8 text-center text-ink-600">Menyiapkan grafik telemetri…</div>
         </section>
+      ) : shouldGroupByHost ? (
+        groupedTelemetrySections.length === 0 ? (
+          <section className={panelClasses}>
+            <EmptyState
+              title="Belum ada grafik pada kategori ini"
+              description="Pastikan layanan website atau perangkat pada kategori ini aktif dan terdaftar"
+            />
+          </section>
+        ) : (
+          <div className="grid gap-8" aria-label="Grafik telemetri per server induk">
+            {groupedTelemetrySections.map((section) => (
+              <section key={section.meta.key} aria-label={section.meta.label}>
+                <SectionDividerHeader
+                  title={section.meta.label}
+                  description={section.meta.description}
+                  countLabel={`${section.deviceCount} layanan`}
+                  icon={section.meta.key === "other" ? "globe" : "devices"}
+                />
+                {section.panels.length === 0 ? (
+                  <div className={panelClasses}>
+                    <EmptyState
+                      title="Belum ada data grafik untuk server ini"
+                      description="Layanan terdaftar pada server ini belum mengirim sampel metrik pada rentang waktu terpilih"
+                    />
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 max-[980px]:grid-cols-1 gap-5">
+                    {section.panels.map(({originalId, panel}) => (
+                      <div
+                        key={panel.id}
+                        className={cn(
+                          panelClasses,
+                          FULL_WIDTH_PANELS.has(originalId) && "col-span-full",
+                        )}
+                      >
+                        <div className={panelHeaderClasses}>
+                          <div>
+                            <h3 className={panelTitleClasses}>{panel.title}</h3>
+                            <p className={panelSubtitleClasses}>{panel.subtitle}</p>
+                          </div>
+                        </div>
+                        <div className={panelBodyClasses}>
+                          <UPlotChart panel={panel} height={240} syncKey="telemetri-services" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ))}
+          </div>
+        )
       ) : (
         <div className="grid grid-cols-2 max-[980px]:grid-cols-1 gap-5">
           {data?.panels.map((panel) => (

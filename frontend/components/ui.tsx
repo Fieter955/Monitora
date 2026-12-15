@@ -264,3 +264,51 @@ export function liveToggleClasses(active: boolean, className?: string) {
 
 export const definitionListClasses =
   "m-0 grid [&>div]:grid [&>div]:grid-cols-[minmax(140px,0.45fr)_1fr] max-[620px]:[&>div]:grid-cols-1 max-[620px]:[&>div]:gap-1 [&>div]:gap-4 [&>div]:py-3 [&>div]:border-b [&>div]:border-line [&>div:last-child]:border-0 [&_dt]:text-ink-600 [&_dt]:text-[13px] [&_dd]:m-0 [&_dd]:font-medium [&_dd]:tabular-nums";
+
+/** Garis pembatas section beserta judul, keterangan singkat, dan badge jumlah item. */
+export function SectionDividerHeader({
+  title,
+  description,
+  countLabel,
+  icon = "devices",
+  className,
+}: {
+  title: string;
+  description?: string;
+  countLabel?: string;
+  icon?: "devices" | "globe" | "telemetry";
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex items-center justify-between gap-3 pb-2.5 mb-4 border-b border-line",
+        className,
+      )}
+    >
+      <div className="flex items-center gap-2.5 min-w-0">
+        <span
+          aria-hidden="true"
+          className="size-7 rounded-md bg-surface-subtle border border-line text-ink-600 inline-grid place-items-center shrink-0"
+        >
+          <Icon name={icon} className="size-4" />
+        </span>
+        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 min-w-0">
+          <h2 className="m-0 text-[15px] font-semibold leading-5 text-ink-900 truncate">
+            {title}
+          </h2>
+          {description && (
+            <span className="text-[12px] leading-4 text-ink-500 max-[640px]:hidden truncate">
+              {description}
+            </span>
+          )}
+        </div>
+      </div>
+      {countLabel && (
+        <span className="px-2 py-0.5 rounded-md bg-surface-subtle border border-line text-[12px] font-medium leading-4 text-ink-600 tabular-nums whitespace-nowrap shrink-0">
+          {countLabel}
+        </span>
+      )}
+    </div>
+  );
+}

@@ -31,7 +31,6 @@ export function AppShell({children}: {children: React.ReactNode}) {
   const pathname = usePathname();
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [desktopOpen, setDesktopOpen] = useState(() => {
     if (typeof window === "undefined") return true;
@@ -46,16 +45,8 @@ export function AppShell({children}: {children: React.ReactNode}) {
   const isLoginPage = pathname === "/login";
 
   useEffect(() => {
-    if (isLoginPage) {
-      setLoading(false);
-      return;
-    }
-    if (user) {
-      setLoading(false);
-      return;
-    }
+    if (isLoginPage || user) return;
     let cancelled = false;
-    setLoading(true);
     Promise.all([api<User>("/auth/me"), api<SystemCapabilities>("/system/capabilities")])
       .then(([currentUser, currentCapabilities]) => {
         if (cancelled) return;
@@ -64,9 +55,6 @@ export function AppShell({children}: {children: React.ReactNode}) {
       })
       .catch(() => {
         if (!cancelled) router.replace("/login");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
@@ -106,7 +94,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
     return <>{children}</>;
   }
 
-  if (loading) {
+  if (!user) {
     return (
       <main
         className="min-h-screen grid content-center justify-items-center gap-3 text-ink-600"
@@ -120,8 +108,6 @@ export function AppShell({children}: {children: React.ReactNode}) {
       </main>
     );
   }
-
-  if (!user) return null;
 
   const activeNav = navigation.find((item) =>
     item.href === "/" ? pathname === "/" : pathname.startsWith(item.href),
@@ -153,13 +139,44 @@ export function AppShell({children}: {children: React.ReactNode}) {
           )}
         >
           <Image
-            className="size-8 shrink-0 object-contain rounded-md"
+            className={cn(
+              "size-8 shrink-0 object-contain rounded-md",
+              !desktopOpen && "min-[821px]:hidden",
+            )}
             src="/logo.jpg"
             alt=""
             width={32}
             height={32}
             priority
           />
+          {!desktopOpen && (
+            <button
+              className="hidden min-[821px]:inline-grid group relative size-9 place-items-center rounded-lg bg-transparent border border-transparent cursor-pointer transition-colors duration-150 hover:bg-white/[0.08] focus-visible:bg-white/[0.08]"
+              aria-label="Buka sidebar"
+              onClick={toggleDesktopSidebar}
+            >
+              <Image
+                className="size-8 shrink-0 object-contain rounded-md transition-opacity duration-150 group-hover:opacity-0 group-focus-visible:opacity-0"
+                src="/logo.jpg"
+                alt=""
+                width={32}
+                height={32}
+                priority
+              />
+              <span
+                className="absolute inset-0 grid place-items-center text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+                aria-hidden="true"
+              >
+                <Icon name="sidebar" />
+              </span>
+              <span
+                role="tooltip"
+                className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-3 px-2.5 py-1.5 rounded-md bg-navy-950 text-white text-[12px] font-medium whitespace-nowrap border border-white/10 shadow-lg opacity-0 -translate-x-1 transition-[opacity,transform] duration-150 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0 z-[60]"
+              >
+                Buka sidebar
+              </span>
+            </button>
+          )}
           <div className={cn("min-w-0", !desktopOpen && "min-[821px]:hidden")}>
             <strong className="block text-white text-[16px] font-semibold tracking-[-0.01em] leading-none">
               Monitora
@@ -270,17 +287,6 @@ export function AppShell({children}: {children: React.ReactNode}) {
         )}
       >
         <header className="sticky top-0 z-30 h-16 flex items-center px-8 max-[820px]:px-4 bg-surface/95 backdrop-blur-xs border-b border-line print:hidden">
-          {!desktopOpen && (
-            <button
-              className={iconButtonClasses("max-[820px]:hidden mr-2")}
-              aria-label="Buka sidebar"
-              aria-expanded={desktopOpen}
-              title="Buka sidebar"
-              onClick={toggleDesktopSidebar}
-            >
-              <Icon name="sidebar" />
-            </button>
-          )}
           <button
             className={iconButtonClasses("hidden max-[820px]:inline-grid mr-2")}
             aria-label={menuOpen ? "Tutup navigasi" : "Buka navigasi"}

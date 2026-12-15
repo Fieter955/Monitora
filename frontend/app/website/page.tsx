@@ -8,6 +8,7 @@ import {Icon} from "@/components/icons";
 import {EmptyState, MetricBar} from "@/components/status";
 import {
   Notice,
+  SectionDividerHeader,
   buttonClasses,
   iconButtonClasses,
   inputClasses,
@@ -16,6 +17,7 @@ import {
 import {WebServiceDrawer} from "@/components/web-service-drawer";
 import {api} from "@/lib/api";
 import {cn} from "@/lib/cn";
+import {HYPERVISOR_OPTIONS, groupByHypervisor} from "@/lib/hypervisor-groups";
 import type {
   Device,
   HypervisorFilter,
@@ -24,13 +26,6 @@ import type {
   User,
 } from "@/lib/types";
 import {useLiveTelemetry} from "@/lib/use-live-telemetry";
-
-const HYPERVISOR_OPTIONS: Array<{key: HypervisorFilter; label: string}> = [
-  {key: "all", label: "Semua server induk"},
-  {key: "esxi", label: "Server ESXi"},
-  {key: "proxmox", label: "Server Proxmox"},
-  {key: "other", label: "Fisik / Lainnya"},
-];
 
 const LOAD_BADGE_MAP: Record<ServiceLoadLevel, {label: string; classes: string}> = {
   normal: {label: "Normal", classes: "text-success bg-success-bg"},
@@ -138,6 +133,15 @@ export default function WebsitePage() {
     });
   }, [data?.services, devices, hypervisor, isAdmin, search]);
 
+  const shouldGroupByHost = isAdmin && hypervisor === "all";
+
+  const groupedCards = useMemo(() => {
+    if (!shouldGroupByHost) return [];
+    return groupByHypervisor(mergedCards, (card) =>
+      card.os_kind === "website" ? "" : card.hypervisor_host,
+    );
+  }, [mergedCards, shouldGroupByHost]);
+
   async function archiveWebsite(card: TelemetryServiceCard) {
     if (
       !window.confirm(
@@ -149,6 +153,168 @@ export default function WebsitePage() {
     await api(`/devices/${card.device_id}`, {method: "DELETE"});
     setMessage(`Layanan "${card.service_name}" telah diarsipkan`);
     await Promise.all([loadMetadata(), refreshNow()]);
+  }
+
+  function renderServiceCard(card: TelemetryServiceCard) {
+    const badge = LOAD_BADGE_MAP[card.load_level];
+    const storageLabel =
+      card.storage_total_gb != null
+        ? `Penyimpanan (${formatGb(card.storage_used_gb)}/${formatGb(card.storage_total_gb)} GB)`
+        : "Penyimpanan";
+    const hostLabel =
+      card.hypervisor_host === "esxi"
+        ? "ESXi"
+        : card.hypervisor_host === "proxmox"
+          ? "Proxmox"
+          : "Fisik";
+    const osLabel =
+      card.os_kind === "linux_server"
+        ? "Linux"
+        : card.os_kind === "windows_server"
+          ? "Windows"
+          : "Web";
+    const metaLine = isAdmin
+      ? [card.os_kind !== "website" ? hostLabel : null, osLabel, card.address]
+          .filter(Boolean)
+          .join(" · ")
+      : card.status_summary;
+    const dev = deviceById.get(card.device_id);
+    const hasIssue =
+      card.load_level === "down" ||
+      card.load_level === "full" ||
+      card.load_level === "busy";
+    const alertHref = `/alert?device=${card.device_id}`;
+
+    return (
+      <article
+        key={card.device_id}
+        role={hasIssue ? "link" : undefined}
+        tabIndex={hasIssue ? 0 : undefined}
+        onClick={hasIssue ? () => router.push(alertHref) : undefined}
+        onKeyDown={
+          hasIssue
+            ? (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  router.push(alertHref);
+                }
+              }
+            : undefined
+        }
+        className={cn(
+          "p-5 rounded-card border border-line bg-surface shadow-card grid gap-4 content-between transition-colors duration-150 hover:border-[#b8c4d0]",
+          hasIssue && "cursor-pointer",
+        )}
+      >
+        <div className="grid gap-3.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="m-0 text-[15px] font-semibold text-ink-900 truncate">
+                {card.service_name}
+              </h3>
+              <p
+                className={cn(
+                  "m-0 text-[12px] leading-4 text-ink-500 mt-1 truncate",
+                  isAdmin && "font-mono tabular-nums",
+                )}
+                title={card.vm_name ?? card.status_summary}
+              >
+                {metaLine}
+              </p>
+              {hasIssue && isAdmin && (
+                <p className="m-0 text-[12px] leading-4 mt-1 font-medium text-ink-600 truncate">
+                  {card.status_summary}
+                </p>
+              )}
+            </div>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[12px] font-medium leading-4 whitespace-nowrap shrink-0",
+                badge.classes,
+              )}
+            >
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-current shrink-0" />
+              {badge.label}
+            </span>
+          </div>
+
+          {card.os_kind !== "website" && (
+            <div className="grid gap-2.5">
+              <MetricBar compact label="CPU" value={card.cpu_percent} />
+              <MetricBar compact label="Memori" value={card.memory_percent} />
+              <MetricBar compact label={storageLabel} value={card.storage_used_percent} />
+            </div>
+          )}
+
+          {card.web_online !== null && (
+            <div className="flex items-center justify-between text-[12px] leading-4">
+              <span className="text-ink-500">Respon HTTP</span>
+              <strong className="inline-flex items-center gap-1.5 font-medium tabular-nums text-ink-800">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "size-1.5 rounded-full shrink-0",
+                    card.web_online ? "bg-success" : "bg-danger",
+                  )}
+                />
+                {card.web_online
+                  ? `Online${card.web_latency_ms != null ? ` · ${card.web_latency_ms} ms` : ""}`
+                  : "Tidak dapat diakses"}
+              </strong>
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-3 border-t border-line">
+          <div className="flex items-center gap-3 flex-wrap">
+            {hasIssue && (
+              <Link
+                href={alertHref}
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-900 no-underline hover:text-blue-700 hover:underline hover:underline-offset-4"
+              >
+                <span>Lihat Masalah</span>
+                <Icon name="arrow-right" />
+              </Link>
+            )}
+            <Link
+              href={`/telemetri?tab=services&device=${card.device_id}`}
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-blue-700 no-underline hover:underline hover:underline-offset-4"
+            >
+              <span>Lihat Grafik</span>
+              {!hasIssue && <Icon name="arrow-right" />}
+            </Link>
+          </div>
+          {isAdmin && dev && (
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                className={iconButtonClasses("size-8")}
+                aria-label={`Edit ${card.service_name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEditing(dev);
+                }}
+              >
+                <Icon name="edit" />
+              </button>
+              <button
+                type="button"
+                className={iconButtonClasses("size-8")}
+                aria-label={`Arsipkan ${card.service_name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void archiveWebsite(card);
+                }}
+              >
+                <Icon name="trash" />
+              </button>
+            </div>
+          )}
+        </div>
+      </article>
+    );
   }
 
   return (
@@ -257,176 +423,28 @@ export default function WebsitePage() {
             }
           />
         </section>
+      ) : shouldGroupByHost ? (
+        <div className="grid gap-8" aria-label="Daftar layanan website per server induk">
+          {groupedCards.map((group) => (
+            <section key={group.meta.key} aria-label={group.meta.label}>
+              <SectionDividerHeader
+                title={group.meta.label}
+                description={group.meta.description}
+                countLabel={`${group.items.length} layanan`}
+                icon={group.meta.key === "other" ? "globe" : "devices"}
+              />
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(310px,1fr))] gap-4">
+                {group.items.map(renderServiceCard)}
+              </div>
+            </section>
+          ))}
+        </div>
       ) : (
         <section
           className="grid grid-cols-[repeat(auto-fill,minmax(310px,1fr))] gap-4"
           aria-label="Daftar layanan website"
         >
-          {mergedCards.map((card) => {
-            const badge = LOAD_BADGE_MAP[card.load_level];
-            const storageLabel =
-              card.storage_total_gb != null
-                ? `Penyimpanan (${formatGb(card.storage_used_gb)}/${formatGb(card.storage_total_gb)} GB)`
-                : "Penyimpanan";
-            const hostLabel =
-              card.hypervisor_host === "esxi"
-                ? "ESXi"
-                : card.hypervisor_host === "proxmox"
-                  ? "Proxmox"
-                  : "Fisik";
-            const osLabel =
-              card.os_kind === "linux_server"
-                ? "Linux"
-                : card.os_kind === "windows_server"
-                  ? "Windows"
-                  : "Web";
-            const metaLine = isAdmin
-              ? [
-                  card.os_kind !== "website" ? hostLabel : null,
-                  osLabel,
-                  card.address,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : card.status_summary;
-            const dev = deviceById.get(card.device_id);
-            const hasIssue =
-              card.load_level === "down" ||
-              card.load_level === "full" ||
-              card.load_level === "busy";
-            const alertHref = `/alert?device=${card.device_id}`;
-
-            return (
-              <article
-                key={card.device_id}
-                role={hasIssue ? "link" : undefined}
-                tabIndex={hasIssue ? 0 : undefined}
-                onClick={hasIssue ? () => router.push(alertHref) : undefined}
-                onKeyDown={
-                  hasIssue
-                    ? (e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          router.push(alertHref);
-                        }
-                      }
-                    : undefined
-                }
-                className={cn(
-                  "p-5 rounded-card border border-line bg-surface shadow-card grid gap-4 content-between transition-colors duration-150 hover:border-[#b8c4d0]",
-                  hasIssue && "cursor-pointer",
-                )}
-              >
-                <div className="grid gap-3.5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h2 className="m-0 text-[15px] font-semibold text-ink-900 truncate">
-                        {card.service_name}
-                      </h2>
-                      <p
-                        className={cn(
-                          "m-0 text-[12px] leading-4 text-ink-500 mt-1 truncate",
-                          isAdmin && "font-mono tabular-nums",
-                        )}
-                        title={card.vm_name ?? card.status_summary}
-                      >
-                        {metaLine}
-                      </p>
-                      {hasIssue && isAdmin && (
-                        <p className="m-0 text-[12px] leading-4 mt-1 font-medium text-ink-600 truncate">
-                          {card.status_summary}
-                        </p>
-                      )}
-                    </div>
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[12px] font-medium leading-4 whitespace-nowrap shrink-0",
-                        badge.classes,
-                      )}
-                    >
-                      <span aria-hidden="true" className="size-1.5 rounded-full bg-current shrink-0" />
-                      {badge.label}
-                    </span>
-                  </div>
-
-                  {card.os_kind !== "website" && (
-                    <div className="grid gap-2.5">
-                      <MetricBar compact label="CPU" value={card.cpu_percent} />
-                      <MetricBar compact label="Memori" value={card.memory_percent} />
-                      <MetricBar compact label={storageLabel} value={card.storage_used_percent} />
-                    </div>
-                  )}
-
-                  {card.web_online !== null && (
-                    <div className="flex items-center justify-between text-[12px] leading-4">
-                      <span className="text-ink-500">Respon HTTP</span>
-                      <strong className="inline-flex items-center gap-1.5 font-medium tabular-nums text-ink-800">
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            "size-1.5 rounded-full shrink-0",
-                            card.web_online ? "bg-success" : "bg-danger",
-                          )}
-                        />
-                        {card.web_online
-                          ? `Online${card.web_latency_ms != null ? ` · ${card.web_latency_ms} ms` : ""}`
-                          : "Tidak dapat diakses"}
-                      </strong>
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-3 border-t border-line">
-                  <div className="flex items-center gap-3 flex-wrap">
-                    {hasIssue && (
-                      <Link
-                        href={alertHref}
-                        onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-900 no-underline hover:text-blue-700 hover:underline hover:underline-offset-4"
-                      >
-                        <span>Lihat Masalah</span>
-                        <Icon name="arrow-right" />
-                      </Link>
-                    )}
-                    <Link
-                      href={`/telemetri?tab=services&device=${card.device_id}`}
-                      onClick={(e) => e.stopPropagation()}
-                      className="inline-flex items-center gap-1.5 text-[13px] font-medium text-blue-700 no-underline hover:underline hover:underline-offset-4"
-                    >
-                      <span>Lihat Grafik</span>
-                      {!hasIssue && <Icon name="arrow-right" />}
-                    </Link>
-                  </div>
-                  {isAdmin && dev && (
-                    <div className="flex items-center gap-0.5">
-                      <button
-                        type="button"
-                        className={iconButtonClasses("size-8")}
-                        aria-label={`Edit ${card.service_name}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setEditing(dev);
-                        }}
-                      >
-                        <Icon name="edit" />
-                      </button>
-                      <button
-                        type="button"
-                        className={iconButtonClasses("size-8")}
-                        aria-label={`Arsipkan ${card.service_name}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void archiveWebsite(card);
-                        }}
-                      >
-                        <Icon name="trash" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+          {mergedCards.map(renderServiceCard)}
         </section>
       )}
 
