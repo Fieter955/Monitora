@@ -166,12 +166,33 @@ def prune_parent_layout_element(parent_id: int | None, child_id: int, db: Sessio
         layout.elements = filtered
 
 
-def delete_location(location_id: int, db: Session) -> None:
+def _collect_subtree_ids(root_id: int, db: Session) -> list[int]:
+    collected = [root_id]
+    frontier = [root_id]
+    while frontier:
+        children = list(
+            db.scalars(select(Location.id).where(Location.parent_id.in_(frontier)))
+        )
+        if not children:
+            break
+        collected.extend(children)
+        frontier = children
+    return collected
+
+
+def delete_location(location_id: int, db: Session, *, cascade: bool = False) -> None:
     location = get_location_or_404(location_id, db)
-    has_devices = db.scalar(select(Device.id).where(Device.room_id == location.id).limit(1))
-    has_children = db.scalar(select(Location.id).where(Location.parent_id == location.id).limit(1))
-    if has_devices or has_children:
-        raise ConflictError("Pindahkan perangkat dan hapus lokasi turunannya terlebih dahulu")
+    if cascade:
+        subtree_ids = _collect_subtree_ids(location.id, db)
+        if db.scalar(select(Device.id).where(Device.room_id.in_(subtree_ids)).limit(1)):
+            raise ConflictError(
+                "Masih ada perangkat di lantai atau ruangan ini. Pindahkan perangkat terlebih dahulu"
+            )
+    else:
+        has_devices = db.scalar(select(Device.id).where(Device.room_id == location.id).limit(1))
+        has_children = db.scalar(select(Location.id).where(Location.parent_id == location.id).limit(1))
+        if has_devices or has_children:
+            raise ConflictError("Pindahkan perangkat dan hapus lokasi turunannya terlebih dahulu")
     prune_parent_layout_element(location.parent_id, location.id, db)
     db.delete(location)
     db.commit()

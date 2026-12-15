@@ -24,10 +24,7 @@ import {
   computeSplitRoomElements,
   findFreeSpotOnCanvas,
   markerLabel,
-  pointInMapElement,
   type FloorMarker,
-  type IntraFloorEdge,
-  type SiteBackboneEdge,
 } from "@/lib/location-map";
 import type {
   Device,
@@ -110,12 +107,8 @@ export function MapBuilder({
   layouts,
   devices,
   markers,
-  intraEdges = [],
-  siteBackboneEdges = [],
   initialElements,
   initialGridSize = 2,
-  showLanConnections = false,
-  onToggleLanConnections,
   onDirtyChange,
   presets = [],
   onCreatePreset,
@@ -124,6 +117,7 @@ export function MapBuilder({
   onSwitchLocation,
   onCreateChildLocation,
   onCreateFloorForBuilding,
+  onDeleteFloorForBuilding,
   onDeleteChildLocation,
   onSplitRoom,
   onMergeRooms,
@@ -134,12 +128,8 @@ export function MapBuilder({
   layouts: MapLayout[];
   devices: Device[];
   markers: FloorMarker[];
-  intraEdges?: IntraFloorEdge[];
-  siteBackboneEdges?: SiteBackboneEdge[];
   initialElements: MapElement[];
   initialGridSize?: number;
-  showLanConnections?: boolean;
-  onToggleLanConnections?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   presets?: MapElementPreset[];
   onCreatePreset?: (payload: {
@@ -160,6 +150,7 @@ export function MapBuilder({
     options?: {copyFloorsFrom?: number},
   ) => Promise<Location>;
   onCreateFloorForBuilding: (buildingId: number, floorName: string) => Promise<void>;
+  onDeleteFloorForBuilding: (floor: Location) => Promise<void>;
   onDeleteChildLocation: (location: Location) => Promise<void>;
   onSplitRoom: (params: {
     roomId: number;
@@ -266,7 +257,6 @@ export function MapBuilder({
   } | null>(null);
 
   const [saving, setSaving] = useState(false);
-  const [bindingNew, setBindingNew] = useState(false);
   const [error, setError] = useState("");
   const [creatingChild, setCreatingChild] = useState(false);
   const [copyToast, setCopyToast] = useState("");
@@ -723,6 +713,7 @@ export function MapBuilder({
     loc: Location,
     pos?: {x: number; y: number},
     overrideKind?: MapElementKind,
+    overrideCategory?: string,
   ) {
     if (boundLocationIds.has(loc.id)) {
       const existing = elements.find((el) => el.location_id === loc.id);
@@ -769,7 +760,7 @@ export function MapBuilder({
       id: nextElementId(kind),
       kind,
       label: loc.name,
-      category: isServer ? "server" : "office",
+      category: overrideCategory ?? (isServer ? "server" : "office"),
       shape: "rect",
       location_id: loc.id,
       x: spot.x,
@@ -785,50 +776,15 @@ export function MapBuilder({
   async function createAndPlaceLocation(
     pos?: {x: number; y: number},
     subtype: LocationSubtype = "",
+    category?: string,
   ) {
     setError("");
-    if (subtype === "rooftop") {
-      const buildingEls = elements.filter(
-        (el) => el.kind === "building" && el.location_id != null,
-      );
-      const targetBuildingEl = pos
-        ? buildingEls.find((el) => pointInMapElement(pos.x, pos.y, el))
-        : buildingEls[0];
-      if (!targetBuildingEl || targetBuildingEl.location_id == null) {
-        setError("Letakkan Dak Beton di atas gedung.");
-        return;
-      }
-      setCreatingChild(true);
-      try {
-        const existingRooftops = locations.filter(
-          (l) => l.parent_id === targetBuildingEl.location_id && l.subtype === "rooftop",
-        );
-        const nextName =
-          existingRooftops.length === 0
-            ? "Dak Atap"
-            : nextAutoChildName("Dak Atap", existingRooftops.map((l) => l.name));
-        const createdLoc = await onCreateChildLocation(
-          nextName,
-          "rooftop",
-          targetBuildingEl.location_id,
-        );
-        const dropPos = pos ?? {
-          x: targetBuildingEl.x + targetBuildingEl.width / 2,
-          y: targetBuildingEl.y + targetBuildingEl.height / 2,
-        };
-        addChildLocationElement(createdLoc, dropPos, "rooftop");
-      } catch (reason) {
-        setError(reason instanceof Error ? reason.message : "Gagal membuat dak beton");
-      } finally {
-        setCreatingChild(false);
-      }
-      return;
-    }
-
     setCreatingChild(true);
     try {
-      const prefix =
-        subtype === "mess"
+      const isRooftopRoom = !isSite && category === "rooftop";
+      const prefix = isRooftopRoom
+        ? "Dak Atap"
+        : subtype === "mess"
           ? "Mess"
           : subtype === "guard_post"
             ? "Pos Satpam"
@@ -841,7 +797,7 @@ export function MapBuilder({
       ];
       const nextName = nextAutoChildName(prefix, existingNames);
       const createdLoc = await onCreateChildLocation(nextName, subtype);
-      addChildLocationElement(createdLoc, pos);
+      addChildLocationElement(createdLoc, pos, undefined, category);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Gagal membuat lokasi baru");
     } finally {
@@ -1217,37 +1173,6 @@ export function MapBuilder({
     window.addEventListener("pointerup", onPointerUp);
   }
 
-  async function handleBindNewLocation() {
-    if (!selectedElement) return;
-    const rawName = (activeDraft?.label ?? selectedElement.label).trim();
-    if (!rawName) {
-      setError(`Isi nama ${isSite ? "gedung" : "ruangan"} terlebih dahulu sebelum mendaftarkan.`);
-      return;
-    }
-    setError("");
-    setBindingNew(true);
-    try {
-      const subtype: LocationSubtype =
-        selectedElement.kind === "mess"
-          ? "mess"
-          : selectedElement.kind === "guard_post"
-            ? "guard_post"
-            : "";
-      const createdLoc = await onCreateChildLocation(rawName, subtype);
-      const {nextElements} = buildElementsWithDraft();
-      const updated = nextElements.map((el) =>
-        el.id === selectedElement.id
-          ? {...el, location_id: createdLoc.id, label: createdLoc.name}
-          : el,
-      );
-      commitElements(updated);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Gagal mendaftarkan lokasi baru");
-    } finally {
-      setBindingNew(false);
-    }
-  }
-
   async function handleDeleteBoundLocation(loc: Location) {
     if (
       !window.confirm(
@@ -1272,8 +1197,48 @@ export function MapBuilder({
     setSaving(true);
     try {
       const {nextElements, changed} = buildElementsWithDraft();
-      const finalElements = changed ? nextElements : elements;
-      if (changed) commitElements(finalElements);
+      const draftResolved = changed ? nextElements : elements;
+      const usedNames = childLocations.map((l) => l.name);
+      const finalElements: MapElement[] = [];
+      let autoRegistered = false;
+
+      for (const el of draftResolved) {
+        const needsLocationBinding =
+          el.location_id == null &&
+          (isSite
+            ? el.kind === "building" || el.kind === "mess" || el.kind === "guard_post"
+            : el.kind === "room");
+        if (needsLocationBinding) {
+          const fallbackName =
+            el.kind === "mess"
+              ? "Mess"
+              : el.kind === "guard_post"
+                ? "Pos Satpam"
+                : isSite
+                  ? "Gedung"
+                  : el.category === "rooftop"
+                    ? "Dak Atap"
+                    : "Ruangan";
+          const baseName = el.label.trim() || fallbackName;
+          const collision = usedNames.some(
+            (name) => name.toLocaleLowerCase("id") === baseName.toLocaleLowerCase("id"),
+          );
+          const chosenName = collision ? nextAutoChildName(baseName, usedNames) : baseName;
+          usedNames.push(chosenName);
+          const subtype: LocationSubtype =
+            el.kind === "mess" ? "mess" : el.kind === "guard_post" ? "guard_post" : "";
+          const createdLoc = await onCreateChildLocation(chosenName, subtype);
+          finalElements.push({...el, location_id: createdLoc.id, label: createdLoc.name});
+          autoRegistered = true;
+        } else {
+          finalElements.push(el);
+        }
+      }
+
+      if (changed || autoRegistered) {
+        commitElements(finalElements);
+      }
+
       const renamedLocations: Array<{id: number; name: string}> = [];
       for (const el of finalElements) {
         if (el.location_id != null && el.label.trim()) {
@@ -1410,31 +1375,6 @@ export function MapBuilder({
             </select>
           )}
 
-          {onToggleLanConnections && (
-            <button
-              type="button"
-              aria-pressed={showLanConnections}
-              onClick={onToggleLanConnections}
-              className={buttonClasses(
-                {size: "sm"},
-                cn(
-                  "h-8 px-2.5 text-[12px]",
-                  showLanConnections && "bg-red-50 border-red-400 text-red-700",
-                ),
-              )}
-              title="Redupkan peta untuk fokus pada jalur kabel LAN merah"
-            >
-              <span
-                className={cn(
-                  "size-2 rounded-full",
-                  showLanConnections ? "bg-red-600" : "bg-ink-500/50",
-                )}
-                aria-hidden="true"
-              />
-              <span>{showLanConnections ? "Jaringan LAN" : "Lihat Peta"}</span>
-            </button>
-          )}
-
           {!isSite && (
             <button
               type="button"
@@ -1450,7 +1390,7 @@ export function MapBuilder({
               title="Tampilkan posisi perangkat agar sekat tidak menabrak perangkat"
             >
               <Icon name={showDeviceOverlay ? "eye" : "eye-off"} className="size-3.5" />
-              <span className="max-[860px]:hidden">Perangkat</span>
+              <span className="max-[860px]:hidden">Tampilkan perangkat</span>
             </button>
           )}
 
@@ -1525,7 +1465,9 @@ export function MapBuilder({
             creatingChild={creatingChild}
             creatingCustomPreset={creatingCustomPreset}
             customPresetError={customPresetError}
-            onDropNewLocationComponent={(subtype) => void createAndPlaceLocation(undefined, subtype)}
+            onDropNewLocationComponent={(subtype, category) =>
+              void createAndPlaceLocation(undefined, subtype, category)
+            }
             onAddChildLocation={(loc) => addChildLocationElement(loc)}
             onAddPreset={(preset) => addPresetAt(preset)}
             onCreateCustomPreset={handleCreateCustomPreset}
@@ -1595,10 +1537,12 @@ export function MapBuilder({
                 };
                 const newLocKind = event.dataTransfer.getData("text/map-new-location");
                 if (newLocKind) {
+                  if (newLocKind === "room:rooftop") {
+                    void createAndPlaceLocation(pos, "", "rooftop");
+                    return;
+                  }
                   const subtype: LocationSubtype =
-                    newLocKind === "mess" || newLocKind === "guard_post" || newLocKind === "rooftop"
-                      ? newLocKind
-                      : "";
+                    newLocKind === "mess" || newLocKind === "guard_post" ? newLocKind : "";
                   void createAndPlaceLocation(pos, subtype);
                   return;
                 }
@@ -1619,12 +1563,7 @@ export function MapBuilder({
               }}
               className="relative w-full aspect-[16/10] border border-line-strong rounded-lg overflow-hidden bg-[#f4f7f9] shadow-[0_12px_36px_rgba(15,23,42,0.12)] select-none"
             >
-              <div
-                className={cn(
-                  "absolute inset-0 transition-opacity duration-200",
-                  showLanConnections && "opacity-35 grayscale-[45%]",
-                )}
-              >
+              <div className="absolute inset-0">
                 <MapElementsSvg
                   elements={elements}
                   interactive
@@ -1637,65 +1576,8 @@ export function MapBuilder({
                 />
               </div>
 
-              {/* Garis kabel LAN merah titik-ke-titik saat mode Jaringan LAN aktif */}
-              {showLanConnections && (
-                <svg
-                  viewBox="0 0 100 100"
-                  preserveAspectRatio="none"
-                  aria-hidden="true"
-                  className="absolute inset-0 w-full h-full pointer-events-none z-[2]"
-                >
-                  {!isSite &&
-                    intraEdges.map((edge) => {
-                      const isFiber = edge.media === "fiber";
-                      return (
-                        <line
-                          key={edge.id}
-                          x1={edge.x1}
-                          y1={edge.y1}
-                          x2={edge.x2}
-                          y2={edge.y2}
-                          stroke={isFiber ? "#f59e0b" : "#dc2626"}
-                          strokeWidth={isFiber ? 0.75 : 0.45}
-                          strokeDasharray={!edge.active ? "1.2 0.8" : undefined}
-                        />
-                      );
-                    })}
-                  {isSite &&
-                    siteBackboneEdges.map((edge) => {
-                      const elA = elements.find(
-                        (el) =>
-                          (el.kind === "building" ||
-                            el.kind === "mess" ||
-                            el.kind === "guard_post") &&
-                          el.location_id === edge.buildingAId,
-                      );
-                      const elB = elements.find(
-                        (el) =>
-                          (el.kind === "building" ||
-                            el.kind === "mess" ||
-                            el.kind === "guard_post") &&
-                          el.location_id === edge.buildingBId,
-                      );
-                      if (!elA || !elB) return null;
-                      return (
-                        <line
-                          key={edge.key}
-                          x1={elA.x + elA.width / 2}
-                          y1={elA.y + elA.height / 2}
-                          x2={elB.x + elB.width / 2}
-                          y2={elB.y + elB.height / 2}
-                          stroke={edge.hasFiber ? "#f59e0b" : "#dc2626"}
-                          strokeWidth={edge.hasFiber ? 0.85 : 0.55}
-                          strokeDasharray={edge.activeCount === 0 ? "1.2 0.8" : undefined}
-                        />
-                      );
-                    })}
-                </svg>
-              )}
-
               {/* Overlay Bayangan Perangkat */}
-              {!isSite && (showDeviceOverlay || showLanConnections) && markers.length > 0 && (
+              {!isSite && showDeviceOverlay && markers.length > 0 && (
                 <div className="absolute inset-0 pointer-events-none z-[3]">
                   {markers.map((marker) => (
                     <div
@@ -1980,7 +1862,6 @@ export function MapBuilder({
             selectedElements={selectedElements}
             locations={locations}
             childLocations={childLocations}
-            boundLocationIds={boundLocationIds}
             canMerge={otherBoundRooms.length > 0}
             draftLabel={selectedElement ? (activeDraft?.label ?? selectedElement.label) : ""}
             draftWidth={
@@ -1989,7 +1870,6 @@ export function MapBuilder({
             draftHeight={
               selectedElement ? (activeDraft?.height ?? String(Math.round(selectedElement.height))) : ""
             }
-            bindingNew={bindingNew}
             onLabelChange={(value) => {
               if (!selectedElement) return;
               setDraft({
@@ -2020,8 +1900,8 @@ export function MapBuilder({
             onFlushDraft={flushDraft}
             onUpdateSelected={updateSelected}
             onRotateSelected={rotateSelected}
-            onBindNewLocation={() => void handleBindNewLocation()}
             onCreateFloorForBuilding={onCreateFloorForBuilding}
+            onDeleteFloorForBuilding={onDeleteFloorForBuilding}
             onSwitchLocation={onSwitchLocation}
             onDeleteBoundLocation={handleDeleteBoundLocation}
             onOpenSplit={() => setSplitModalOpen(true)}

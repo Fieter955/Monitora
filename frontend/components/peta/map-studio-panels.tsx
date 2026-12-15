@@ -66,6 +66,7 @@ const CATEGORY_SWATCHES = [
   {value: "noc", label: "NOC / Lab", bg: "#edf8f2", border: "#59a882"},
   {value: "utility", label: "Gudang / Pantry", bg: "#fff9ec", border: "#d49b42"},
   {value: "public", label: "Area Umum", bg: "#f4f6f8", border: "#aebac4"},
+  {value: "rooftop", label: "Dak / Atap", bg: "#d8dee4", border: "#64748b"},
 ];
 
 function PresetMiniIcon({
@@ -235,7 +236,7 @@ export function StudioLeftPanel({
   creatingChild: boolean;
   creatingCustomPreset?: boolean;
   customPresetError?: string;
-  onDropNewLocationComponent: (subtype?: "" | "mess" | "guard_post" | "rooftop") => void;
+  onDropNewLocationComponent: (subtype?: "" | "mess" | "guard_post", category?: string) => void;
   onAddChildLocation: (loc: Location) => void;
   onAddPreset: (preset: StudioPalettePreset) => void;
   onCreateCustomPreset: (payload: {
@@ -320,7 +321,6 @@ export function StudioLeftPanel({
                   {subtype: "" as const, kind: "building" as const, label: "Gedung", hint: "Multi lantai"},
                   {subtype: "mess" as const, kind: "mess" as const, label: "Mess / Rumah", hint: "Hunian + WiFi"},
                   {subtype: "guard_post" as const, kind: "guard_post" as const, label: "Pos Satpam", hint: "CCTV & WiFi"},
-                  {subtype: "rooftop" as const, kind: "rooftop" as const, label: "Dak Beton", hint: "Taruh di gedung"},
                 ] as const
               ).map((item) => (
                 <button
@@ -345,26 +345,44 @@ export function StudioLeftPanel({
               ))}
             </div>
           ) : (
-            <button
-              type="button"
-              draggable={!creatingChild}
-              disabled={creatingChild}
-              onDragStart={(event) => {
-                event.dataTransfer.setData("text/map-new-location", "room");
-              }}
-              onClick={() => onDropNewLocationComponent("")}
-              className="p-2.5 rounded-lg border-2 border-dashed border-blue-400 bg-blue-50/70 hover:bg-blue-100/70 text-left cursor-grab active:cursor-grabbing transition-colors flex items-center gap-2.5 disabled:opacity-60"
-            >
-              <PresetMiniIcon kind="room" />
-              <div className="min-w-0">
-                <strong className="block text-[12.5px] font-bold text-navy-900">
-                  {creatingChild ? "Menambahkan…" : primaryLabel}
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                draggable={!creatingChild}
+                disabled={creatingChild}
+                onDragStart={(event) => {
+                  event.dataTransfer.setData("text/map-new-location", "room");
+                }}
+                onClick={() => onDropNewLocationComponent("", "office")}
+                className="p-2 rounded-lg border border-dashed border-blue-400 bg-blue-50/60 hover:bg-blue-100/70 text-left cursor-grab active:cursor-grabbing transition-colors grid gap-1 justify-items-start disabled:opacity-60"
+              >
+                <PresetMiniIcon kind="room" />
+                <strong className="block text-[11.5px] font-bold text-navy-900 leading-tight">
+                  {creatingChild ? "Menambah…" : primaryLabel}
                 </strong>
-                <small className="block text-[10.5px] text-ink-600 leading-tight">
-                  Klik atau seret ke peta untuk buat {primaryLabel.toLowerCase()} baru
+                <small className="block text-[10px] text-ink-500 leading-tight">
+                  Ruang dalam lantai
                 </small>
-              </div>
-            </button>
+              </button>
+              <button
+                type="button"
+                draggable={!creatingChild}
+                disabled={creatingChild}
+                onDragStart={(event) => {
+                  event.dataTransfer.setData("text/map-new-location", "room:rooftop");
+                }}
+                onClick={() => onDropNewLocationComponent("", "rooftop")}
+                className="p-2 rounded-lg border border-dashed border-slate-400 bg-slate-100/70 hover:bg-slate-200/70 text-left cursor-grab active:cursor-grabbing transition-colors grid gap-1 justify-items-start disabled:opacity-60"
+              >
+                <PresetMiniIcon kind="rooftop" />
+                <strong className="block text-[11.5px] font-bold text-ink-900 leading-tight">
+                  {creatingChild ? "Menambah…" : "Dak / Atap"}
+                </strong>
+                <small className="block text-[10px] text-ink-500 leading-tight">
+                  Area atap lantai ini
+                </small>
+              </button>
+            </div>
           )}
 
           {unplacedChildren.length > 0 && (
@@ -548,20 +566,18 @@ export function StudioRightPanel({
   selectedElements,
   locations,
   childLocations,
-  boundLocationIds,
   canMerge,
   draftLabel,
   draftWidth,
   draftHeight,
-  bindingNew,
   onLabelChange,
   onWidthChange,
   onHeightChange,
   onFlushDraft,
   onUpdateSelected,
   onRotateSelected,
-  onBindNewLocation,
   onCreateFloorForBuilding,
+  onDeleteFloorForBuilding,
   onSwitchLocation,
   onDeleteBoundLocation,
   onOpenSplit,
@@ -577,20 +593,18 @@ export function StudioRightPanel({
   selectedElements: MapElement[];
   locations: Location[];
   childLocations: Location[];
-  boundLocationIds: Set<number>;
   canMerge: boolean;
   draftLabel: string;
   draftWidth: string;
   draftHeight: string;
-  bindingNew: boolean;
   onLabelChange: (value: string) => void;
   onWidthChange: (value: string) => void;
   onHeightChange: (value: string) => void;
   onFlushDraft: () => void;
   onUpdateSelected: (patch: Partial<MapElement>) => void;
   onRotateSelected: () => void;
-  onBindNewLocation: () => void;
   onCreateFloorForBuilding: (buildingId: number, floorName: string) => Promise<void>;
+  onDeleteFloorForBuilding: (floor: Location) => Promise<void>;
   onSwitchLocation: (locationId: number) => void;
   onDeleteBoundLocation: (location: Location) => Promise<void>;
   onOpenSplit: () => void;
@@ -604,6 +618,7 @@ export function StudioRightPanel({
   const [showPrecision, setShowPrecision] = useState(false);
   const [newFloorName, setNewFloorName] = useState("");
   const [addingFloor, setAddingFloor] = useState(false);
+  const [deletingFloorId, setDeletingFloorId] = useState<number | null>(null);
   const [floorError, setFloorError] = useState("");
 
   const isMulti = selectedElements.length > 1;
@@ -637,6 +652,25 @@ export function StudioRightPanel({
       setFloorError(reason instanceof Error ? reason.message : "Gagal menambah lantai");
     } finally {
       setAddingFloor(false);
+    }
+  }
+
+  async function handleDeleteFloor(floor: Location) {
+    if (
+      !window.confirm(
+        `Hapus "${floor.name}" beserta semua ruangan dan desain denahnya? Lantai yang masih berisi perangkat tidak dapat dihapus.`,
+      )
+    ) {
+      return;
+    }
+    setFloorError("");
+    setDeletingFloorId(floor.id);
+    try {
+      await onDeleteFloorForBuilding(floor);
+    } catch (reason) {
+      setFloorError(reason instanceof Error ? reason.message : "Gagal menghapus lantai");
+    } finally {
+      setDeletingFloorId(null);
     }
   }
 
@@ -796,15 +830,28 @@ export function StudioRightPanel({
                 {buildingFloors.length > 0 && (
                   <div className="grid gap-1">
                     {buildingFloors.map((fl) => (
-                      <button
-                        key={fl.id}
-                        type="button"
-                        onClick={() => onSwitchLocation(fl.id)}
-                        className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md bg-surface hover:bg-blue-50 border border-line text-[12px] font-semibold text-ink-900 cursor-pointer text-left"
-                      >
-                        <span className="truncate">{fl.name}</span>
-                        <span className="text-[11px] text-blue-700 shrink-0">Buka →</span>
-                      </button>
+                      <div key={fl.id} className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onSwitchLocation(fl.id)}
+                          className="flex-1 min-w-0 flex items-center justify-between px-2.5 py-1.5 rounded-md bg-surface hover:bg-blue-50 border border-line text-[12px] font-semibold text-ink-900 cursor-pointer text-left"
+                        >
+                          <span className="truncate">{fl.name}</span>
+                          <span className="text-[11px] text-blue-700 shrink-0">Buka →</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteFloor(fl)}
+                          disabled={deletingFloorId === fl.id}
+                          aria-label={`Hapus ${fl.name}`}
+                          title={`Hapus ${fl.name}`}
+                          className={iconButtonClasses(
+                            "size-8 shrink-0 text-danger border-line hover:bg-danger-bg hover:border-[#efbdb8] disabled:opacity-50",
+                          )}
+                        >
+                          <Icon name="trash" className="size-3.5" />
+                        </button>
+                      </div>
                     ))}
                   </div>
                 )}
@@ -826,96 +873,43 @@ export function StudioRightPanel({
               </div>
             )}
 
-            {isBuildingLikeElement && selectedElement.location_id == null && (
-              <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200 grid gap-2">
-                <span className="text-[12px] font-semibold text-amber-950">
-                  Belum Terhubung ke Data Gedung
-                </span>
-                <p className="m-0 text-[11.5px] text-amber-900 leading-snug">
-                  Daftarkan agar jumlah lantai dan perangkatnya tampil serta bisa diklik untuk masuk.
+            {(isBuildingLikeElement || selectedElement.kind === "room") &&
+              selectedElement.location_id == null && (
+                <p className="m-0 px-3 py-2 rounded-lg bg-amber-50/70 border border-amber-200 text-[11.5px] text-amber-900 leading-snug">
+                  Akan terdaftar otomatis saat Anda klik <strong>Simpan Peta</strong>.
                 </p>
-                <button
-                  type="button"
-                  className={buttonClasses({variant: "primary", size: "sm"}, "h-8 text-[12px]")}
-                  onClick={onBindNewLocation}
-                  disabled={bindingNew}
-                >
-                  {bindingNew ? "Mendaftarkan…" : "Jadikan Gedung Resmi"}
-                </button>
-              </div>
-            )}
+              )}
 
-            {selectedElement.kind === "room" && (
+            {selectedElement.kind === "room" && selectedElement.location_id != null && (
               <div className="p-3 rounded-lg bg-blue-50/60 border border-blue-200/80 grid gap-2">
                 <span className="text-[12px] font-semibold text-navy-900">
                   Renovasi Ruangan
                 </span>
-                {selectedElement.location_id != null ? (
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={onOpenSplit}
-                      className={buttonClasses({size: "sm"}, "h-8 px-2 text-[12px] bg-surface")}
-                    >
-                      <Icon name="split" className="size-3.5" />
-                      Sekat
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onOpenMerge}
-                      disabled={!canMerge}
-                      title={!canMerge ? "Butuh minimal 2 ruangan di peta" : "Gabung dengan ruangan lain"}
-                      className={buttonClasses({size: "sm"}, "h-8 px-2 text-[12px] bg-surface")}
-                    >
-                      <Icon name="merge" className="size-3.5" />
-                      Gabung
-                    </button>
-                  </div>
-                ) : (
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    className={buttonClasses({variant: "primary", size: "sm"}, "h-8 text-[12px]")}
-                    onClick={onBindNewLocation}
-                    disabled={bindingNew}
+                    onClick={onOpenSplit}
+                    className={buttonClasses({size: "sm"}, "h-8 px-2 text-[12px] bg-surface")}
                   >
-                    {bindingNew ? "Mendaftarkan…" : "Jadikan Ruangan Resmi"}
+                    <Icon name="split" className="size-3.5" />
+                    Sekat
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={onOpenMerge}
+                    disabled={!canMerge}
+                    title={!canMerge ? "Butuh minimal 2 ruangan di peta" : "Gabung dengan ruangan lain"}
+                    className={buttonClasses({size: "sm"}, "h-8 px-2 text-[12px] bg-surface")}
+                  >
+                    <Icon name="merge" className="size-3.5" />
+                    Gabung
+                  </button>
+                </div>
               </div>
             )}
 
             {(selectedElement.kind === "room" || isBuildingLikeElement) && (
               <>
-                <div className={fieldClasses}>
-                  <label htmlFor="prop-location" className={fieldLabelClasses}>
-                    Terhubung ke Data {isSite ? "Gedung" : "Ruangan"}
-                  </label>
-                  <select
-                    id="prop-location"
-                    className={cn(inputClasses, "h-9 text-[12.5px]")}
-                    value={selectedElement.location_id ?? ""}
-                    onChange={(event) => {
-                      const nextId = event.target.value ? Number(event.target.value) : null;
-                      const match = childLocations.find((item) => item.id === nextId);
-                      onUpdateSelected({
-                        location_id: nextId,
-                        label: match ? match.name : draftLabel,
-                      });
-                    }}
-                  >
-                    <option value="">Hanya gambar (belum terhubung)</option>
-                    {childLocations.map((loc) => {
-                      const usedElsewhere =
-                        boundLocationIds.has(loc.id) && selectedElement.location_id !== loc.id;
-                      return (
-                        <option key={loc.id} value={loc.id} disabled={usedElsewhere}>
-                          {loc.name}
-                          {usedElsewhere ? " (sudah di peta)" : ""}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
 
                 <div className="grid gap-1.5">
                   <span className={fieldLabelClasses}>Bentuk</span>

@@ -1153,30 +1153,6 @@ function IdentityStep({
                 ))}
             </select>
           </div>
-          <div className={fieldClasses}>
-            <label htmlFor="physical-group" className={fieldLabelClasses}>
-              Rak atau patokan
-            </label>
-            <input
-              id="physical-group"
-              className={inputClasses}
-              value={form.physical_group}
-              onChange={(event) => setField("physical_group", event.target.value)}
-              placeholder="Rack 01 / Meja resepsionis"
-            />
-          </div>
-          <div className={fieldClasses}>
-            <label htmlFor="physical-position" className={fieldLabelClasses}>
-              Posisi fisik
-            </label>
-            <input
-              id="physical-position"
-              className={inputClasses}
-              value={form.physical_position}
-              onChange={(event) => setField("physical_position", event.target.value)}
-              placeholder="U12 / plafon dekat pintu"
-            />
-          </div>
           <div className={cn(fieldClasses, fieldFullClasses)}>
             <label htmlFor="notes" className={fieldLabelClasses}>
               Catatan

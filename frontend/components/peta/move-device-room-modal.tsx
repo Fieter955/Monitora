@@ -1,14 +1,11 @@
 "use client";
 
-import {FormEvent, useEffect, useState} from "react";
+import {FormEvent, useEffect} from "react";
 import {Icon} from "@/components/icons";
 import {
   buttonClasses,
-  fieldClasses,
-  fieldLabelClasses,
   formErrorClasses,
   iconButtonClasses,
-  inputClasses,
 } from "@/components/ui";
 import {locationPathForId} from "@/lib/location-map";
 import type {Device, Location} from "@/lib/types";
@@ -40,11 +37,6 @@ export function MoveDeviceRoomModal({
   onCancel: () => void;
   onConfirm: (options: {physicalGroup: string; physicalPosition: string}) => void;
 }) {
-  const [physicalGroup, setPhysicalGroup] = useState(
-    pending.suggestedRackLabel || pending.device.physical_group,
-  );
-  const [physicalPosition, setPhysicalPosition] = useState(pending.device.physical_position);
-
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !saving) onCancel();
@@ -62,8 +54,8 @@ export function MoveDeviceRoomModal({
   function submit(event: FormEvent) {
     event.preventDefault();
     onConfirm({
-      physicalGroup: physicalGroup.trim(),
-      physicalPosition: physicalPosition.trim(),
+      physicalGroup: (pending.suggestedRackLabel || pending.device.physical_group).trim(),
+      physicalPosition: pending.device.physical_position.trim(),
     });
   }
 
@@ -117,33 +109,6 @@ export function MoveDeviceRoomModal({
               <div className="text-blue-700 font-semibold">
                 <span className="text-ink-500">Tujuan:</span> {targetPath}
               </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 max-[520px]:grid-cols-1 gap-3">
-            <div className={fieldClasses}>
-              <label htmlFor="move-physical-group" className={fieldLabelClasses}>
-                Rak / patokan baru
-              </label>
-              <input
-                id="move-physical-group"
-                className={inputClasses}
-                value={physicalGroup}
-                onChange={(event) => setPhysicalGroup(event.target.value)}
-                placeholder="Contoh: Rack 01"
-              />
-            </div>
-            <div className={fieldClasses}>
-              <label htmlFor="move-physical-position" className={fieldLabelClasses}>
-                Posisi fisik
-              </label>
-              <input
-                id="move-physical-position"
-                className={inputClasses}
-                value={physicalPosition}
-                onChange={(event) => setPhysicalPosition(event.target.value)}
-                placeholder="Contoh: U10 / meja timur"
-              />
             </div>
           </div>
 

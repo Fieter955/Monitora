@@ -37,7 +37,6 @@ import {cn} from "@/lib/cn";
 import {
   classifyFloorEdges,
   computeLocationHealth,
-  computeSiteBackboneEdges,
   descendantsOf,
   findAncestorByKind,
   findMapFloorLocation,
@@ -243,17 +242,6 @@ export default function ProblemLocatorPage() {
       statusById,
     );
   }, [activeCanvasLocation, locations, devices, markers, topology, statusById]);
-
-  const siteBackboneEdges = useMemo(() => {
-    if (!activeCanvasLocation || activeCanvasLocation.kind !== "site" || !topology) return [];
-    return computeSiteBackboneEdges(
-      activeCanvasLocation.id,
-      locations,
-      devices,
-      topology.edges,
-      statusById,
-    );
-  }, [activeCanvasLocation, locations, devices, topology, statusById]);
 
   const locationHealthById = useMemo(() => {
     const map = new Map<number, LocationHealthSummary>();
@@ -645,6 +633,12 @@ export default function ProblemLocatorPage() {
     setMessage(`Lantai "${created.name}" ditambahkan.`);
   }
 
+  async function deleteFloorForBuilding(floor: Location) {
+    await api(`/locations/${floor.id}?cascade=true`, {method: "DELETE"});
+    await load();
+    setMessage(`Lantai "${floor.name}" dihapus.`);
+  }
+
   async function handleToggleEditFromPencil() {
     if (editMode) {
       setEditMode(false);
@@ -839,12 +833,8 @@ export default function ProblemLocatorPage() {
           layouts={layouts}
           devices={visibleDevices}
           markers={markers}
-          intraEdges={intraEdges}
-          siteBackboneEdges={siteBackboneEdges}
           initialElements={activeElements}
           initialGridSize={savedLayout?.grid_size ?? 2}
-          showLanConnections={showConnections}
-          onToggleLanConnections={() => setShowConnections((value) => !value)}
           onDirtyChange={setDesignDirty}
           presets={presets}
           onCreatePreset={createPresetFromBuilder}
@@ -859,6 +849,7 @@ export default function ProblemLocatorPage() {
           onSwitchLocation={(id) => selectLocation(id)}
           onCreateChildLocation={createChildLocationFromBuilder}
           onCreateFloorForBuilding={createFloorForBuilding}
+          onDeleteFloorForBuilding={deleteFloorForBuilding}
           onDeleteChildLocation={deleteChildLocationFromBuilder}
           onSplitRoom={splitRoomFromBuilder}
           onMergeRooms={mergeRoomsFromBuilder}
@@ -1418,22 +1409,6 @@ export default function ProblemLocatorPage() {
                               {selectedDevice.uplink_media === "fiber" ? "FO" : "LAN"}
                             </span>
                           )}
-                        </dd>
-                      </div>
-                      <div className="min-w-0">
-                        <dt className="text-[11px] font-medium text-ink-500">
-                          Rak / patokan
-                        </dt>
-                        <dd className="m-0 mt-0.5 text-[13px] font-medium text-ink-900 break-words">
-                          {selectedDevice.physical_group || "Belum ada"}
-                        </dd>
-                      </div>
-                      <div className="min-w-0">
-                        <dt className="text-[11px] font-medium text-ink-500">
-                          Posisi fisik
-                        </dt>
-                        <dd className="m-0 mt-0.5 text-[13px] font-medium text-ink-900 break-words">
-                          {selectedDevice.physical_position || "Belum ada"}
                         </dd>
                       </div>
                     </dl>

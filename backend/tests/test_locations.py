@@ -339,3 +339,69 @@ def test_layout_allows_custom_kind_on_site_and_floor(admin_client):
     )
     assert floor_put.status_code == 200
     assert floor_put.json()["elements"][0]["label"] == "Panel Listrik"
+
+
+def test_delete_floor_cascade_removes_empty_rooms_and_blocks_if_device_present(admin_client):
+    _, building_a, _, floor_a1, floor_a2, _ = _setup_building_with_two_floors(admin_client)
+    room_empty = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Ruang Kosong", "kind": "room", "parent_id": floor_a2["id"]},
+    ).json()
+    admin_client.put(
+        f"/api/v1/locations/{floor_a2['id']}/layout",
+        json={
+            "canvas_width": 1600,
+            "canvas_height": 1000,
+            "grid_size": 2,
+            "elements": [
+                {
+                    "id": f"room-{room_empty['id']}",
+                    "kind": "room",
+                    "label": "Ruang Kosong",
+                    "category": "office",
+                    "shape": "rect",
+                    "location_id": room_empty["id"],
+                    "x": 10,
+                    "y": 10,
+                    "width": 30,
+                    "height": 30,
+                    "rotation": 0,
+                }
+            ],
+        },
+    )
+
+    # Tanpa cascade tetap ditolak karena ada ruangan
+    non_cascade = admin_client.delete(f"/api/v1/locations/{floor_a2['id']}")
+    assert non_cascade.status_code == 409
+
+    # Dengan cascade=true, lantai kosong dan ruangannya ikut terhapus
+    cascade_ok = admin_client.delete(f"/api/v1/locations/{floor_a2['id']}?cascade=true")
+    assert cascade_ok.status_code == 204
+    remaining_ids = {row["id"] for row in admin_client.get("/api/v1/locations").json()}
+    assert floor_a2["id"] not in remaining_ids
+    assert room_empty["id"] not in remaining_ids
+    assert building_a["id"] in remaining_ids
+
+    # Lantai yang ruangannya masih memiliki perangkat ditolak (409)
+    room_busy = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Ruang Server", "kind": "room", "parent_id": floor_a1["id"]},
+    ).json()
+    dev_res = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Switch L1",
+            "kind": "switch",
+            "address": "10.99.0.10",
+            "room_id": room_busy["id"],
+            "location": room_busy["name"],
+            "prometheus_job": "none",
+            "port_count": 8,
+            "uplink_type": "isp",
+        },
+    )
+    assert dev_res.status_code == 201
+
+    cascade_blocked = admin_client.delete(f"/api/v1/locations/{floor_a1['id']}?cascade=true")
+    assert cascade_blocked.status_code == 409

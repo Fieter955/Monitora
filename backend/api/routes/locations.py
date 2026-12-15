@@ -94,10 +94,11 @@ def update_location(
 @router.delete("/{location_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_location(
     location_id: int,
+    cascade: bool = Query(default=False),
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ) -> Response:
-    delete_location_svc(location_id, db)
+    delete_location_svc(location_id, db, cascade=cascade)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

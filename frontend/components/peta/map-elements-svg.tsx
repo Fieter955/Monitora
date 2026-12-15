@@ -14,6 +14,7 @@ const roomCategoryStyles: Record<string, {fill: string; stroke: string; badge: s
   office: {fill: "#ffffff", stroke: "#9fb0bd", badge: "#3b4a58"},
   utility: {fill: "#fff9ec", stroke: "#d49b42", badge: "#8a4b08"},
   public: {fill: "#f4f6f8", stroke: "#aebac4", badge: "#526371"},
+  rooftop: {fill: "url(#rooftop-concrete)", stroke: "#64748b", badge: "#334155"},
   default: {fill: "#f9fbfc", stroke: "#9fb0bd", badge: "#3b4a58"},
 };
 
