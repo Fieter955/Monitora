@@ -56,6 +56,7 @@ class TelemetryServiceCardRead(BaseModel):
     vm_name: str | None = None
     os_kind: Literal["linux_server", "windows_server", "website"] | None = None
     hypervisor_host: Literal["", "esxi", "proxmox"] | None = None
+    parent_device_id: int | None = None
     address: str | None = None
     web_url: str | None = None
     partitions: list[DiskPartitionBarRead] = []

@@ -43,6 +43,7 @@ class PanelQuerySpec:
     max_value: float | None
     targets: tuple[QueryTargetSpec, ...]
     max_series: int | None = None
+    per_device_limit: bool = False
 
 
 def instance_filter(
@@ -93,6 +94,11 @@ def build_category_specs(
         return _linux_specs(rate_window, device)
     if category == "windows":
         return _windows_specs(rate_window, device)
+    if device is not None and device.kind == DeviceKind.HYPERVISOR.value:
+        if device.prometheus_job == "node":
+            return _linux_specs(rate_window, device)
+        if device.prometheus_job == "windows":
+            return _windows_specs(rate_window, device)
     return _network_specs(rate_window, device, interface)
 
 
@@ -382,6 +388,7 @@ def _network_specs(
                 QueryTargetSpec(f"rate(ifHCOutOctets{gw_sel}[{rate_window}])", "WAN Keluar · "),
             ),
             max_series=8,
+            per_device_limit=True,
         ),
         PanelQuerySpec(
             "network-snmp-traffic",
@@ -395,6 +402,7 @@ def _network_specs(
                 QueryTargetSpec(f"rate(ifHCOutOctets{port_sel}[{rate_window}])", "Keluar · "),
             ),
             max_series=None if interface else 12,
+            per_device_limit=True,
         ),
         PanelQuerySpec(
             "network-snmp-errors",
@@ -410,6 +418,7 @@ def _network_specs(
                 QueryTargetSpec(f"ifOutDiscards{port_sel}", "Discard Out · "),
             ),
             max_series=8,
+            per_device_limit=True,
         ),
         PanelQuerySpec(
             "network-snmp-cpu",
@@ -454,6 +463,15 @@ def build_device_specs(
         return _linux_specs(rate_window, device)[:3]
     if device.kind == DeviceKind.WINDOWS_SERVER.value:
         return _windows_specs(rate_window, device)[:3]
+    if device.kind == DeviceKind.HYPERVISOR.value:
+        if device.prometheus_job == "node":
+            return _linux_specs(rate_window, device)[:3]
+        if device.prometheus_job == "windows":
+            return _windows_specs(rate_window, device)[:3]
+        if device.prometheus_job == "none":
+            return []
+    if device.prometheus_job == "none":
+        return []
     target = _promql_string(device.prometheus_target)
     if device.kind == DeviceKind.WEBSITE.value:
         http_lat = f'probe_duration_seconds{{job="blackbox",instance="{target}"}} * 1000'
@@ -490,6 +508,14 @@ def build_device_specs(
             f'(100 * hrStorageUsed{{instance="{target}",{SNMP_RAM_DESCR}}} / '
             f'(hrStorageSize{{instance="{target}",{SNMP_RAM_DESCR}}} > 0))'
         )
+        disk_expr = (
+            f"max by(instance, device_name) "
+            f'(100 * hrStorageUsed{{instance="{target}",{SNMP_DISK_TYPE}}} / '
+            f'(hrStorageSize{{instance="{target}",{SNMP_DISK_TYPE}}} > 0)) or '
+            f"max by(instance, device_name) "
+            f'(100 * hrStorageUsed{{instance="{target}",{SNMP_DISK_DESCR}}} / '
+            f'(hrStorageSize{{instance="{target}",{SNMP_DISK_DESCR}}} > 0))'
+        )
         return [
             PanelQuerySpec(
                 "device-snmp-traffic",
@@ -509,6 +535,15 @@ def build_device_specs(
                 0.0,
                 100.0,
                 (QueryTargetSpec(cpu_expr, "CPU · "), QueryTargetSpec(ram_expr, "Memori · ")),
+            ),
+            PanelQuerySpec(
+                "device-snmp-disk",
+                "Penggunaan Penyimpanan (SNMP)",
+                "Persentase kapasitas storage / datastore terpakai",
+                "percent",
+                0.0,
+                100.0,
+                (QueryTargetSpec(disk_expr, "Storage · "),),
             ),
         ]
     return [

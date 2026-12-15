@@ -21,6 +21,7 @@ from models.user import utcnow
 
 
 class DeviceKind(StrEnum):
+    HYPERVISOR = "hypervisor"
     LINUX_SERVER = "linux_server"
     WINDOWS_SERVER = "windows_server"
     ROUTER = "router"
@@ -81,6 +82,15 @@ class Device(Base):
     web_name: Mapped[str] = mapped_column(String(160), default="")
     web_url: Mapped[str] = mapped_column(String(500), default="")
     hypervisor_host: Mapped[str] = mapped_column(String(32), default="", index=True)
+    parent_device_id: Mapped[int | None] = mapped_column(
+        ForeignKey("devices.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    port_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    uplink_type: Mapped[str] = mapped_column(String(16), default="")
+    uplink_device_id: Mapped[int | None] = mapped_column(
+        ForeignKey("devices.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    uplink_port_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

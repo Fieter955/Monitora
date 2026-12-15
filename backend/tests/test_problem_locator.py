@@ -30,6 +30,8 @@ def device_payload(name, room_id, **overrides):
         "prometheus_job": "snmp",
         "prometheus_target": f"10.20.0.{room_id}",
         "room_id": room_id,
+        "port_count": 8,
+        "uplink_type": "isp",
     }
     payload.update(overrides)
     return payload
@@ -51,7 +53,14 @@ def test_physical_metadata_and_asset_tag_are_exposed_and_unique(admin_client):
     assert created.json()["asset_tag"] == "SW-RS-01"
     assert created.json()["physical_position"] == "U12"
     duplicate = admin_client.post(
-        "/api/v1/devices", json={**payload, "name": "Switch Cadangan"}
+        "/api/v1/devices",
+        json={
+            **payload,
+            "name": "Switch Cadangan",
+            "uplink_type": "device",
+            "uplink_device_id": created.json()["id"],
+            "uplink_port_number": 1,
+        },
     )
     assert duplicate.status_code == 409
 
@@ -63,10 +72,24 @@ def test_bulk_placement_requires_one_room(admin_client):
         "/api/v1/devices", json=device_payload("Switch Satu", first_room["id"])
     ).json()
     second = admin_client.post(
-        "/api/v1/devices", json=device_payload("Switch Dua", first_room["id"])
+        "/api/v1/devices",
+        json=device_payload(
+            "Switch Dua",
+            first_room["id"],
+            uplink_type="device",
+            uplink_device_id=first["id"],
+            uplink_port_number=1,
+        ),
     ).json()
     other = admin_client.post(
-        "/api/v1/devices", json=device_payload("Switch Lain", second_room["id"])
+        "/api/v1/devices",
+        json=device_payload(
+            "Switch Lain",
+            second_room["id"],
+            uplink_type="device",
+            uplink_device_id=first["id"],
+            uplink_port_number=2,
+        ),
     ).json()
 
     placed = admin_client.patch(
@@ -102,7 +125,15 @@ def test_problem_locator_orders_severity_and_builds_location_path(admin_client):
         "/api/v1/devices", json=device_payload("Switch Kritis", room["id"], asset_tag="SW-01")
     ).json()
     warning = admin_client.post(
-        "/api/v1/devices", json=device_payload("Switch Warning", room["id"], asset_tag="SW-02")
+        "/api/v1/devices",
+        json=device_payload(
+            "Switch Warning",
+            room["id"],
+            asset_tag="SW-02",
+            uplink_type="device",
+            uplink_device_id=critical["id"],
+            uplink_port_number=1,
+        ),
     ).json()
     with SessionLocal() as db:
         db.add_all(

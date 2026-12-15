@@ -55,6 +55,7 @@ def telemetry_dashboard(
     device_id: int | None = Query(default=None, ge=1),
     interface: str | None = Query(default=None, min_length=1, max_length=120),
     hypervisor: HypervisorFilter = Query(default="all"),
+    parent_device_id: int | None = Query(default=None, ge=1),
     since_unix: int | None = Query(default=None, ge=0),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -66,6 +67,7 @@ def telemetry_dashboard(
         device_id=device_id,
         interface=interface,
         hypervisor=hypervisor,
+        parent_device_id=parent_device_id,
         since_unix=since_unix,
         is_admin=current_user.role == UserRole.ADMIN.value,
     )

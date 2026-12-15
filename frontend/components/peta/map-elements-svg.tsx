@@ -47,6 +47,7 @@ export function MapElementsSvg({
   gridSize = 2,
   onElementPointerDown,
   onElementClick,
+  onElementDoubleClick,
 }: {
   elements: MapElement[];
   interactive?: boolean;
@@ -57,8 +58,9 @@ export function MapElementsSvg({
   gridSize?: number;
   onElementPointerDown?: (event: React.PointerEvent<SVGGElement>, element: MapElement) => void;
   onElementClick?: (element: MapElement) => void;
+  onElementDoubleClick?: (element: MapElement) => void;
 }) {
-  // Urutkan render agar area besar/latar berada di bawah elemen detail (tangga, pintu, rak, label)
+  // Urutkan render agar area besar/latar berada di bawah elemen detail (sekat, dinding, tangga, pintu, rak, label)
   const orderWeight: Record<MapElement["kind"], number> = {
     green_zone: 0,
     road: 1,
@@ -69,9 +71,11 @@ export function MapElementsSvg({
     toilet: 6,
     stairs: 7,
     gate: 8,
-    rack: 9,
-    door: 10,
-    label: 11,
+    wall: 9,
+    partition: 10,
+    rack: 11,
+    door: 12,
+    label: 13,
   };
   const sorted = [...elements].sort(
     (a, b) => (orderWeight[a.kind] ?? 99) - (orderWeight[b.kind] ?? 99),
@@ -146,14 +150,26 @@ export function MapElementsSvg({
                 onElementClick(el);
               }
             : undefined,
+          onDoubleClick: onElementDoubleClick
+            ? (event: React.MouseEvent<SVGGElement>) => {
+                event.stopPropagation();
+                onElementDoubleClick(el);
+              }
+            : undefined,
         };
 
         if (el.kind === "room") {
           const style = roomCategoryStyles[el.category] ?? roomCategoryStyles.default;
           const path = getShapeSvgPath(el, SCALE_X, SCALE_Y);
           const anchor = labelAnchorPoint(el);
+          const clipId = `clip-${el.id}`;
           return (
             <g key={el.id} {...commonProps}>
+              <defs>
+                <clipPath id={clipId}>
+                  <path d={path} />
+                </clipPath>
+              </defs>
               <path
                 d={path}
                 fill={isDropHighlighted ? "#e1f0fc" : style.fill}
@@ -169,27 +185,29 @@ export function MapElementsSvg({
                 strokeWidth={isSelected || isDropHighlighted ? 3.5 : 2.2}
                 strokeDasharray={isDropHighlighted ? "8 4" : undefined}
               />
-              <text
-                x={anchor.x + 14}
-                y={anchor.y + 26}
-                fill="#17212b"
-                fontSize="17"
-                fontWeight="700"
-              >
-                {el.label || "Ruangan"}
-              </text>
-              {health && health.total > 0 && (
+              <g clipPath={`url(#${clipId})`}>
                 <text
                   x={anchor.x + 14}
-                  y={anchor.y + 46}
-                  fill={health.problemCount > 0 ? "#b42318" : "#526371"}
-                  fontSize="13"
-                  fontWeight="600"
+                  y={anchor.y + 26}
+                  fill="#17212b"
+                  fontSize={w < 220 ? "14" : "17"}
+                  fontWeight="700"
                 >
-                  {health.total} perangkat
-                  {health.problemCount > 0 ? ` · ${health.problemCount} gangguan` : ""}
+                  {el.label || "Ruangan"}
                 </text>
-              )}
+                {health && health.total > 0 && (
+                  <text
+                    x={anchor.x + 14}
+                    y={anchor.y + 46}
+                    fill={health.problemCount > 0 ? "#b42318" : "#526371"}
+                    fontSize="13"
+                    fontWeight="600"
+                  >
+                    {health.total} perangkat
+                    {health.problemCount > 0 ? ` · ${health.problemCount} gangguan` : ""}
+                  </text>
+                )}
+              </g>
             </g>
           );
         }
@@ -557,6 +575,62 @@ export function MapElementsSvg({
               >
                 {el.label || "Area Terbuka"}
               </text>
+            </g>
+          );
+        }
+
+        if (el.kind === "partition") {
+          const horizontal = w >= h;
+          return (
+            <g key={el.id} {...commonProps}>
+              <rect
+                x={x}
+                y={y}
+                width={Math.max(8, w)}
+                height={Math.max(8, h)}
+                rx={2}
+                fill="#f3e5ce"
+                stroke={isSelected ? "#1261a0" : "#b8894a"}
+                strokeWidth={isSelected ? 2.8 : 1.5}
+              />
+              {horizontal ? (
+                <line
+                  x1={x + 4}
+                  y1={cy}
+                  x2={x + Math.max(8, w) - 4}
+                  y2={cy}
+                  stroke="#9a6b2f"
+                  strokeWidth="1.8"
+                  strokeDasharray="6 4"
+                />
+              ) : (
+                <line
+                  x1={cx}
+                  y1={y + 4}
+                  x2={cx}
+                  y2={y + Math.max(8, h) - 4}
+                  stroke="#9a6b2f"
+                  strokeWidth="1.8"
+                  strokeDasharray="6 4"
+                />
+              )}
+            </g>
+          );
+        }
+
+        if (el.kind === "wall") {
+          return (
+            <g key={el.id} {...commonProps}>
+              <rect
+                x={x}
+                y={y}
+                width={Math.max(10, w)}
+                height={Math.max(10, h)}
+                rx={1.5}
+                fill="#334155"
+                stroke={isSelected ? "#1874bc" : "#1e293b"}
+                strokeWidth={isSelected ? 2.8 : 1.2}
+              />
             </g>
           );
         }

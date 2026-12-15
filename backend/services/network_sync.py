@@ -267,9 +267,9 @@ def sync_all(db: Session, client: LibreNMSClient = librenms_client) -> None:
                 device.monitoring_level = "basic"
                 device.capabilities = {"icmp": True}
                 clear_legacy_observation(db, device.id, source="librenms")
-            elif device.kind == DeviceKind.CCTV.value:
+            elif device.kind == DeviceKind.CCTV.value and device.prometheus_job != "none":
                 sync_cctv_device(device, db)
-            elif device.kind == DeviceKind.HUB.value:
+            elif device.kind == DeviceKind.HUB.value or device.prometheus_job == "none":
                 device.monitoring_level = "limited"
         except (LibreNMSUnavailable, OSError, ValueError) as exc:
             observation = get_or_create_observation(db, device.id, source="librenms")

@@ -85,3 +85,176 @@ def test_update_room_name_and_parent_syncs_parent_map_layout(admin_client):
     layouts_after = admin_client.get("/api/v1/locations/layouts").json()
     floor_a1_after = next(item for item in layouts_after if item["location_id"] == floor_a1["id"])
     assert floor_a1_after["elements"] == []
+
+
+def test_layout_supports_partition_wall_and_custom_l_cut(admin_client):
+    _, _, _, floor_a1, _, _ = _setup_building_with_two_floors(admin_client)
+    room = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Ruang L", "kind": "room", "parent_id": floor_a1["id"]},
+    ).json()
+
+    saved = admin_client.put(
+        f"/api/v1/locations/{floor_a1['id']}/layout",
+        json={
+            "canvas_width": 1600,
+            "canvas_height": 1000,
+            "grid_size": 2,
+            "elements": [
+                {
+                    "id": "room-l",
+                    "kind": "room",
+                    "label": "Ruang L",
+                    "category": "office",
+                    "shape": "l_top_left",
+                    "location_id": room["id"],
+                    "x": 10,
+                    "y": 10,
+                    "width": 40,
+                    "height": 40,
+                    "rotation": 0,
+                    "cut_x": 35,
+                    "cut_y": 65,
+                },
+                {
+                    "id": "part-1",
+                    "kind": "partition",
+                    "label": "Sekat Triplek",
+                    "category": "default",
+                    "shape": "rect",
+                    "location_id": None,
+                    "x": 25,
+                    "y": 10,
+                    "width": 1,
+                    "height": 25,
+                    "rotation": 0,
+                },
+                {
+                    "id": "wall-1",
+                    "kind": "wall",
+                    "label": "Dinding Utama",
+                    "category": "default",
+                    "shape": "rect",
+                    "location_id": None,
+                    "x": 10,
+                    "y": 50,
+                    "width": 40,
+                    "height": 1.2,
+                    "rotation": 0,
+                },
+            ],
+        },
+    )
+    assert saved.status_code == 200
+    body = saved.json()
+    assert body["elements"][0]["cut_x"] == 35
+    assert body["elements"][0]["cut_y"] == 65
+    assert body["elements"][1]["kind"] == "partition"
+    assert body["elements"][2]["kind"] == "wall"
+
+
+def test_renovation_endpoints_require_admin(viewer_client):
+    split_res = viewer_client.post(
+        "/api/v1/locations/1/split",
+        json={"new_room_name": "Ruang Rapat B"},
+    )
+    assert split_res.status_code == 403
+
+    merge_res = viewer_client.post(
+        "/api/v1/locations/1/merge",
+        json={"source_room_id": 2},
+    )
+    assert merge_res.status_code == 403
+
+
+def test_split_and_merge_room_moves_devices_atomically(admin_client):
+    _, _, _, floor_a1, floor_a2, _ = _setup_building_with_two_floors(admin_client)
+    room_a = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Ruang Rapat", "kind": "room", "parent_id": floor_a1["id"], "sort_order": 1},
+    ).json()
+    other_floor_room = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Ruang Lt 2", "kind": "room", "parent_id": floor_a2["id"]},
+    ).json()
+
+    dev_stay = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "AP Rapat Barat",
+            "kind": "access_point",
+            "address": "10.30.1.1",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.30.1.1",
+            "room_id": room_a["id"],
+            "location": room_a["name"],
+            "port_count": 1,
+            "uplink_type": "isp",
+        },
+    ).json()
+    dev_move = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Switch Rapat Timur",
+            "kind": "switch",
+            "address": "10.30.1.2",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.30.1.2",
+            "room_id": room_a["id"],
+            "location": room_a["name"],
+            "port_count": 8,
+            "uplink_type": "device",
+            "uplink_device_id": dev_stay["id"],
+            "uplink_port_number": 1,
+        },
+    ).json()
+
+    split_res = admin_client.post(
+        f"/api/v1/locations/{room_a['id']}/split",
+        json={
+            "new_room_name": "Ruang Rapat B",
+            "rename_original": "Ruang Rapat A",
+            "move_device_ids": [dev_move["id"]],
+        },
+    )
+    assert split_res.status_code == 201
+    split_data = split_res.json()
+    assert split_data["original_room"]["name"] == "Ruang Rapat A"
+    assert split_data["new_room"]["name"] == "Ruang Rapat B"
+    assert split_data["moved_device_count"] == 1
+
+    dev_stay_after = admin_client.get(f"/api/v1/devices/{dev_stay['id']}").json()
+    dev_move_after = admin_client.get(f"/api/v1/devices/{dev_move['id']}").json()
+    assert dev_stay_after["room_id"] == room_a["id"]
+    assert dev_stay_after["location"] == "Ruang Rapat A"
+    assert dev_move_after["room_id"] == split_data["new_room"]["id"]
+    assert dev_move_after["location"] == "Ruang Rapat B"
+
+    duplicate_split = admin_client.post(
+        f"/api/v1/locations/{room_a['id']}/split",
+        json={"new_room_name": "Ruang Rapat B"},
+    )
+    assert duplicate_split.status_code == 409
+
+    diff_floor_merge = admin_client.post(
+        f"/api/v1/locations/{room_a['id']}/merge",
+        json={"source_room_id": other_floor_room["id"]},
+    )
+    assert diff_floor_merge.status_code == 422
+
+    merge_res = admin_client.post(
+        f"/api/v1/locations/{room_a['id']}/merge",
+        json={
+            "source_room_id": split_data["new_room"]["id"],
+            "merged_name": "Ruang Rapat B",
+        },
+    )
+    assert merge_res.status_code == 200
+    merge_data = merge_res.json()
+    assert merge_data["merged_room"]["name"] == "Ruang Rapat B"
+    assert merge_data["removed_room_id"] == split_data["new_room"]["id"]
+    assert merge_data["moved_device_count"] == 1
+
+    dev_move_merged = admin_client.get(f"/api/v1/devices/{dev_move['id']}").json()
+    assert dev_move_merged["room_id"] == room_a["id"]
+    assert dev_move_merged["location"] == "Ruang Rapat B"

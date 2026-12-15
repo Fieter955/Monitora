@@ -24,12 +24,14 @@ import {
 } from "@/components/ui";
 import {api, ApiError} from "@/lib/api";
 import {cn} from "@/lib/cn";
+import {hypervisorPlatformLabel} from "@/lib/hypervisor-groups";
 import type {Device, DeviceInput, HypervisorHost} from "@/lib/types";
 
 type WebRuntimeKind = "linux_server" | "windows_server" | "website";
 
 export interface WebServiceDrawerProps {
   device: Device | null;
+  physicalHosts?: Device[];
   onClose: () => void;
   onSaved: (message: string) => Promise<void>;
 }
@@ -51,7 +53,12 @@ function initialRuntimeKind(device: Device | null): WebRuntimeKind {
 /**
  * Drawer ringkas satu halaman khusus untuk mendaftarkan atau mengubah layanan Website / VM.
  */
-export function WebServiceDrawer({device, onClose, onSaved}: WebServiceDrawerProps) {
+export function WebServiceDrawer({
+  device,
+  physicalHosts = [],
+  onClose,
+  onSaved,
+}: WebServiceDrawerProps) {
   const [kind, setKind] = useState<WebRuntimeKind>(() => initialRuntimeKind(device));
   const [webName, setWebName] = useState(device ? device.web_name || device.name : "");
   const [vmName, setVmName] = useState(device ? device.name : "");
@@ -60,9 +67,13 @@ export function WebServiceDrawer({device, onClose, onSaved}: WebServiceDrawerPro
       ? device.web_url || (device.kind === "website" ? device.prometheus_target : "")
       : "",
   );
-  const [hypervisorHost, setHypervisorHost] = useState<HypervisorHost>(
-    device?.hypervisor_host ?? "esxi",
+  const [parentDeviceId, setParentDeviceId] = useState<number | null>(
+    device?.parent_device_id ?? (device ? null : (physicalHosts[0]?.id ?? null)),
   );
+  const [hypervisorHost, setHypervisorHost] = useState<HypervisorHost>(() => {
+    if (device?.hypervisor_host !== undefined) return device.hypervisor_host;
+    return physicalHosts[0]?.hypervisor_host ?? "esxi";
+  });
   const [address, setAddress] = useState(device?.address ?? "");
   const [target, setTarget] = useState(device?.prometheus_target ?? "");
   const [notes, setNotes] = useState(device?.notes ?? "");
@@ -143,6 +154,11 @@ export function WebServiceDrawer({device, onClose, onSaved}: WebServiceDrawerPro
       web_name: cleanWebName,
       web_url: cleanUrl,
       hypervisor_host: isExternal ? "" : hypervisorHost,
+      parent_device_id: isExternal ? null : parentDeviceId,
+      port_count: device?.port_count ?? null,
+      uplink_type: device?.uplink_type ?? "",
+      uplink_device_id: device?.uplink_device_id ?? null,
+      uplink_port_number: device?.uplink_port_number ?? null,
     };
 
     setSaving(true);
@@ -244,14 +260,51 @@ export function WebServiceDrawer({device, onClose, onSaved}: WebServiceDrawerPro
                   <select
                     id="ws-hypervisor"
                     className={inputClasses}
-                    value={hypervisorHost}
-                    onChange={(e) => setHypervisorHost(e.target.value as HypervisorHost)}
+                    value={
+                      parentDeviceId != null
+                        ? `host:${parentDeviceId}`
+                        : hypervisorHost || "none"
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val.startsWith("host:")) {
+                        const hostId = Number(val.slice(5));
+                        const host = physicalHosts.find((h) => h.id === hostId);
+                        setParentDeviceId(hostId);
+                        setHypervisorHost(host?.hypervisor_host ?? "");
+                      } else if (val === "esxi" || val === "proxmox") {
+                        setParentDeviceId(null);
+                        setHypervisorHost(val);
+                      } else {
+                        setParentDeviceId(null);
+                        setHypervisorHost("");
+                      }
+                    }}
                   >
-                    <option value="esxi">Server ESXi</option>
-                    <option value="proxmox">Server Proxmox</option>
-                    <option value="">Fisik / Lainnya</option>
+                    {physicalHosts.length > 0 && (
+                      <optgroup label="Server Fisik Terdaftar (/perangkat)">
+                        {physicalHosts.map((host) => (
+                          <option key={host.id} value={`host:${host.id}`}>
+                            {host.name} ({hypervisorPlatformLabel(host.hypervisor_host)})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    <optgroup label="Klasifikasi Umum / Mandiri">
+                      {physicalHosts.length === 0 && (
+                        <>
+                          <option value="esxi">Server ESXi</option>
+                          <option value="proxmox">Server Proxmox</option>
+                        </>
+                      )}
+                      <option value="none">Fisik Mandiri / Lainnya</option>
+                    </optgroup>
                   </select>
-                  <small className={fieldHintClasses}>Hanya terlihat oleh Administrator.</small>
+                  <small className={fieldHintClasses}>
+                    {physicalHosts.length > 0
+                      ? "Pilih server fisik tempat VM ini berjalan. Tambah server fisik baru di menu Perangkat."
+                      : "Tambahkan server fisik ESXi/Proxmox di menu Perangkat agar dapat dipantau menyeluruh."}
+                  </small>
                 </div>
               )}
 

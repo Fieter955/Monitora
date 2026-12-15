@@ -18,7 +18,8 @@ import {
 } from "@/components/ui";
 import {api, formatBits} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import type {Device, DeviceHealth, NetworkPort} from "@/lib/types";
+import {hypervisorPlatformLabel} from "@/lib/hypervisor-groups";
+import type {Device, DeviceHealth, DeviceMetric, MonitoringSummary, NetworkPort} from "@/lib/types";
 import {useLiveTelemetry} from "@/lib/use-live-telemetry";
 import {Icon} from "./icons";
 import {EmptyState, StatusBadge} from "./status";
@@ -32,27 +33,45 @@ const healthLabels = {
 
 export function DeviceHealthDrawer({
   device,
+  allDevices = [],
+  onSelectDevice,
   onClose,
 }: {
   device: Device | null;
+  allDevices?: Device[];
+  onSelectDevice?: (device: Device) => void;
   onClose: () => void;
 }) {
   const [health, setHealth] = useState<DeviceHealth | null>(null);
+  const [hostMetric, setHostMetric] = useState<DeviceMetric | null>(null);
   const [advanced, setAdvanced] = useState(false);
 
-  const telemetryEndpoint = device ? `/monitoring/devices/${device.id}/telemetry?range_key=1h` : null;
+  const telemetryEndpoint =
+    device && device.prometheus_job !== "none"
+      ? `/monitoring/devices/${device.id}/telemetry?range_key=1h`
+      : null;
   const {data: telemetry, loading: telemetryLoading} = useLiveTelemetry({
     endpoint: telemetryEndpoint,
     rangeKey: "1h",
-    liveEnabled: Boolean(device),
-    enabled: Boolean(device),
+    liveEnabled: Boolean(telemetryEndpoint),
+    enabled: Boolean(telemetryEndpoint),
   });
 
   useEffect(() => {
     const initial = window.setTimeout(() => {
       setHealth(null);
+      setHostMetric(null);
       setAdvanced(false);
-      if (device) void api<DeviceHealth>(`/devices/${device.id}/health`).then(setHealth);
+      if (device) {
+        void api<DeviceHealth>(`/devices/${device.id}/health`).then(setHealth);
+        if (device.kind === "hypervisor") {
+          void api<MonitoringSummary>("/monitoring/summary")
+            .then((summary) => {
+              setHostMetric(summary.devices.find((m) => m.device_id === device.id) ?? null);
+            })
+            .catch(() => null);
+        }
+      }
     }, 0);
     return () => window.clearTimeout(initial);
   }, [device]);
@@ -60,6 +79,14 @@ export function DeviceHealthDrawer({
   if (!device) return null;
   const status = health?.status ?? "unknown";
   const telemetryUrl = getTelemetryDeviceUrl(device);
+  const hostedVms =
+    device.kind === "hypervisor"
+      ? allDevices.filter(
+          (item) =>
+            item.parent_device_id === device.id &&
+            ["linux_server", "windows_server", "website"].includes(item.kind),
+        )
+      : [];
 
   return (
     <>
@@ -98,6 +125,88 @@ export function DeviceHealthDrawer({
               </Link>
             </div>
           </div>
+
+          {device.kind === "hypervisor" && (
+            <section className="mt-6" aria-labelledby="host-overall-title">
+              <div className="mb-3">
+                <h3 id="host-overall-title" className="m-0 text-[15px] font-semibold">
+                  Kondisi server fisik keseluruhan
+                </h3>
+                <p className="mt-0.5 mb-0 text-ink-500 text-[12px]">
+                  Platform: {hypervisorPlatformLabel(device.hypervisor_host)} ·{" "}
+                  {hostedVms.length} VM tertaut
+                </p>
+              </div>
+              <div className="grid grid-cols-3 gap-2.5 p-3 bg-surface-subtle border border-line rounded-lg text-center">
+                <div>
+                  <span className="block text-[11px] text-ink-500">CPU Host</span>
+                  <strong className="text-[15px] font-bold text-ink-900 tabular-nums">
+                    {hostMetric?.cpu_percent != null ? `${hostMetric.cpu_percent}%` : "—"}
+                  </strong>
+                </div>
+                <div>
+                  <span className="block text-[11px] text-ink-500">Memori Host</span>
+                  <strong className="text-[15px] font-bold text-ink-900 tabular-nums">
+                    {hostMetric?.memory_percent != null ? `${hostMetric.memory_percent}%` : "—"}
+                  </strong>
+                </div>
+                <div>
+                  <span className="block text-[11px] text-ink-500">Storage Host</span>
+                  <strong className="text-[15px] font-bold text-ink-900 tabular-nums">
+                    {hostMetric?.disk_percent != null ? `${hostMetric.disk_percent}%` : "—"}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <h4 className="m-0 mb-2 text-[13px] font-semibold text-ink-900">
+                  VM di server fisik ini ({hostedVms.length})
+                </h4>
+                {hostedVms.length === 0 ? (
+                  <p className={cn(mutedClasses, "text-[12px]")}>
+                    Belum ada VM yang ditautkan ke server fisik ini. Tautkan melalui menu Website.
+                  </p>
+                ) : (
+                  <div className="grid gap-1.5">
+                    {hostedVms.map((vm) => (
+                      <div
+                        key={vm.id}
+                        className="flex items-center justify-between gap-2 p-2.5 bg-surface border border-line rounded-lg"
+                      >
+                        <div className="min-w-0">
+                          <strong className="block text-[13px] font-semibold text-ink-900 truncate">
+                            {vm.web_name || vm.name}
+                          </strong>
+                          <small className="block text-[11.5px] text-ink-500 truncate">
+                            {vm.name} · {vm.address || vm.web_url}
+                          </small>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {onSelectDevice ? (
+                            <button
+                              type="button"
+                              className={buttonClasses({size: "sm"})}
+                              onClick={() => onSelectDevice(vm)}
+                            >
+                              Detail
+                            </button>
+                          ) : (
+                            <Link
+                              href={`/telemetri?tab=services&device=${vm.id}`}
+                              onClick={onClose}
+                              className={buttonClasses({size: "sm"})}
+                            >
+                              Grafik
+                            </Link>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
 
           <section className="mt-6" aria-labelledby="drawer-telemetry-title">
             <div className="mb-3">
@@ -335,7 +444,7 @@ function getTelemetryDeviceUrl(device: Device): string {
   if (["linux_server", "windows_server", "website"].includes(device.kind)) {
     return `/telemetri?tab=services&device=${device.id}`;
   }
-  if (["router", "switch", "access_point"].includes(device.kind)) {
+  if (["router", "switch", "access_point", "hypervisor"].includes(device.kind)) {
     return `/telemetri?tab=network&device=${device.id}`;
   }
   return "/telemetri?tab=services";

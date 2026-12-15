@@ -234,6 +234,7 @@ def fetch_service_cards(
                 vm_name=device.name if is_admin else None,
                 os_kind=device.kind if is_admin else None,  # type: ignore[arg-type]
                 hypervisor_host=(device.hypervisor_host or "") if is_admin else None,  # type: ignore[arg-type]
+                parent_device_id=device.parent_device_id if is_admin else None,
                 address=device.address if is_admin else None,
                 web_url=(web_target or "") if is_admin else None,
                 partitions=partitions_by_id.get(device.id, []) if is_admin else [],

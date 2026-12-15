@@ -1,5 +1,6 @@
 export type Role = "admin" | "viewer";
 export type DeviceKind =
+  | "hypervisor"
   | "linux_server"
   | "windows_server"
   | "router"
@@ -11,6 +12,7 @@ export type DeviceKind =
   | "other";
 export type NetworkRole = "gateway" | "distribution" | "access" | "endpoint";
 export type HypervisorHost = "" | "esxi" | "proxmox";
+export type UplinkType = "" | "isp" | "device";
 export type HypervisorFilter = "all" | "esxi" | "proxmox" | "other";
 export type ServiceLoadLevel = "normal" | "busy" | "full" | "down" | "unknown";
 
@@ -50,6 +52,11 @@ export interface Device {
   web_name: string;
   web_url: string;
   hypervisor_host: HypervisorHost;
+  parent_device_id: number | null;
+  port_count: number | null;
+  uplink_type: UplinkType;
+  uplink_device_id: number | null;
+  uplink_port_number: number | null;
   last_seen_at: string | null;
   archived_at: string | null;
   created_at: string;
@@ -91,6 +98,11 @@ export interface DeviceInput {
   web_name: string;
   web_url: string;
   hypervisor_host: HypervisorHost;
+  parent_device_id: number | null;
+  port_count: number | null;
+  uplink_type: UplinkType;
+  uplink_device_id: number | null;
+  uplink_port_number: number | null;
   credential?: CredentialSecret;
 }
 
@@ -118,6 +130,8 @@ export type MapElementKind =
   | "door"
   | "toilet"
   | "rack"
+  | "partition"
+  | "wall"
   | "label"
   | "building"
   | "road"
@@ -144,6 +158,20 @@ export interface MapElement {
   width: number;
   height: number;
   rotation: 0 | 90 | 180 | 270;
+  cut_x?: number | null;
+  cut_y?: number | null;
+}
+
+export interface RoomSplitResult {
+  original_room: Location;
+  new_room: Location;
+  moved_device_count: number;
+}
+
+export interface RoomMergeResult {
+  merged_room: Location;
+  removed_room_id: number;
+  moved_device_count: number;
 }
 
 export interface MapLayout {
@@ -422,6 +450,7 @@ export interface TelemetryServiceCard {
   vm_name: string | null;
   os_kind: "linux_server" | "windows_server" | "website" | null;
   hypervisor_host: HypervisorHost | null;
+  parent_device_id: number | null;
   address: string | null;
   web_url: string | null;
   partitions: DiskPartitionBar[];

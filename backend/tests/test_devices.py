@@ -116,6 +116,13 @@ def test_viewer_devices_and_reports_redact_sensitive_infra(admin_client):
     )
     assert vm_res.status_code == 201
 
+    site = admin_client.post(
+        "/api/v1/locations", json={"name": "Kampus Uji", "kind": "site"}
+    ).json()
+    admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Gedung Uji", "kind": "building", "parent_id": site["id"]},
+    )
     sw_res = admin_client.post(
         "/api/v1/devices",
         json={
@@ -125,6 +132,8 @@ def test_viewer_devices_and_reports_redact_sensitive_infra(admin_client):
             "location": "Rack 1",
             "prometheus_job": "snmp",
             "prometheus_target": "10.10.0.2",
+            "port_count": 8,
+            "uplink_type": "isp",
         },
     )
     assert sw_res.status_code == 201
@@ -197,5 +206,298 @@ def test_exporter_targets_are_normalized_on_create_and_update(admin_client):
     )
     assert windows_custom.status_code == 200
     assert windows_custom.json()["prometheus_target"] == "192.168.0.61:9200"
+
+
+def test_physical_hypervisor_hosts_and_parent_vm_linking(admin_client):
+    # Physical devices require at least one building in Peta
+    no_building = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Proxmox 01",
+            "kind": "hypervisor",
+            "hypervisor_host": "proxmox",
+            "address": "192.168.0.11",
+            "prometheus_job": "node",
+            "prometheus_target": "192.168.0.11",
+            "uplink_type": "isp",
+        },
+    )
+    assert no_building.status_code == 422
+
+    site = admin_client.post(
+        "/api/v1/locations", json={"name": "Kampus Utama", "kind": "site"}
+    ).json()
+    admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Gedung Utama", "kind": "building", "parent_id": site["id"]},
+    )
+
+    router = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "MikroTik Utama",
+            "kind": "router",
+            "address": "192.168.0.1",
+            "prometheus_job": "icmp",
+            "prometheus_target": "192.168.0.1",
+            "port_count": 5,
+            "uplink_type": "isp",
+        },
+    )
+    assert router.status_code == 201
+    router_id = router.json()["id"]
+
+    proxmox = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Server Proxmox 01",
+            "kind": "hypervisor",
+            "hypervisor_host": "proxmox",
+            "address": "192.168.0.11",
+            "prometheus_job": "node",
+            "prometheus_target": "192.168.0.11",
+            "uplink_type": "device",
+            "uplink_device_id": router_id,
+            "uplink_port_number": 1,
+        },
+    )
+    assert proxmox.status_code == 201
+    assert proxmox.json()["prometheus_target"] == "192.168.0.11:9100"
+    proxmox_id = proxmox.json()["id"]
+
+    esxi = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Server ESXi 01",
+            "kind": "hypervisor",
+            "hypervisor_host": "esxi",
+            "address": "192.168.0.12",
+            "prometheus_job": "snmp",
+            "prometheus_target": "192.168.0.12",
+            "uplink_type": "device",
+            "uplink_device_id": router_id,
+            "uplink_port_number": 2,
+        },
+    )
+    assert esxi.status_code == 201
+
+    node_targets = {
+        item["targets"][0]
+        for item in admin_client.get("/internal/prometheus/discovery/node").json()
+    }
+    snmp_targets = {
+        item["targets"][0]
+        for item in admin_client.get("/internal/prometheus/discovery/snmp").json()
+    }
+    assert "192.168.0.11:9100" in node_targets
+    assert "192.168.0.12" in snmp_targets
+
+    vm = admin_client.post(
+        "/api/v1/devices",
+        json={
+            **DEVICE,
+            "name": "vm-pantai-01",
+            "web_name": "Portal Pantai",
+            "parent_device_id": proxmox_id,
+        },
+    )
+    assert vm.status_code == 201
+    assert vm.json()["parent_device_id"] == proxmox_id
+    assert vm.json()["hypervisor_host"] == "proxmox"
+
+    # Non-hypervisor cannot be set as parent_device_id
+    bad_parent = admin_client.post(
+        "/api/v1/devices",
+        json={
+            **DEVICE,
+            "name": "vm-salah",
+            "parent_device_id": router_id,
+        },
+    )
+    assert bad_parent.status_code == 422
+
+    # Viewer must never see hypervisor physical hosts
+    admin_client.post(
+        "/api/v1/auth/login",
+        json={"username": "viewer", "password": "viewer-password"},
+    )
+    viewer_devices = admin_client.get("/api/v1/devices").json()
+    assert {item["name"] for item in viewer_devices} == {"Portal Pantai"}
+    assert admin_client.get(f"/api/v1/devices/{proxmox_id}").status_code == 403
+
+
+def test_topology_rules_isp_uniqueness_port_capacity_and_unmonitored(admin_client):
+    site = admin_client.post(
+        "/api/v1/locations", json={"name": "Kampus A", "kind": "site"}
+    ).json()
+    admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Gedung A", "kind": "building", "parent_id": site["id"]},
+    )
+
+    # Network device without port_count is rejected
+    no_ports = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Router Tanpa Port",
+            "kind": "router",
+            "address": "10.0.0.1",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.0.0.1",
+            "uplink_type": "isp",
+        },
+    )
+    assert no_ports.status_code == 422
+
+    router = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Router ISP",
+            "kind": "router",
+            "address": "10.0.0.1",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.0.0.1",
+            "port_count": 2,
+            "uplink_type": "isp",
+        },
+    )
+    assert router.status_code == 201
+    router_id = router.json()["id"]
+
+    # Second device connecting to ISP is rejected
+    second_isp = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Router Kedua",
+            "kind": "router",
+            "address": "10.0.0.2",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.0.0.2",
+            "port_count": 4,
+            "uplink_type": "isp",
+        },
+    )
+    assert second_isp.status_code == 422
+
+    sw1 = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Switch A",
+            "kind": "switch",
+            "address": "10.0.0.10",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.0.0.10",
+            "port_count": 1,
+            "uplink_type": "device",
+            "uplink_device_id": router_id,
+            "uplink_port_number": 1,
+        },
+    )
+    assert sw1.status_code == 201
+    sw1_id = sw1.json()["id"]
+
+    # Occupied port 1 on Router ISP is rejected
+    collision = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Switch B",
+            "kind": "switch",
+            "address": "10.0.0.11",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.0.0.11",
+            "port_count": 4,
+            "uplink_type": "device",
+            "uplink_device_id": router_id,
+            "uplink_port_number": 1,
+        },
+    )
+    assert collision.status_code == 422
+
+    # Port 2 on Router ISP works
+    sw2 = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Switch B",
+            "kind": "switch",
+            "address": "10.0.0.11",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.0.0.11",
+            "port_count": 4,
+            "uplink_type": "device",
+            "uplink_device_id": router_id,
+            "uplink_port_number": 2,
+        },
+    )
+    assert sw2.status_code == 201
+    sw2_id = sw2.json()["id"]
+
+    # Unmonitored hub plugged into Switch A port 1 (no IP required)
+    hub = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Hub Pasif",
+            "kind": "hub",
+            "address": "",
+            "prometheus_job": "none",
+            "prometheus_target": "not-monitored",
+            "port_count": 4,
+            "uplink_type": "device",
+            "uplink_device_id": sw1_id,
+            "uplink_port_number": 1,
+        },
+    )
+    assert hub.status_code == 201
+    hub_id = hub.json()["id"]
+
+    # Switch A is now full (1/1): another device trying to connect to Switch A is rejected
+    full_reject = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "AP Ditolak",
+            "kind": "access_point",
+            "address": "10.0.0.20",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.0.0.20",
+            "port_count": 1,
+            "uplink_type": "device",
+            "uplink_device_id": sw1_id,
+            "uplink_port_number": 1,
+        },
+    )
+    assert full_reject.status_code == 422
+
+    # Move Hub Pasif cable from Switch A to Switch B Port 3 -> frees Switch A and updates topology
+    moved_cable = admin_client.patch(
+        f"/api/v1/devices/{hub_id}",
+        json={
+            "uplink_type": "device",
+            "uplink_device_id": sw2_id,
+            "uplink_port_number": 3,
+        },
+    )
+    assert moved_cable.status_code == 200
+    topo = admin_client.get("/api/v1/topology").json()
+    hub_edge = next(
+        edge for edge in topo["edges"] if edge["source_device_id"] == hub_id
+    )
+    assert hub_edge["target_device_id"] == sw2_id
+    assert hub_edge["target_port"] == "Port 3"
+
+    # Switch A Port 1 is free again
+    now_ok = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "AP Diterima",
+            "kind": "access_point",
+            "address": "10.0.0.20",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.0.0.20",
+            "port_count": 1,
+            "uplink_type": "device",
+            "uplink_device_id": sw1_id,
+            "uplink_port_number": 1,
+        },
+    )
+    assert now_ok.status_code == 201
 
 

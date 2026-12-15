@@ -174,9 +174,21 @@ def build_aligned_panel(
             )
         )
 
-    if spec.max_series and len(series_list) > spec.max_series:
-        series_list.sort(key=lambda item: (item.mean or 0.0, item.max or 0.0), reverse=True)
-        series_list = series_list[: spec.max_series]
+    if spec.max_series:
+        if spec.per_device_limit:
+            grouped: dict[int | None, list[TelemetrySeriesRead]] = {}
+            for item in series_list:
+                grouped.setdefault(item.device_id, []).append(item)
+            limited: list[TelemetrySeriesRead] = []
+            for bucket in grouped.values():
+                if len(bucket) > spec.max_series:
+                    bucket.sort(key=lambda item: (item.mean or 0.0, item.max or 0.0), reverse=True)
+                    bucket = bucket[: spec.max_series]
+                limited.extend(bucket)
+            series_list = limited
+        elif len(series_list) > spec.max_series:
+            series_list.sort(key=lambda item: (item.mean or 0.0, item.max or 0.0), reverse=True)
+            series_list = series_list[: spec.max_series]
 
     return TelemetryPanelRead(
         id=spec.panel_id,
@@ -233,19 +245,25 @@ def _build_device_map(devices: list[Device]) -> dict[str, Device]:
     for device in devices:
         if device.prometheus_target:
             mapping[device.prometheus_target] = device
+        if device.address:
+            mapping.setdefault(device.address, device)
         if device.web_url:
             mapping.setdefault(device.web_url, device)
     return mapping
 
 
 def _filter_service_devices(
-    devices: list[Device], hypervisor: HypervisorFilter
+    devices: list[Device],
+    hypervisor: HypervisorFilter,
+    parent_device_id: int | None = None,
 ) -> list[Device]:
     services = [d for d in devices if d.kind in SERVICE_KINDS]
+    if parent_device_id is not None:
+        return [d for d in services if d.parent_device_id == parent_device_id]
     if hypervisor == "all":
         return services
     if hypervisor == "other":
-        return [d for d in services if not d.hypervisor_host]
+        return [d for d in services if not d.hypervisor_host and d.parent_device_id is None]
     return [d for d in services if d.hypervisor_host == hypervisor]
 
 
@@ -257,16 +275,26 @@ def get_telemetry_dashboard(
     device_id: int | None = None,
     interface: str | None = None,
     hypervisor: HypervisorFilter = "all",
+    parent_device_id: int | None = None,
     since_unix: int | None = None,
     is_admin: bool = True,
 ) -> TelemetryDashboardRead:
     if not is_admin:
         if category in {"linux", "windows", "network"}:
             raise ForbiddenError("Akses telemetri infrastruktur detail hanya untuk administrator")
-        if hypervisor != "all":
+        if hypervisor != "all" or parent_device_id is not None:
             raise ForbiddenError("Filter server induk hanya untuk administrator")
 
-    cache_key = ("dashboard", is_admin, category, range_key, device_id, interface, hypervisor)
+    cache_key = (
+        "dashboard",
+        is_admin,
+        category,
+        range_key,
+        device_id,
+        interface,
+        hypervisor,
+        parent_device_id,
+    )
     now_mono = time.monotonic()
     if since_unix is None and cache_key in _TELEMETRY_CACHE:
         cached_at, cached_payload = _TELEMETRY_CACHE[cache_key]
@@ -274,7 +302,7 @@ def get_telemetry_dashboard(
             return cached_payload
 
     devices = _active_devices(db)
-    service_devices = _filter_service_devices(devices, hypervisor)
+    service_devices = _filter_service_devices(devices, hypervisor, parent_device_id)
     device_map = _build_device_map(devices)
 
     selected_device: Device | None = None
@@ -379,11 +407,20 @@ def get_device_telemetry(
         "services"
         if not is_admin
         else "linux"
-        if device.kind == "linux_server"
+        if (
+            device.kind == "linux_server"
+            or (device.kind == "hypervisor" and device.prometheus_job == "node")
+        )
         else "windows"
-        if device.kind == "windows_server"
+        if (
+            device.kind == "windows_server"
+            or (device.kind == "hypervisor" and device.prometheus_job == "windows")
+        )
         else "network"
-        if device.kind in NETWORK_KINDS
+        if (
+            device.kind in NETWORK_KINDS
+            or (device.kind == "hypervisor" and device.prometheus_job == "snmp")
+        )
         else "services"
     )
     start, end, step, rate_window = resolve_time_window(range_key, since_unix=since_unix)

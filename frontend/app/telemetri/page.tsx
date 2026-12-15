@@ -26,11 +26,9 @@ import {
 import {api} from "@/lib/api";
 import {cn} from "@/lib/cn";
 import {
-  HYPERVISOR_GROUPS,
   HYPERVISOR_OPTIONS,
-  groupByHypervisor,
-  resolveHypervisorGroup,
-  type HypervisorGroupKey,
+  groupByPhysicalHost,
+  hypervisorPlatformLabel,
 } from "@/lib/hypervisor-groups";
 import type {
   Device,
@@ -95,6 +93,52 @@ function formatGb(val: number | null): string {
   return new Intl.NumberFormat("id-ID", {maximumFractionDigits: 1}).format(val);
 }
 
+const NETWORK_KIND_ORDER: Record<string, number> = {
+  hypervisor: 0,
+  router: 1,
+  switch: 2,
+  access_point: 3,
+};
+
+const NETWORK_KIND_LABEL: Record<string, string> = {
+  hypervisor: "Server Fisik / Hypervisor",
+  router: "Router / Gateway",
+  switch: "Switch",
+  access_point: "Access Point",
+};
+
+interface GroupedTelemetrySection {
+  key: string;
+  title: string;
+  description: string;
+  countLabel: string;
+  icon: "devices" | "globe" | "telemetry" | "topology";
+  emptyTitle: string;
+  emptyDescription: string;
+  panels: Array<{originalId: string; panel: TelemetryPanel}>;
+}
+
+function slicePanelsForSection(
+  sourcePanels: TelemetryPanel[],
+  sectionKey: string,
+  matchesSeries: (deviceId: number | null) => boolean,
+): Array<{originalId: string; panel: TelemetryPanel}> {
+  const result: Array<{originalId: string; panel: TelemetryPanel}> = [];
+  for (const panel of sourcePanels) {
+    const series = panel.series.filter((s) => matchesSeries(s.device_id));
+    if (series.length === 0) continue;
+    result.push({
+      originalId: panel.id,
+      panel: {
+        ...panel,
+        id: `${sectionKey}:${panel.id}`,
+        series,
+      },
+    });
+  }
+  return result;
+}
+
 function TelemetryContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -115,22 +159,38 @@ function TelemetryContent() {
   const isAdmin = user?.role === "admin";
   const category = parseCategory(searchParams.get("tab"), isAdmin);
   const rangeKey = parseRange(searchParams.get("range"));
-  const hypervisor = parseHypervisor(searchParams.get("host"), isAdmin);
+  const rawHost = isAdmin ? (searchParams.get("host") ?? "all") : "all";
+  const selectedParentDeviceId = rawHost.startsWith("host:") ? Number(rawHost.slice(5)) : null;
+  const hypervisor = parseHypervisor(rawHost, isAdmin);
+  const hostFilterValue = selectedParentDeviceId != null ? rawHost : hypervisor;
   const rawDeviceId = searchParams.get("device");
   const selectedDeviceId = rawDeviceId && /^\d+$/.test(rawDeviceId) ? Number(rawDeviceId) : null;
 
+  const physicalHosts = useMemo(
+    () => devices.filter((d) => d.kind === "hypervisor"),
+    [devices],
+  );
+
   const filteredDevices = useMemo(() => {
-    const active = devices.filter((d) => d.is_active);
+    const active = devices.filter((d) => d.is_active && d.prometheus_job !== "none");
     if (category === "network") {
-      return active.filter((d) => ["router", "switch", "access_point"].includes(d.kind));
+      return active.filter((d) =>
+        ["hypervisor", "router", "switch", "access_point"].includes(d.kind),
+      );
     }
     const serviceDevices = active.filter((d) =>
       ["linux_server", "windows_server", "website"].includes(d.kind),
     );
-    if (!isAdmin || hypervisor === "all") return serviceDevices;
-    if (hypervisor === "other") return serviceDevices.filter((d) => !d.hypervisor_host);
+    if (!isAdmin) return serviceDevices;
+    if (selectedParentDeviceId != null) {
+      return serviceDevices.filter((d) => d.parent_device_id === selectedParentDeviceId);
+    }
+    if (hypervisor === "all") return serviceDevices;
+    if (hypervisor === "other") {
+      return serviceDevices.filter((d) => !d.hypervisor_host && d.parent_device_id == null);
+    }
     return serviceDevices.filter((d) => d.hypervisor_host === hypervisor);
-  }, [category, devices, hypervisor, isAdmin]);
+  }, [category, devices, hypervisor, isAdmin, selectedParentDeviceId]);
 
   const effectiveDeviceId = useMemo(() => {
     if (selectedDeviceId == null) return null;
@@ -141,14 +201,27 @@ function TelemetryContent() {
     if (!user) return null;
     const params = new URLSearchParams({category, range_key: rangeKey});
     if (effectiveDeviceId != null) params.set("device_id", String(effectiveDeviceId));
-    if (isAdmin && category === "services" && hypervisor !== "all") {
-      params.set("hypervisor", hypervisor);
+    if (isAdmin && category === "services") {
+      if (selectedParentDeviceId != null) {
+        params.set("parent_device_id", String(selectedParentDeviceId));
+      } else if (hypervisor !== "all") {
+        params.set("hypervisor", hypervisor);
+      }
     }
     if (isAdmin && category === "network" && selectedInterface) {
       params.set("interface", selectedInterface);
     }
     return `/monitoring/telemetry?${params.toString()}`;
-  }, [category, effectiveDeviceId, hypervisor, isAdmin, rangeKey, selectedInterface, user]);
+  }, [
+    category,
+    effectiveDeviceId,
+    hypervisor,
+    isAdmin,
+    rangeKey,
+    selectedInterface,
+    selectedParentDeviceId,
+    user,
+  ]);
 
   const {data, loading, refreshing, error, refreshNow} = useLiveTelemetry({
     endpoint,
@@ -161,7 +234,7 @@ function TelemetryContent() {
     tab?: TelemetryCategory;
     range?: TelemetryRangeKey;
     device?: number | null;
-    host?: HypervisorFilter;
+    host?: string;
   }) {
     const params = new URLSearchParams(searchParams.toString());
     if (next.tab !== undefined) {
@@ -193,56 +266,106 @@ function TelemetryContent() {
     [data?.services, effectiveDeviceId],
   );
 
-  const shouldGroupDropdown = isAdmin && category === "services" && hypervisor === "all";
+  const shouldGroupDropdown =
+    isAdmin && category === "services" && hostFilterValue === "all";
   const shouldGroupByHost = shouldGroupDropdown && effectiveDeviceId === null;
+  const shouldGroupNetworkByDevice =
+    isAdmin && category === "network" && effectiveDeviceId === null;
+  const shouldRenderGroupedSections = shouldGroupByHost || shouldGroupNetworkByDevice;
 
   const groupedDeviceOptions = useMemo(() => {
     if (!shouldGroupDropdown) return [];
-    return groupByHypervisor(filteredDevices, (d) =>
-      d.kind === "website" ? "" : d.hypervisor_host,
+    return groupByPhysicalHost(
+      filteredDevices,
+      physicalHosts,
+      (d) => (d.kind === "website" ? null : d.parent_device_id),
+      (d) => (d.kind === "website" ? "" : d.hypervisor_host),
     );
-  }, [filteredDevices, shouldGroupDropdown]);
+  }, [filteredDevices, physicalHosts, shouldGroupDropdown]);
 
-  const groupedTelemetrySections = useMemo(() => {
-    if (!shouldGroupByHost) return [];
-    const deviceHostMap = new Map<number, HypervisorGroupKey>();
-    const deviceCountByHost: Record<HypervisorGroupKey, number> = {
-      esxi: 0,
-      proxmox: 0,
-      other: 0,
-    };
-    for (const dev of filteredDevices) {
-      const key = resolveHypervisorGroup(dev.kind === "website" ? "" : dev.hypervisor_host);
-      deviceHostMap.set(dev.id, key);
-      deviceCountByHost[key] += 1;
+  const groupedTelemetrySections = useMemo<GroupedTelemetrySection[]>(() => {
+    const sourcePanels = data?.panels ?? [];
+
+    if (shouldGroupByHost) {
+      const hostBuckets = groupByPhysicalHost(
+        filteredDevices,
+        physicalHosts,
+        (d) => (d.kind === "website" ? null : d.parent_device_id),
+        (d) => (d.kind === "website" ? "" : d.hypervisor_host),
+      );
+      return hostBuckets.map((bucket) => {
+        const bucketDeviceIds = new Set(bucket.items.map((item) => item.id));
+        const panels = slicePanelsForSection(
+          sourcePanels,
+          bucket.key,
+          (deviceId) => deviceId != null && bucketDeviceIds.has(deviceId),
+        );
+        return {
+          key: bucket.key,
+          title: bucket.label,
+          description: bucket.description,
+          countLabel: `${bucket.items.length} layanan`,
+          icon: (bucket.isOther ? "globe" : "devices") as "globe" | "devices",
+          emptyTitle: "Belum ada data grafik untuk server ini",
+          emptyDescription:
+            "Layanan terdaftar pada server ini belum mengirim sampel metrik pada rentang waktu terpilih",
+          panels,
+        };
+      });
     }
 
-    const sourcePanels = data?.panels ?? [];
-    return HYPERVISOR_GROUPS.map((meta) => {
-      const panels: Array<{originalId: string; panel: TelemetryPanel}> = [];
-      for (const panel of sourcePanels) {
-        const series = panel.series.filter((s) => {
-          const hostKey =
-            s.device_id != null ? deviceHostMap.get(s.device_id) ?? "other" : "other";
-          return hostKey === meta.key;
-        });
-        if (series.length === 0) continue;
-        panels.push({
-          originalId: panel.id,
-          panel: {
-            ...panel,
-            id: `${meta.key}:${panel.id}`,
-            series,
-          },
+    if (shouldGroupNetworkByDevice) {
+      const sortedNetworkDevices = [...filteredDevices].sort((a, b) => {
+        const orderDiff = (NETWORK_KIND_ORDER[a.kind] ?? 9) - (NETWORK_KIND_ORDER[b.kind] ?? 9);
+        if (orderDiff !== 0) return orderDiff;
+        return a.name.localeCompare(b.name, "id-ID");
+      });
+      const knownIds = new Set(sortedNetworkDevices.map((d) => d.id));
+
+      const sections: GroupedTelemetrySection[] = sortedNetworkDevices.map((dev) => {
+        const panels = slicePanelsForSection(
+          sourcePanels,
+          `net-${dev.id}`,
+          (deviceId) => deviceId === dev.id,
+        );
+        const kindLabel = NETWORK_KIND_LABEL[dev.kind] ?? dev.kind;
+        const metaParts = [kindLabel, dev.address, dev.location].filter(Boolean);
+        return {
+          key: `net-${dev.id}`,
+          title: dev.name,
+          description: metaParts.join(" · "),
+          countLabel: `${panels.length} grafik`,
+          icon: "topology",
+          emptyTitle: "Belum ada data grafik untuk perangkat ini",
+          emptyDescription:
+            "Perangkat jaringan ini belum mengirim sampel metrik pada rentang waktu terpilih",
+          panels,
+        };
+      });
+
+      const unmappedPanels = slicePanelsForSection(
+        sourcePanels,
+        "net-other",
+        (deviceId) => deviceId == null || !knownIds.has(deviceId),
+      );
+      if (unmappedPanels.length > 0) {
+        sections.push({
+          key: "net-other",
+          title: "Perangkat Jaringan Lainnya",
+          description: "Metrik target yang belum terpetakan ke daftar perangkat",
+          countLabel: `${unmappedPanels.length} grafik`,
+          icon: "topology",
+          emptyTitle: "Belum ada data grafik",
+          emptyDescription: "",
+          panels: unmappedPanels,
         });
       }
-      return {
-        meta,
-        deviceCount: deviceCountByHost[meta.key],
-        panels,
-      };
-    }).filter((section) => section.deviceCount > 0 || section.panels.length > 0);
-  }, [data?.panels, filteredDevices, shouldGroupByHost]);
+
+      return sections;
+    }
+
+    return [];
+  }, [data?.panels, filteredDevices, physicalHosts, shouldGroupByHost, shouldGroupNetworkByDevice]);
 
   return (
     <>
@@ -318,14 +441,26 @@ function TelemetryContent() {
             <select
               className={cn(inputClasses, "w-auto min-w-[172px] bg-surface")}
               aria-label="Filter server induk"
-              value={hypervisor}
-              onChange={(e) => updateQuery({host: e.target.value as HypervisorFilter})}
+              value={hostFilterValue}
+              onChange={(e) => updateQuery({host: e.target.value})}
             >
-              {HYPERVISOR_OPTIONS.map((opt) => (
-                <option key={opt.key} value={opt.key}>
-                  {opt.label}
-                </option>
-              ))}
+              <option value="all">Semua server induk</option>
+              {physicalHosts.length > 0 && (
+                <optgroup label="Server Fisik Terdaftar">
+                  {physicalHosts.map((host) => (
+                    <option key={host.id} value={`host:${host.id}`}>
+                      {host.name} ({hypervisorPlatformLabel(host.hypervisor_host)})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="Kelompok Platform">
+                {HYPERVISOR_OPTIONS.filter((opt) => opt.key !== "all").map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           )}
 
@@ -344,7 +479,7 @@ function TelemetryContent() {
             </option>
             {shouldGroupDropdown
               ? groupedDeviceOptions.map((group) => (
-                  <optgroup key={group.meta.key} label={group.meta.label}>
+                  <optgroup key={group.key} label={group.label}>
                     {group.items.map((d) => (
                       <option key={d.id} value={d.id}>
                         {`${d.web_name || d.name} (${d.address})`}
@@ -480,7 +615,7 @@ function TelemetryContent() {
         <section className={panelClasses}>
           <div className="p-8 text-center text-ink-600">Menyiapkan grafik telemetri…</div>
         </section>
-      ) : shouldGroupByHost ? (
+      ) : shouldRenderGroupedSections ? (
         groupedTelemetrySections.length === 0 ? (
           <section className={panelClasses}>
             <EmptyState
@@ -489,20 +624,27 @@ function TelemetryContent() {
             />
           </section>
         ) : (
-          <div className="grid gap-8" aria-label="Grafik telemetri per server induk">
+          <div
+            className="grid gap-8"
+            aria-label={
+              category === "network"
+                ? "Grafik telemetri per perangkat jaringan"
+                : "Grafik telemetri per server induk"
+            }
+          >
             {groupedTelemetrySections.map((section) => (
-              <section key={section.meta.key} aria-label={section.meta.label}>
+              <section key={section.key} aria-label={section.title}>
                 <SectionDividerHeader
-                  title={section.meta.label}
-                  description={section.meta.description}
-                  countLabel={`${section.deviceCount} layanan`}
-                  icon={section.meta.key === "other" ? "globe" : "devices"}
+                  title={section.title}
+                  description={section.description}
+                  countLabel={section.countLabel}
+                  icon={section.icon}
                 />
                 {section.panels.length === 0 ? (
                   <div className={panelClasses}>
                     <EmptyState
-                      title="Belum ada data grafik untuk server ini"
-                      description="Layanan terdaftar pada server ini belum mengirim sampel metrik pada rentang waktu terpilih"
+                      title={section.emptyTitle}
+                      description={section.emptyDescription}
                     />
                   </div>
                 ) : (
@@ -522,7 +664,7 @@ function TelemetryContent() {
                           </div>
                         </div>
                         <div className={panelBodyClasses}>
-                          <UPlotChart panel={panel} height={240} syncKey="telemetri-services" />
+                          <UPlotChart panel={panel} height={240} syncKey={`telemetri-${category}`} />
                         </div>
                       </div>
                     ))}

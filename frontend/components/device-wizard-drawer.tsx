@@ -1,6 +1,6 @@
 "use client";
 
-import {FormEvent, useEffect, useState} from "react";
+import {FormEvent, useEffect, useMemo, useState} from "react";
 import {Icon} from "@/components/icons";
 import {EmptyState, StatusBadge} from "@/components/status";
 import {
@@ -32,60 +32,53 @@ import type {
   DeviceInput,
   DeviceKind,
   DiscoveryResult,
+  HypervisorHost,
   Location,
   NetworkPort,
   PortExpectation,
+  UplinkType,
 } from "@/lib/types";
 
 export const kindLabels: Record<DeviceKind, string> = {
-  linux_server: "Server Fisik (Linux)",
-  windows_server: "Server Fisik (Windows)",
-  router: "Router",
+  hypervisor: "Server Fisik / Hypervisor",
+  linux_server: "Server VM (Linux)",
+  windows_server: "Server VM (Windows)",
+  router: "Router / MikroTik",
   switch: "Switch",
-  access_point: "Access point",
-  cctv: "CCTV",
+  access_point: "Access Point",
   hub: "Hub",
+  cctv: "CCTV",
   website: "Website",
-  other: "Komputer / client",
+  other: "Komputer / Client",
 };
 
-const initialInput: DeviceInput = {
-  name: "",
-  kind: "switch",
-  address: "",
-  location: "",
-  prometheus_job: "snmp",
-  prometheus_target: "",
-  notes: "",
-  is_active: true,
-  room_id: null,
-  credential_profile_id: null,
-  stream_url: "",
-  floorplan_x: null,
-  floorplan_y: null,
-  asset_tag: null,
-  physical_group: "",
-  physical_position: "",
-  network_role: "endpoint",
-  isp_name: "",
-  wan_if_name: "",
-  wan_if_index: null,
-  web_name: "",
-  web_url: "",
-  hypervisor_host: "",
-};
+const PHYSICAL_KIND_OPTIONS: DeviceKind[] = [
+  "hypervisor",
+  "router",
+  "switch",
+  "access_point",
+  "hub",
+  "cctv",
+  "other",
+];
+
+const NETWORK_PORT_KINDS = new Set<DeviceKind>(["router", "switch", "access_point", "hub"]);
+const SERVICE_KINDS = new Set<DeviceKind>(["linux_server", "windows_server", "website"]);
 
 const wizardSteps = [
-  {id: 1, label: "Identitas", subtitle: "Identitas dan lokasi"},
-  {id: 2, label: "Akses", subtitle: "Akses monitoring"},
+  {id: 1, label: "Identitas & Kabel", subtitle: "Identitas, lokasi, dan koneksi jaringan"},
+  {id: 2, label: "Pemantauan", subtitle: "Pengaturan pemantauan yang mudah"},
   {id: 3, label: "Port", subtitle: "Konfirmasi fungsi port"},
 ] as const;
 
 export interface DeviceWizardDrawerProps {
   device: Device | null;
   locations: Location[];
+  allDevices?: Device[];
+  defaultRoomId?: number | null;
+  defaultCoords?: {x: number; y: number} | null;
   onClose: () => void;
-  onSaved: (message: string) => Promise<void>;
+  onSaved: (message: string, saved?: Device) => Promise<void>;
 }
 
 const wizardStackClasses = "grid gap-5";
@@ -93,47 +86,116 @@ const wizardSectionClasses = "grid gap-[14px] [&+&]:pt-5 [&+&]:border-t [&+&]:bo
 const wizardSubsectionClasses =
   "grid gap-3 px-4 py-[14px] bg-[#f8fafc] border border-line rounded-[6px]";
 
+function buildInitialForm(
+  device: Device | null,
+  defaultRoomId?: number | null,
+  defaultCoords?: {x: number; y: number} | null,
+): DeviceInput {
+  if (device) {
+    return {
+      name: device.name,
+      kind: device.kind,
+      address: device.address,
+      location: device.location,
+      prometheus_job: device.prometheus_job,
+      prometheus_target: device.prometheus_target,
+      notes: device.notes,
+      is_active: device.is_active,
+      room_id: device.room_id,
+      credential_profile_id: device.credential_profile_id,
+      stream_url: device.stream_url,
+      floorplan_x: device.floorplan_x,
+      floorplan_y: device.floorplan_y,
+      asset_tag: device.asset_tag,
+      physical_group: device.physical_group,
+      physical_position: device.physical_position,
+      network_role: device.network_role,
+      isp_name: device.isp_name,
+      wan_if_name: device.wan_if_name,
+      wan_if_index: device.wan_if_index,
+      web_name: device.web_name ?? "",
+      web_url: device.web_url ?? "",
+      hypervisor_host: device.hypervisor_host ?? "",
+      parent_device_id: device.parent_device_id ?? null,
+      port_count: device.port_count ?? null,
+      uplink_type: device.uplink_type ?? "",
+      uplink_device_id: device.uplink_device_id ?? null,
+      uplink_port_number: device.uplink_port_number ?? null,
+    };
+  }
+  return {
+    name: "",
+    kind: "switch",
+    address: "",
+    location: "",
+    prometheus_job: "icmp",
+    prometheus_target: "",
+    notes: "",
+    is_active: true,
+    room_id: defaultRoomId ?? null,
+    credential_profile_id: null,
+    stream_url: "",
+    floorplan_x: defaultCoords?.x ?? null,
+    floorplan_y: defaultCoords?.y ?? null,
+    asset_tag: null,
+    physical_group: "",
+    physical_position: "",
+    network_role: "distribution",
+    isp_name: "",
+    wan_if_name: "",
+    wan_if_index: null,
+    web_name: "",
+    web_url: "",
+    hypervisor_host: "",
+    parent_device_id: null,
+    port_count: 8,
+    uplink_type: "device",
+    uplink_device_id: null,
+    uplink_port_number: null,
+  };
+}
+
+function defaultJobForKind(kind: DeviceKind, platform?: HypervisorHost): string {
+  if (kind === "hypervisor") {
+    if (platform === "esxi") return "snmp";
+    return "node";
+  }
+  if (kind === "linux_server") return "node";
+  if (kind === "windows_server") return "windows";
+  if (kind === "website") return "blackbox";
+  if (kind === "hub") return "none";
+  if (kind === "cctv") return "cctv";
+  return "icmp";
+}
+
+function defaultRoleForKind(kind: DeviceKind, uplinkType: UplinkType): DeviceInput["network_role"] {
+  if (uplinkType === "isp" || kind === "router") return "gateway";
+  if (kind === "switch" || kind === "hub") return "distribution";
+  if (kind === "access_point") return "access";
+  return "endpoint";
+}
+
 /**
- * Drawer wizard tiga tahap untuk menambah atau mengubah konfigurasi perangkat dan fungsi port.
+ * Drawer wizard untuk mendaftarkan atau mengubah perangkat fisik beserta koneksi kabel dan pemantauan.
  */
 export function DeviceWizardDrawer({
   device,
   locations,
+  allDevices = [],
+  defaultRoomId,
+  defaultCoords,
   onClose,
   onSaved,
 }: DeviceWizardDrawerProps) {
-  const [form, setForm] = useState<DeviceInput>(
-    device
-      ? {
-          name: device.name,
-          kind: device.kind,
-          address: device.address,
-          location: device.location,
-          prometheus_job: device.prometheus_job,
-          prometheus_target: device.prometheus_target,
-          notes: device.notes,
-          is_active: device.is_active,
-          room_id: device.room_id,
-          credential_profile_id: device.credential_profile_id,
-          stream_url: device.stream_url,
-          floorplan_x: device.floorplan_x,
-          floorplan_y: device.floorplan_y,
-          asset_tag: device.asset_tag,
-          physical_group: device.physical_group,
-          physical_position: device.physical_position,
-          network_role: device.network_role,
-          isp_name: device.isp_name,
-          wan_if_name: device.wan_if_name,
-          wan_if_index: device.wan_if_index,
-          web_name: device.web_name ?? "",
-          web_url: device.web_url ?? "",
-          hypervisor_host: device.hypervisor_host ?? "",
-        }
-      : initialInput,
+  const [form, setForm] = useState<DeviceInput>(() =>
+    buildInitialForm(device, defaultRoomId, defaultCoords),
+  );
+  const [canMonitor, setCanMonitor] = useState<boolean>(
+    device ? device.prometheus_job !== "none" : true,
   );
   const [credential, setCredential] = useState<CredentialSecret>({
     name: device ? `Akses ${device.name}` : "",
-    kind: "snmp_v2c",
+    kind: device?.kind === "cctv" ? "onvif_rtsp" : "snmp_v2c",
     community: "",
   });
   const [step, setStep] = useState(1);
@@ -151,6 +213,69 @@ export function DeviceWizardDrawer({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
+
+  const ispOwner = useMemo(
+    () =>
+      allDevices.find(
+        (item) => item.uplink_type === "isp" && item.id !== device?.id && !item.archived_at,
+      ) ?? null,
+    [allDevices, device?.id],
+  );
+
+  // Kumpulkan seluruh ID perangkat keturunan agar tidak terjadi siklus uplink
+  const descendantDeviceIds = useMemo(() => {
+    const blocked = new Set<number>();
+    if (!device) return blocked;
+    blocked.add(device.id);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const item of allDevices) {
+        if (item.uplink_device_id != null && blocked.has(item.uplink_device_id) && !blocked.has(item.id)) {
+          blocked.add(item.id);
+          added = true;
+        }
+      }
+    }
+    return blocked;
+  }, [allDevices, device]);
+
+  const occupiedPortsByDevice = useMemo(() => {
+    const map = new Map<number, Map<number, Device>>();
+    for (const item of allDevices) {
+      if (item.id === device?.id || item.archived_at) continue;
+      if (item.uplink_type === "device" && item.uplink_device_id != null) {
+        const inner = map.get(item.uplink_device_id) ?? new Map<number, Device>();
+        if (item.uplink_port_number != null) {
+          inner.set(item.uplink_port_number, item);
+        }
+        map.set(item.uplink_device_id, inner);
+      }
+    }
+    return map;
+  }, [allDevices, device?.id]);
+
+  const connectedCountByDevice = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const item of allDevices) {
+      if (item.id === device?.id || item.archived_at) continue;
+      if (item.uplink_type === "device" && item.uplink_device_id != null) {
+        map.set(item.uplink_device_id, (map.get(item.uplink_device_id) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [allDevices, device?.id]);
+
+  const eligibleUplinkDevices = useMemo(
+    () =>
+      allDevices.filter(
+        (item) =>
+          !SERVICE_KINDS.has(item.kind) &&
+          !item.archived_at &&
+          !descendantDeviceIds.has(item.id),
+      ),
+    [allDevices, descendantDeviceIds],
+  );
 
   function setField<K extends keyof DeviceInput>(key: K, value: DeviceInput[K]) {
     setForm((current) => ({...current, [key]: value}));
@@ -171,20 +296,11 @@ export function DeviceWizardDrawer({
   }
 
   function changeKind(kind: DeviceKind) {
-    const prometheus_job =
-      kind === "linux_server"
-        ? "node"
-        : kind === "windows_server"
-          ? "windows"
-          : kind === "website"
-            ? "blackbox"
-            : kind === "switch"
-              ? "snmp"
-              : ["router", "access_point", "other"].includes(kind)
-                ? "icmp"
-                : kind === "cctv"
-                  ? "cctv"
-                  : "none";
+    const nextPlatform: HypervisorHost =
+      kind === "hypervisor" ? (form.hypervisor_host || "proxmox") : "";
+    const nextJob = defaultJobForKind(kind, nextPlatform);
+    const nextCanMonitor = nextJob !== "none";
+    setCanMonitor(nextCanMonitor);
     setForm((current) => {
       const currentTarget = current.prometheus_target.trim();
       const prevDefault = defaultMonitoringTarget(
@@ -193,15 +309,24 @@ export function DeviceWizardDrawer({
         current.prometheus_job,
       );
       const shouldSync =
-        !currentTarget || currentTarget === current.address.trim() || currentTarget === prevDefault;
+        !currentTarget ||
+        currentTarget === "not-monitored" ||
+        currentTarget === current.address.trim() ||
+        currentTarget === prevDefault;
       return {
         ...current,
         kind,
-        prometheus_job,
-        credential_profile_id: prometheus_job === "icmp" ? null : current.credential_profile_id,
-        prometheus_target: shouldSync
-          ? defaultMonitoringTarget(current.address, kind, prometheus_job)
-          : current.prometheus_target,
+        hypervisor_host: nextPlatform,
+        port_count: NETWORK_PORT_KINDS.has(kind) ? (current.port_count ?? 8) : null,
+        network_role: defaultRoleForKind(kind, current.uplink_type),
+        prometheus_job: nextJob,
+        credential_profile_id: nextJob === "icmp" || nextJob === "none" ? null : current.credential_profile_id,
+        prometheus_target:
+          nextJob === "none"
+            ? "not-monitored"
+            : shouldSync
+              ? defaultMonitoringTarget(current.address, kind, nextJob)
+              : current.prometheus_target,
       };
     });
     setCredential((current) => ({
@@ -210,22 +335,104 @@ export function DeviceWizardDrawer({
     }));
   }
 
+  function changeMonitoringToggle(enabled: boolean) {
+    setCanMonitor(enabled);
+    if (!enabled) {
+      setForm((current) => ({
+        ...current,
+        prometheus_job: "none",
+        prometheus_target: "not-monitored",
+        credential_profile_id: null,
+      }));
+      setTestResult("");
+      return;
+    }
+    const nextJob = defaultJobForKind(form.kind, form.hypervisor_host);
+    const resolvedJob = nextJob === "none" ? "icmp" : nextJob;
+    setForm((current) => ({
+      ...current,
+      prometheus_job: resolvedJob,
+      prometheus_target: defaultMonitoringTarget(current.address, current.kind, resolvedJob),
+    }));
+  }
+
+  function changeMonitoringJob(job: string) {
+    setForm((current) => {
+      const currentTarget = current.prometheus_target.trim();
+      const prevDefault = defaultMonitoringTarget(
+        current.address,
+        current.kind,
+        current.prometheus_job,
+      );
+      const shouldSync =
+        !currentTarget ||
+        currentTarget === "not-monitored" ||
+        currentTarget === current.address.trim() ||
+        currentTarget === prevDefault;
+      return {
+        ...current,
+        prometheus_job: job,
+        credential_profile_id: job === "icmp" || job === "none" ? null : current.credential_profile_id,
+        prometheus_target: shouldSync
+          ? defaultMonitoringTarget(current.address, current.kind, job)
+          : current.prometheus_target,
+      };
+    });
+  }
+
   function secret(): CredentialSecret | undefined {
+    if (!canMonitor || form.prometheus_job === "none") return undefined;
     if (form.kind === "cctv") {
       return credential.username || credential.password
         ? {...credential, name: credential.name || `Akses ${form.name}`}
         : undefined;
     }
-    if (!["router", "switch", "access_point"].includes(form.kind) || form.prometheus_job !== "snmp") {
+    if (form.prometheus_job !== "snmp") {
       return undefined;
     }
     if (credential.kind === "snmp_v2c" && !credential.community) return undefined;
     return {...credential, name: credential.name || `Akses ${form.name}`};
   }
 
+  function validateStep1(): string | null {
+    if (!form.name.trim()) {
+      return "Nama perangkat wajib diisi.";
+    }
+    if (NETWORK_PORT_KINDS.has(form.kind) && (!form.port_count || form.port_count < 1)) {
+      return "Perangkat jaringan wajib mengisi jumlah port minimal 1.";
+    }
+    if (form.uplink_type !== "isp" && form.uplink_type !== "device") {
+      return "Pilih koneksi jaringan perangkat (ISP atau terhubung ke perangkat jaringan).";
+    }
+    if (form.uplink_type === "isp" && ispOwner) {
+      return `Koneksi ISP sudah digunakan oleh ${ispOwner.name}.`;
+    }
+    if (form.uplink_type === "device") {
+      if (!form.uplink_device_id) {
+        return "Pilih perangkat jaringan tempat kabel terhubung.";
+      }
+      const target = allDevices.find((item) => item.id === form.uplink_device_id);
+      if (target?.port_count != null) {
+        const used = connectedCountByDevice.get(target.id) ?? 0;
+        if (used >= target.port_count) {
+          return `Seluruh port pada ${target.name} sudah penuh (${target.port_count}/${target.port_count}).`;
+        }
+        if (!form.uplink_port_number) {
+          return `Pilih nomor port kosong pada ${target.name}.`;
+        }
+        const occupant = occupiedPortsByDevice.get(target.id)?.get(form.uplink_port_number);
+        if (occupant) {
+          return `Port ${form.uplink_port_number} pada ${target.name} sudah dipakai oleh ${occupant.name}.`;
+        }
+      }
+    }
+    return null;
+  }
+
   function goToAccess() {
-    if (!form.name.trim() || !form.address.trim()) {
-      setError("Nama dan alamat perangkat wajib diisi.");
+    const validationError = validateStep1();
+    if (validationError) {
+      setError(validationError);
       return;
     }
     setError("");
@@ -249,6 +456,11 @@ export function DeviceWizardDrawer({
   }
 
   async function testConnection() {
+    if (!canMonitor || form.prometheus_job === "none") return;
+    if (form.address.trim().length < 2) {
+      setError("Isi alamat IP atau hostname terlebih dahulu untuk menguji koneksi.");
+      return;
+    }
     setError("");
     setTestResult("Menguji koneksi…");
     const resolvedTarget =
@@ -274,28 +486,58 @@ export function DeviceWizardDrawer({
   }
 
   async function saveAndDiscover() {
+    const step1Error = validateStep1();
+    if (step1Error) {
+      setError(step1Error);
+      setStep(1);
+      return;
+    }
+    if (canMonitor && form.address.trim().length < 2) {
+      setError("Alamat IP atau hostname wajib diisi karena perangkat ini dimonitoring.");
+      return;
+    }
+    if (canMonitor && form.kind === "cctv" && !form.stream_url.trim()) {
+      setError("URL stream RTSP wajib diisi untuk CCTV yang dimonitoring.");
+      return;
+    }
+
     setError("");
     setSaving(true);
-    const resolvedTarget =
-      form.prometheus_target.trim() ||
-      defaultMonitoringTarget(form.address, form.kind, form.prometheus_job);
+    const resolvedJob = canMonitor ? form.prometheus_job : "none";
+    const resolvedTarget = !canMonitor
+      ? "not-monitored"
+      : form.prometheus_target.trim() ||
+        defaultMonitoringTarget(form.address, form.kind, resolvedJob);
+
     try {
-      const payload = {
+      const selectedRoom = locations.find((item) => item.id === form.room_id);
+      const payload: DeviceInput = {
         ...form,
-        credential_profile_id: form.prometheus_job === "icmp" ? null : form.credential_profile_id,
+        address: canMonitor ? form.address.trim() : form.address.trim() || "Tidak dimonitor",
+        location: form.location.trim() || selectedRoom?.name || "",
+        prometheus_job: resolvedJob,
         prometheus_target: resolvedTarget,
+        is_active: true,
+        credential_profile_id:
+          resolvedJob === "icmp" || resolvedJob === "none" ? null : form.credential_profile_id,
+        uplink_device_id: form.uplink_type === "device" ? form.uplink_device_id : null,
+        uplink_port_number: form.uplink_type === "device" ? form.uplink_port_number : null,
+        port_count: NETWORK_PORT_KINDS.has(form.kind) ? form.port_count : null,
         credential: secret(),
       };
       const stored = device
         ? await api<Device>(`/devices/${device.id}`, {method: "PATCH", body: JSON.stringify(payload)})
         : await api<Device>("/devices", {method: "POST", body: JSON.stringify(payload)});
       setSavedDevice(stored);
+
+      if (!canMonitor || resolvedJob === "none") {
+        await onSaved(`${stored.name} tersimpan ke inventaris & peta.`, stored);
+        return;
+      }
+
       const result = await api<DiscoveryResult>(`/devices/${stored.id}/discover`, {method: "POST"});
-      if (
-        form.prometheus_job === "icmp" ||
-        ["linux_server", "windows_server", "website"].includes(form.kind)
-      ) {
-        await onSaved(`${stored.web_name || stored.name} tersimpan dan monitoring telah diaktifkan.`);
+      if (resolvedJob !== "snmp" || result.ports.length === 0) {
+        await onSaved(`${stored.name} tersimpan dan pemantauan telah diaktifkan.`, stored);
         return;
       }
       setDiscovery(result);
@@ -336,7 +578,7 @@ export function DeviceWizardDrawer({
           }),
         });
       }
-      await onSaved(`${savedDevice.name} tersimpan. Selanjutnya tempatkan melalui Peta Lokasi.`);
+      await onSaved(`${savedDevice.name} dan konfigurasi port tersimpan.`, savedDevice);
     } catch (reason) {
       setError(reason instanceof ApiError ? reason.message : "Aturan port tidak dapat disimpan");
     } finally {
@@ -358,7 +600,9 @@ export function DeviceWizardDrawer({
   }
 
   const currentMeta = wizardSteps[step - 1];
-  const headerSubtitle = device ? `${device.name} · ${device.address}` : currentMeta.subtitle;
+  const headerSubtitle = device
+    ? `${device.name}${device.address ? ` · ${device.address}` : ""}`
+    : currentMeta.subtitle;
 
   return (
     <>
@@ -440,16 +684,23 @@ export function DeviceWizardDrawer({
               <IdentityStep
                 form={form}
                 locations={locations}
+                ispOwner={ispOwner}
+                eligibleUplinkDevices={eligibleUplinkDevices}
+                occupiedPortsByDevice={occupiedPortsByDevice}
+                connectedCountByDevice={connectedCountByDevice}
                 setField={setField}
-                changeAddress={changeAddress}
                 changeKind={changeKind}
               />
             )}
             {step === 2 && (
               <AccessStep
                 form={form}
+                canMonitor={canMonitor}
                 credential={credential}
                 setField={setField}
+                setCanMonitor={changeMonitoringToggle}
+                changeAddress={changeAddress}
+                changeMonitoringJob={changeMonitoringJob}
                 setCredential={setCredential}
                 testResult={testResult}
               />
@@ -459,7 +710,7 @@ export function DeviceWizardDrawer({
                 discovery={discovery}
                 portModes={portModes}
                 setPortModes={setPortModes}
-                gateway={form.network_role === "gateway"}
+                gateway={form.network_role === "gateway" || form.uplink_type === "isp"}
                 ispName={form.isp_name}
                 wanIfIndex={form.wan_if_index}
                 setIspName={(value) => setField("isp_name", value)}
@@ -499,18 +750,20 @@ export function DeviceWizardDrawer({
                 type="button"
                 onClick={goToAccess}
               >
-                Lanjut ke akses
+                Lanjut ke pemantauan
               </button>
             )}
             {step === 2 && (
               <>
-                <button
-                  className={buttonClasses()}
-                  type="button"
-                  onClick={() => void testConnection()}
-                >
-                  Uji koneksi
-                </button>
+                {canMonitor && (
+                  <button
+                    className={buttonClasses()}
+                    type="button"
+                    onClick={() => void testConnection()}
+                  >
+                    Uji koneksi
+                  </button>
+                )}
                 <button
                   className={buttonClasses({variant: "primary"})}
                   type="submit"
@@ -519,11 +772,11 @@ export function DeviceWizardDrawer({
                 >
                   {saving
                     ? "Menyimpan…"
-                    : form.prometheus_job === "icmp"
-                      ? "Simpan & aktifkan ICMP"
-                      : ["linux_server", "windows_server", "website"].includes(form.kind)
-                        ? "Simpan layanan"
-                        : "Simpan & temukan port"}
+                    : !canMonitor
+                      ? "Simpan tanpa pemantauan"
+                      : form.prometheus_job === "snmp" && NETWORK_PORT_KINDS.has(form.kind)
+                        ? "Simpan & temukan port"
+                        : "Simpan perangkat"}
                 </button>
               </>
             )}
@@ -566,23 +819,38 @@ function SectionHead({
 function IdentityStep({
   form,
   locations,
+  ispOwner,
+  eligibleUplinkDevices,
+  occupiedPortsByDevice,
+  connectedCountByDevice,
   setField,
-  changeAddress,
   changeKind,
 }: {
   form: DeviceInput;
   locations: Location[];
+  ispOwner: Device | null;
+  eligibleUplinkDevices: Device[];
+  occupiedPortsByDevice: Map<number, Map<number, Device>>;
+  connectedCountByDevice: Map<number, number>;
   setField: <K extends keyof DeviceInput>(key: K, value: DeviceInput[K]) => void;
-  changeAddress: (value: string) => void;
   changeKind: (kind: DeviceKind) => void;
 }) {
+  const isNetworkPortDevice = NETWORK_PORT_KINDS.has(form.kind);
+  const selectedTarget =
+    form.uplink_type === "device" && form.uplink_device_id != null
+      ? eligibleUplinkDevices.find((item) => item.id === form.uplink_device_id)
+      : undefined;
+  const targetOccupiedPorts = selectedTarget
+    ? (occupiedPortsByDevice.get(selectedTarget.id) ?? new Map<number, Device>())
+    : new Map<number, Device>();
+
   return (
     <div className={wizardStackClasses}>
       <section className={wizardSectionClasses} aria-labelledby="identity-section-title">
         <SectionHead
           id="identity-section-title"
-          title="Identitas & jaringan"
-          description="Informasi utama perangkat dan alamat jaringan yang dipantau."
+          title="Identitas perangkat"
+          description="Nama, jenis, dan kapasitas port perangkat fisik."
         />
         <div className={formGridClasses}>
           <div className={cn(fieldClasses, fieldFullClasses)}>
@@ -595,11 +863,12 @@ function IdentityStep({
               required
               value={form.name}
               onChange={(event) => setField("name", event.target.value)}
+              placeholder="Contoh: MikroTik Utama / Switch Lantai 1 / Server Proxmox 01"
             />
           </div>
           <div className={fieldClasses}>
             <label htmlFor="kind" className={fieldLabelClasses}>
-              Jenis
+              Jenis perangkat
             </label>
             <select
               id="kind"
@@ -607,48 +876,68 @@ function IdentityStep({
               value={form.kind}
               onChange={(event) => changeKind(event.target.value as DeviceKind)}
             >
-              {Object.entries(kindLabels)
-                .filter(([value]) => value !== "website")
-                .map(([value, label]) => (
-                  <option value={value} key={value}>
-                    {label}
-                  </option>
-                ))}
+              {PHYSICAL_KIND_OPTIONS.map((value) => (
+                <option value={value} key={value}>
+                  {kindLabels[value]}
+                </option>
+              ))}
             </select>
           </div>
-          <div className={fieldClasses}>
-            <label htmlFor="network-role" className={fieldLabelClasses}>
-              Peran jaringan
-            </label>
-            <select
-              id="network-role"
-              className={inputClasses}
-              value={form.network_role}
-              onChange={(event) =>
-                setField("network_role", event.target.value as DeviceInput["network_role"])
-              }
-            >
-              <option value="gateway">Gateway ISP</option>
-              <option value="distribution">Distribusi pusat</option>
-              <option value="access">Akses/cabang</option>
-              <option value="endpoint">Perangkat akhir</option>
-            </select>
-          </div>
-          <div className={fieldClasses}>
-            <label htmlFor="address" className={fieldLabelClasses}>
-              IP atau hostname
-            </label>
-            <input
-              id="address"
-              className={inputClasses}
-              required
-              value={form.address}
-              onChange={(event) => changeAddress(event.target.value)}
-            />
-          </div>
+
+          {form.kind === "hypervisor" && (
+            <div className={fieldClasses}>
+              <label htmlFor="hypervisor-platform" className={fieldLabelClasses}>
+                Platform server fisik
+              </label>
+              <select
+                id="hypervisor-platform"
+                className={inputClasses}
+                value={form.hypervisor_host}
+                onChange={(event) => {
+                  const platform = event.target.value as HypervisorHost;
+                  setField("hypervisor_host", platform);
+                  const suggestedJob = defaultJobForKind("hypervisor", platform);
+                  setField("prometheus_job", suggestedJob);
+                  setField(
+                    "prometheus_target",
+                    defaultMonitoringTarget(form.address, "hypervisor", suggestedJob),
+                  );
+                }}
+              >
+                <option value="proxmox">Proxmox VE</option>
+                <option value="esxi">VMware ESXi</option>
+                <option value="">Baremetal / Lainnya</option>
+              </select>
+            </div>
+          )}
+
+          {isNetworkPortDevice && (
+            <div className={fieldClasses}>
+              <label htmlFor="port-count" className={fieldLabelClasses}>
+                Jumlah port fisik
+              </label>
+              <input
+                id="port-count"
+                type="number"
+                min={1}
+                max={512}
+                required
+                className={cn(inputClasses, "tabular-nums")}
+                value={form.port_count ?? ""}
+                onChange={(event) =>
+                  setField("port_count", event.target.value ? Number(event.target.value) : null)
+                }
+                placeholder="8"
+              />
+              <small className={fieldHintClasses}>
+                Wajib diisi. Jika semua port terpakai, perangkat lain tidak bisa dihubungkan lagi.
+              </small>
+            </div>
+          )}
+
           <div className={fieldClasses}>
             <label htmlFor="asset-tag" className={fieldLabelClasses}>
-              Label aset
+              Label aset (opsional)
             </label>
             <input
               id="asset-tag"
@@ -661,26 +950,165 @@ function IdentityStep({
         </div>
       </section>
 
+      <section className={wizardSectionClasses} aria-labelledby="uplink-section-title">
+        <SectionHead
+          id="uplink-section-title"
+          title="Terhubung ke mana? (Wajib)"
+          description="Tentukan sumber kabel jaringan perangkat ini agar jalur LAN di Peta selalu akurat."
+        />
+        <div className="grid grid-cols-2 max-[620px]:grid-cols-1 gap-2.5">
+          <button
+            type="button"
+            disabled={Boolean(ispOwner)}
+            onClick={() => {
+              setField("uplink_type", "isp");
+              setField("uplink_device_id", null);
+              setField("uplink_port_number", null);
+              setField("network_role", "gateway");
+            }}
+            className={cn(
+              "p-3 rounded-lg border text-left transition-colors cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed",
+              form.uplink_type === "isp"
+                ? "bg-blue-50 border-blue-600 ring-1 ring-blue-600"
+                : "bg-white border-line-strong hover:bg-surface-subtle",
+            )}
+          >
+            <strong className="block text-[13px] font-bold text-ink-900">
+              Langsung ke ISP (Internet)
+            </strong>
+            <small className="block text-[11.5px] text-ink-500 mt-0.5 leading-snug">
+              {ispOwner
+                ? `Tidak tersedia — sudah dipakai oleh ${ispOwner.name}`
+                : "Hanya 1 perangkat utama (mis. MikroTik / Router) yang terhubung ke ISP"}
+            </small>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setField("uplink_type", "device");
+              if (form.network_role === "gateway" && form.kind !== "router") {
+                setField("network_role", defaultRoleForKind(form.kind, "device"));
+              }
+            }}
+            className={cn(
+              "p-3 rounded-lg border text-left transition-colors cursor-pointer",
+              form.uplink_type === "device"
+                ? "bg-blue-50 border-blue-600 ring-1 ring-blue-600"
+                : "bg-white border-line-strong hover:bg-surface-subtle",
+            )}
+          >
+            <strong className="block text-[13px] font-bold text-ink-900">
+              Colok ke Perangkat Jaringan
+            </strong>
+            <small className="block text-[11.5px] text-ink-500 mt-0.5 leading-snug">
+              Pilih router, switch, atau hub induk dan nomor port yang dipakai
+            </small>
+          </button>
+        </div>
+
+        {form.uplink_type === "device" && (
+          <div className={wizardSubsectionClasses}>
+            <div className={formGridClasses}>
+              <div className={cn(fieldClasses, fieldFullClasses)}>
+                <label htmlFor="uplink-device" className={fieldLabelClasses}>
+                  Perangkat induk tujuan
+                </label>
+                <select
+                  id="uplink-device"
+                  className={inputClasses}
+                  required
+                  value={form.uplink_device_id ?? ""}
+                  onChange={(event) => {
+                    const nextId = event.target.value ? Number(event.target.value) : null;
+                    setField("uplink_device_id", nextId);
+                    setField("uplink_port_number", null);
+                  }}
+                >
+                  <option value="">Pilih perangkat tujuan…</option>
+                  {eligibleUplinkDevices.map((candidate) => {
+                    const used = connectedCountByDevice.get(candidate.id) ?? 0;
+                    const cap = candidate.port_count;
+                    const isFull = cap != null && used >= cap;
+                    return (
+                      <option key={candidate.id} value={candidate.id} disabled={isFull}>
+                        {candidate.name} ({kindLabels[candidate.kind]})
+                        {cap != null
+                          ? isFull
+                            ? ` — PENUH (${used}/${cap} port)`
+                            : ` — ${used}/${cap} port`
+                          : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+                {eligibleUplinkDevices.length === 0 && (
+                  <small className="text-[12px] text-warning font-medium">
+                    Belum ada perangkat jaringan induk. Daftarkan Router / MikroTik yang terhubung ke ISP terlebih dahulu.
+                  </small>
+                )}
+              </div>
+
+              {selectedTarget && selectedTarget.port_count != null && (
+                <div className={cn(fieldClasses, fieldFullClasses)}>
+                  <label htmlFor="uplink-port-number" className={fieldLabelClasses}>
+                    Pilih Port di {selectedTarget.name}
+                  </label>
+                  <select
+                    id="uplink-port-number"
+                    className={inputClasses}
+                    required
+                    value={form.uplink_port_number ?? ""}
+                    onChange={(event) =>
+                      setField(
+                        "uplink_port_number",
+                        event.target.value ? Number(event.target.value) : null,
+                      )
+                    }
+                  >
+                    <option value="">Pilih nomor port kosong…</option>
+                    {Array.from({length: selectedTarget.port_count}, (_, idx) => idx + 1).map(
+                      (portNum) => {
+                        const occupant = targetOccupiedPorts.get(portNum);
+                        return (
+                          <option key={portNum} value={portNum} disabled={Boolean(occupant)}>
+                            Port {portNum}
+                            {occupant ? ` — Terpakai oleh ${occupant.name}` : " — Kosong"}
+                          </option>
+                        );
+                      },
+                    )}
+                  </select>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
       <section className={wizardSectionClasses} aria-labelledby="physical-section-title">
         <SectionHead
           id="physical-section-title"
-          title="Lokasi fisik & catatan"
-          description="Memudahkan tim teknisi menemukan perangkat saat terjadi gangguan."
+          title="Lokasi fisik &amp; catatan"
+          description="Menentukan posisi perangkat pada denah gedung/ruangan."
         />
         <div className={formGridClasses}>
           <div className={cn(fieldClasses, fieldFullClasses)}>
             <label htmlFor="room" className={fieldLabelClasses}>
-              Ruang
+              Ruang (Gedung · Lantai · Ruang)
             </label>
             <select
               id="room"
               className={inputClasses}
               value={form.room_id ?? ""}
-              onChange={(event) =>
-                setField("room_id", event.target.value ? Number(event.target.value) : null)
-              }
+              onChange={(event) => {
+                const roomId = event.target.value ? Number(event.target.value) : null;
+                setField("room_id", roomId);
+                const room = locations.find((item) => item.id === roomId);
+                if (room) setField("location", room.name);
+              }}
             >
-              <option value="">Belum dipetakan</option>
+              <option value="">Belum dipetakan ke ruangan</option>
               {locations
                 .filter((item) => item.kind === "room")
                 .map((item) => (
@@ -699,7 +1127,7 @@ function IdentityStep({
               className={inputClasses}
               value={form.physical_group}
               onChange={(event) => setField("physical_group", event.target.value)}
-              placeholder="Rack 01 / Koridor timur"
+              placeholder="Rack 01 / Meja resepsionis"
             />
           </div>
           <div className={fieldClasses}>
@@ -712,18 +1140,6 @@ function IdentityStep({
               value={form.physical_position}
               onChange={(event) => setField("physical_position", event.target.value)}
               placeholder="U12 / plafon dekat pintu"
-            />
-          </div>
-          <div className={cn(fieldClasses, fieldFullClasses)}>
-            <label htmlFor="location-label" className={fieldLabelClasses}>
-              Keterangan posisi lama
-            </label>
-            <input
-              id="location-label"
-              className={inputClasses}
-              value={form.location}
-              onChange={(event) => setField("location", event.target.value)}
-              placeholder="Opsional untuk kompatibilitas data lama"
             />
           </div>
           <div className={cn(fieldClasses, fieldFullClasses)}>
@@ -745,269 +1161,305 @@ function IdentityStep({
 
 function AccessStep({
   form,
+  canMonitor,
   credential,
   setField,
+  setCanMonitor,
+  changeAddress,
+  changeMonitoringJob,
   setCredential,
   testResult,
 }: {
   form: DeviceInput;
+  canMonitor: boolean;
   credential: CredentialSecret;
   setField: <K extends keyof DeviceInput>(key: K, value: DeviceInput[K]) => void;
+  setCanMonitor: (enabled: boolean) => void;
+  changeAddress: (value: string) => void;
+  changeMonitoringJob: (job: string) => void;
   setCredential: React.Dispatch<React.SetStateAction<CredentialSecret>>;
   testResult: string;
 }) {
-  const network = ["router", "switch", "access_point"].includes(form.kind);
   const autoTarget = defaultMonitoringTarget(form.address, form.kind, form.prometheus_job);
   const activeTarget = form.prometheus_target.trim() || autoTarget;
   const hasCustomTarget = Boolean(autoTarget) && activeTarget !== autoTarget;
-  const [showCustomTarget, setShowCustomTarget] = useState(hasCustomTarget);
+  const [showAdvanced, setShowAdvanced] = useState(hasCustomTarget);
 
   return (
     <div className={wizardStackClasses}>
-      <section className={wizardSectionClasses} aria-labelledby="monitoring-section-title">
+      <section className={wizardSectionClasses} aria-labelledby="monitor-question-title">
         <SectionHead
-          id="monitoring-section-title"
-          title="Pengaturan monitoring"
-          description="Target diturunkan otomatis dari IP perangkat dan dapat disesuaikan bila perlu."
+          id="monitor-question-title"
+          title="Apakah perangkat ini bisa dimonitoring?"
+          description="Jika tidak memiliki IP atau bersifat pasif (seperti hub biasa), pilih Tidak agar tidak perlu mengisi detail jaringan."
         />
-        <div className={formGridClasses}>
-          <div className={cn(fieldClasses, fieldFullClasses)}>
-            <div className="flex flex-wrap items-center justify-between gap-2 px-[14px] py-[10px] bg-[#f8fafc] border border-line rounded-[6px]">
-              <div className="min-w-0 grid gap-[2px]">
-                <span className="text-ink-500 text-[12px]">
-                  {hasCustomTarget ? "Target monitoring kustom" : "Target monitoring otomatis"}
-                </span>
-                <code className="text-ink-900 text-[13px] font-semibold break-all">
-                  {activeTarget || "—"}
-                </code>
-              </div>
-              <div className="flex items-center gap-3 shrink-0">
-                {hasCustomTarget && (
-                  <button
-                    type="button"
-                    className="py-0 px-0 text-blue-700 bg-transparent border-0 text-[12px] font-semibold cursor-pointer hover:underline hover:underline-offset-[3px]"
-                    onClick={() => {
-                      setField("prometheus_target", autoTarget);
-                      setShowCustomTarget(false);
-                    }}
-                  >
-                    Gunakan {autoTarget}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="py-0 px-0 text-ink-700 bg-transparent border-0 text-[12px] font-semibold cursor-pointer hover:text-blue-700 hover:underline hover:underline-offset-[3px]"
-                  onClick={() => setShowCustomTarget((current) => !current)}
-                >
-                  {showCustomTarget ? "Tutup ubah target" : "Ubah target"}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {showCustomTarget && (
-            <div className={cn(fieldClasses, fieldFullClasses)}>
-              <label htmlFor="target" className={fieldLabelClasses}>
-                Target monitoring
-              </label>
-              <input
-                id="target"
-                className={inputClasses}
-                required
-                value={form.prometheus_target}
-                onChange={(event) => setField("prometheus_target", event.target.value)}
-              />
-              <small className={fieldHintClasses}>
-                {form.kind === "linux_server"
-                  ? "Contoh: 10.0.0.1:9100 atau node-exporter:9100"
-                  : form.kind === "windows_server"
-                    ? "Contoh: 10.0.0.2:9182"
-                    : "Biasanya sama dengan IP perangkat."}
-              </small>
-            </div>
-          )}
-
-          {network ? (
-            <div className={cn(fieldClasses, fieldFullClasses)}>
-              <label htmlFor="job" className={fieldLabelClasses}>
-                Metode monitoring
-              </label>
-              <select
-                id="job"
-                className={inputClasses}
-                value={form.prometheus_job}
-                onChange={(event) => {
-                  const job = event.target.value;
-                  setField("prometheus_job", job);
-                  if (job === "icmp") setField("credential_profile_id", null);
-                }}
-              >
-                <option value="icmp">ICMP saja (tanpa SNMP)</option>
-                <option value="snmp">SNMP dan discovery port</option>
-              </select>
-            </div>
-          ) : (
-            showCustomTarget && (
-              <div className={cn(fieldClasses, fieldFullClasses)}>
-                <label htmlFor="job" className={fieldLabelClasses}>
-                  Job
-                </label>
-                <input
-                  id="job"
-                  className={inputClasses}
-                  required
-                  value={form.prometheus_job}
-                  onChange={(event) => setField("prometheus_job", event.target.value)}
-                />
-              </div>
-            )
-          )}
-        </div>
-
-        <div className="flex items-start gap-[10px] px-[14px] py-3 bg-[#f8fafc] border border-line rounded-[6px]">
-          <input
-            id="active"
-            type="checkbox"
-            className="size-[18px] mt-[2px] shrink-0 accent-blue-700"
-            checked={form.is_active}
-            onChange={(event) => setField("is_active", event.target.checked)}
-          />
-          <div className="grid gap-[2px]">
-            <label
-              htmlFor="active"
-              className="text-ink-900 text-[13.5px] font-[650] cursor-pointer"
-            >
-              Aktifkan monitoring
-            </label>
-            <small className="text-ink-500 text-[12px] leading-[1.4]">
-              Perangkat dimasukkan ke jadwal pemeriksaan dan pelaporan status otomatis.
+        <div className="grid grid-cols-2 max-[620px]:grid-cols-1 gap-2.5">
+          <button
+            type="button"
+            onClick={() => setCanMonitor(true)}
+            className={cn(
+              "p-3.5 rounded-lg border text-left transition-colors cursor-pointer",
+              canMonitor
+                ? "bg-blue-50 border-blue-600 ring-1 ring-blue-600"
+                : "bg-white border-line-strong hover:bg-surface-subtle",
+            )}
+          >
+            <strong className="block text-[13.5px] font-bold text-ink-900">
+              Ya, perangkat bisa dimonitoring
+            </strong>
+            <small className="block text-[11.5px] text-ink-500 mt-0.5 leading-snug">
+              Memiliki alamat IP / dapat dicek status online &amp; kesehatannya secara berkala
             </small>
-          </div>
-        </div>
+          </button>
 
-        {network && form.prometheus_job === "icmp" && (
-          <Notice
-            compact
-            title="Monitoring tanpa SNMP"
-            description="Monitora akan memeriksa online/offline dan latensi melalui ICMP. Port, klien Wi-Fi, dan metrik internal tidak tersedia."
-          />
-        )}
+          <button
+            type="button"
+            onClick={() => setCanMonitor(false)}
+            className={cn(
+              "p-3.5 rounded-lg border text-left transition-colors cursor-pointer",
+              !canMonitor
+                ? "bg-blue-50 border-blue-600 ring-1 ring-blue-600"
+                : "bg-white border-line-strong hover:bg-surface-subtle",
+            )}
+          >
+            <strong className="block text-[13.5px] font-bold text-ink-900">
+              Tidak, tanpa pemantauan
+            </strong>
+            <small className="block text-[11.5px] text-ink-500 mt-0.5 leading-snug">
+              Perangkat pasif (unmanaged) — tetap tampil di inventaris &amp; garis kabel peta
+            </small>
+          </button>
+        </div>
       </section>
 
-      {form.kind === "cctv" && (
-        <section className={wizardSectionClasses} aria-labelledby="cctv-section-title">
-          <SectionHead
-            id="cctv-section-title"
-            title="Akses kamera CCTV"
-            description="Digunakan untuk verifikasi stream RTSP dan status kamera."
-          />
-          <div className={wizardSubsectionClasses}>
+      {!canMonitor ? (
+        <Notice
+          compact
+          title="Mode tanpa pemantauan"
+          description="Anda tidak perlu mengisi IP, SNMP, atau port exporter. Perangkat tetap tercatat di menu Perangkat dan dihubungkan di Peta."
+        />
+      ) : (
+        <>
+          <section className={wizardSectionClasses} aria-labelledby="monitoring-section-title">
+            <SectionHead
+              id="monitoring-section-title"
+              title="Alamat &amp; cara pemantauan"
+              description="Cukup masukkan alamat IP perangkat dan pilih tingkat pemantauan yang diinginkan."
+            />
             <div className={formGridClasses}>
               <div className={cn(fieldClasses, fieldFullClasses)}>
-                <label htmlFor="stream" className={fieldLabelClasses}>
-                  URL stream RTSP
+                <label htmlFor="address" className={fieldLabelClasses}>
+                  Alamat IP atau hostname
                 </label>
                 <input
-                  id="stream"
+                  id="address"
                   className={inputClasses}
                   required
-                  value={form.stream_url}
-                  onChange={(event) => setField("stream_url", event.target.value)}
-                  placeholder="rtsp://alamat:554/path"
+                  value={form.address}
+                  onChange={(event) => changeAddress(event.target.value)}
+                  placeholder="Contoh: 192.168.1.1"
                 />
               </div>
-              <SecretField
-                id="camera-user"
-                label="Username kamera"
-                value={credential.username}
-                onChange={(value) => setCredential((current) => ({...current, username: value}))}
-              />
-              <SecretField
-                id="camera-password"
-                label="Password kamera"
-                password
-                value={credential.password}
-                onChange={(value) => setCredential((current) => ({...current, password: value}))}
-              />
-            </div>
-          </div>
-        </section>
-      )}
 
-      {network && form.prometheus_job === "snmp" && (
-        <section className={wizardSectionClasses} aria-labelledby="snmp-section-title">
-          <SectionHead
-            id="snmp-section-title"
-            title="Kredensial SNMP"
-            description="Isi hanya jika ingin memperbarui community atau kredensial akses yang tersimpan."
-          />
-          <div className={wizardSubsectionClasses}>
-            <div className={formGridClasses}>
-              <div className={fieldClasses}>
-                <label htmlFor="snmp-kind" className={fieldLabelClasses}>
-                  Versi SNMP
-                </label>
-                <select
-                  id="snmp-kind"
-                  className={inputClasses}
-                  value={credential.kind}
-                  onChange={(event) =>
-                    setCredential((current) => ({
-                      ...current,
-                      kind: event.target.value as CredentialSecret["kind"],
-                    }))
-                  }
-                >
-                  <option value="snmp_v2c">SNMP v2c</option>
-                  <option value="snmp_v3">SNMP v3</option>
-                </select>
-              </div>
-              {credential.kind === "snmp_v2c" ? (
-                <SecretField
-                  id="community"
-                  label="Community read-only"
-                  password
-                  value={credential.community}
-                  onChange={(value) =>
-                    setCredential((current) => ({...current, community: value}))
-                  }
+              {form.kind === "hypervisor" && (
+                <div className={cn(fieldClasses, fieldFullClasses)}>
+                  <label htmlFor="job" className={fieldLabelClasses}>
+                    Cara memantau kondisi server fisik keseluruhan
+                  </label>
+                  <select
+                    id="job"
+                    className={inputClasses}
+                    value={form.prometheus_job}
+                    onChange={(event) => changeMonitoringJob(event.target.value)}
+                  >
+                    <option value="node">
+                      Agent Linux / Proxmox (CPU, RAM, Storage, Jaringan — port 9100)
+                    </option>
+                    <option value="snmp">
+                      SNMP — disarankan untuk VMware ESXi (CPU, RAM, Datastore, NIC)
+                    </option>
+                    <option value="windows">
+                      Agent Windows / Hyper-V (CPU, RAM, Disk — port 9182)
+                    </option>
+                    <option value="icmp">Cek Online / Offline saja (Ping)</option>
+                  </select>
+                </div>
+              )}
+
+              {NETWORK_PORT_KINDS.has(form.kind) && (
+                <div className={cn(fieldClasses, fieldFullClasses)}>
+                  <label htmlFor="job" className={fieldLabelClasses}>
+                    Tingkat pemantauan
+                  </label>
+                  <select
+                    id="job"
+                    className={inputClasses}
+                    value={form.prometheus_job}
+                    onChange={(event) => changeMonitoringJob(event.target.value)}
+                  >
+                    <option value="icmp">
+                      Mudah — Cek Online / Offline saja (cukup alamat IP, tanpa setting tambahan)
+                    </option>
+                    <option value="snmp">
+                      Lengkap (SNMP) — Pantau kondisi tiap port, trafik kabel, CPU &amp; RAM
+                    </option>
+                  </select>
+                </div>
+              )}
+
+              {form.kind === "other" && (
+                <Notice
+                  compact
+                  title="Pemantauan Ping (ICMP)"
+                  description="Monitora otomatis memeriksa apakah komputer/client ini sedang menyala atau mati menggunakan alamat IP."
                 />
-              ) : (
-                <>
+              )}
+
+              <div className={cn(fieldClasses, fieldFullClasses)}>
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced((v) => !v)}
+                  className="justify-self-start py-0 px-0 text-[12px] font-semibold text-blue-700 bg-transparent border-0 cursor-pointer hover:underline"
+                >
+                  {showAdvanced ? "Sembunyikan target lanjutan" : "Atur target monitoring secara manual (opsional)"}
+                </button>
+                {showAdvanced && (
+                  <div className="mt-2 grid gap-1.5">
+                    <label htmlFor="target" className={fieldLabelClasses}>
+                      Target monitoring
+                    </label>
+                    <input
+                      id="target"
+                      className={inputClasses}
+                      value={form.prometheus_target}
+                      onChange={(event) => setField("prometheus_target", event.target.value)}
+                      placeholder={autoTarget || "192.168.1.1"}
+                    />
+                    <small className={fieldHintClasses}>
+                      Otomatis diisi oleh sistem: <code>{autoTarget || "—"}</code>
+                    </small>
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {form.kind === "cctv" && (
+            <section className={wizardSectionClasses} aria-labelledby="cctv-section-title">
+              <SectionHead
+                id="cctv-section-title"
+                title="Akses kamera CCTV"
+                description="Digunakan untuk memantau apakah stream video kamera aktif."
+              />
+              <div className={wizardSubsectionClasses}>
+                <div className={formGridClasses}>
+                  <div className={cn(fieldClasses, fieldFullClasses)}>
+                    <label htmlFor="stream" className={fieldLabelClasses}>
+                      URL stream RTSP
+                    </label>
+                    <input
+                      id="stream"
+                      className={inputClasses}
+                      required
+                      value={form.stream_url}
+                      onChange={(event) => setField("stream_url", event.target.value)}
+                      placeholder="rtsp://192.168.1.50:554/stream1"
+                    />
+                  </div>
                   <SecretField
-                    id="snmp-user"
-                    label="Username SNMPv3"
+                    id="camera-user"
+                    label="Username kamera (opsional)"
                     value={credential.username}
-                    onChange={(value) =>
-                      setCredential((current) => ({...current, username: value}))
-                    }
+                    onChange={(value) => setCredential((current) => ({...current, username: value}))}
                   />
                   <SecretField
-                    id="snmp-pass"
-                    label="Auth password"
+                    id="camera-password"
+                    label="Password kamera (opsional)"
                     password
                     value={credential.password}
-                    onChange={(value) =>
-                      setCredential((current) => ({...current, password: value}))
-                    }
+                    onChange={(value) => setCredential((current) => ({...current, password: value}))}
                   />
-                  <SecretField
-                    id="privacy-pass"
-                    label="Privacy password"
-                    password
-                    value={credential.privacy_password}
-                    onChange={(value) =>
-                      setCredential((current) => ({...current, privacy_password: value}))
-                    }
-                  />
-                </>
-              )}
-            </div>
-          </div>
-        </section>
-      )}
+                </div>
+              </div>
+            </section>
+          )}
 
-      {testResult && <Notice compact title="Hasil pemeriksaan" description={testResult} />}
+          {form.prometheus_job === "snmp" && (
+            <section className={wizardSectionClasses} aria-labelledby="snmp-section-title">
+              <SectionHead
+                id="snmp-section-title"
+                title="Kredensial SNMP (opsional)"
+                description="Isi community string jika perangkat memakai community khusus selain default."
+              />
+              <div className={wizardSubsectionClasses}>
+                <div className={formGridClasses}>
+                  <div className={fieldClasses}>
+                    <label htmlFor="snmp-kind" className={fieldLabelClasses}>
+                      Versi SNMP
+                    </label>
+                    <select
+                      id="snmp-kind"
+                      className={inputClasses}
+                      value={credential.kind}
+                      onChange={(event) =>
+                        setCredential((current) => ({
+                          ...current,
+                          kind: event.target.value as CredentialSecret["kind"],
+                        }))
+                      }
+                    >
+                      <option value="snmp_v2c">SNMP v2c</option>
+                      <option value="snmp_v3">SNMP v3</option>
+                    </select>
+                  </div>
+                  {credential.kind === "snmp_v2c" ? (
+                    <SecretField
+                      id="community"
+                      label="Community read-only"
+                      password
+                      value={credential.community}
+                      onChange={(value) =>
+                        setCredential((current) => ({...current, community: value}))
+                      }
+                    />
+                  ) : (
+                    <>
+                      <SecretField
+                        id="snmp-user"
+                        label="Username SNMPv3"
+                        value={credential.username}
+                        onChange={(value) =>
+                          setCredential((current) => ({...current, username: value}))
+                        }
+                      />
+                      <SecretField
+                        id="snmp-pass"
+                        label="Auth password"
+                        password
+                        value={credential.password}
+                        onChange={(value) =>
+                          setCredential((current) => ({...current, password: value}))
+                        }
+                      />
+                      <SecretField
+                        id="privacy-pass"
+                        label="Privacy password"
+                        password
+                        value={credential.privacy_password}
+                        onChange={(value) =>
+                          setCredential((current) => ({...current, privacy_password: value}))
+                        }
+                      />
+                    </>
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {testResult && <Notice compact title="Hasil pemeriksaan" description={testResult} />}
+        </>
+      )}
     </div>
   );
 }
@@ -1296,6 +1748,7 @@ function formatLinkSpeed(speedBps: number | null): string {
 }
 
 function defaultMonitoringTarget(address: string, kind: DeviceKind, job?: string): string {
+  if (job === "none") return "not-monitored";
   const clean = address.trim();
   if (!clean) return "";
   const isLinuxExporter = kind === "linux_server" || job === "node";
@@ -1313,11 +1766,12 @@ function syncTargetOnAddressChange(
   kind: DeviceKind,
   job: string,
 ): string {
+  if (job === "none") return "not-monitored";
   const prevClean = prevAddress.trim();
   const nextClean = nextAddress.trim();
   const targetClean = currentTarget.trim();
   const prevDefault = defaultMonitoringTarget(prevClean, kind, job);
-  if (!targetClean || targetClean === prevClean || targetClean === prevDefault) {
+  if (!targetClean || targetClean === "not-monitored" || targetClean === prevClean || targetClean === prevDefault) {
     return defaultMonitoringTarget(nextClean, kind, job);
   }
   if (prevClean && targetClean.startsWith(`${prevClean}:`)) {

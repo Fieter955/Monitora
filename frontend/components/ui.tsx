@@ -271,12 +271,14 @@ export function SectionDividerHeader({
   description,
   countLabel,
   icon = "devices",
+  actions,
   className,
 }: {
   title: string;
   description?: string;
   countLabel?: string;
-  icon?: "devices" | "globe" | "telemetry";
+  icon?: "devices" | "globe" | "telemetry" | "topology";
+  actions?: React.ReactNode;
   className?: string;
 }) {
   return (
@@ -304,11 +306,14 @@ export function SectionDividerHeader({
           )}
         </div>
       </div>
-      {countLabel && (
-        <span className="px-2 py-0.5 rounded-md bg-surface-subtle border border-line text-[12px] font-medium leading-4 text-ink-600 tabular-nums whitespace-nowrap shrink-0">
-          {countLabel}
-        </span>
-      )}
+      <div className="flex items-center gap-2.5 shrink-0">
+        {actions}
+        {countLabel && (
+          <span className="px-2 py-0.5 rounded-md bg-surface-subtle border border-line text-[12px] font-medium leading-4 text-ink-600 tabular-nums whitespace-nowrap shrink-0">
+            {countLabel}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

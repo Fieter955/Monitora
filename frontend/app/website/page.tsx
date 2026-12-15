@@ -17,10 +17,16 @@ import {
 import {WebServiceDrawer} from "@/components/web-service-drawer";
 import {api} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import {HYPERVISOR_OPTIONS, groupByHypervisor} from "@/lib/hypervisor-groups";
+import {
+  HYPERVISOR_OPTIONS,
+  groupByPhysicalHost,
+  hypervisorPlatformLabel,
+} from "@/lib/hypervisor-groups";
 import type {
   Device,
+  DeviceMetric,
   HypervisorFilter,
+  MonitoringSummary,
   ServiceLoadLevel,
   TelemetryServiceCard,
   User,
@@ -47,8 +53,9 @@ function isServiceDevice(device: Device): boolean {
 export default function WebsitePage() {
   const router = useRouter();
   const [devices, setDevices] = useState<Device[]>([]);
+  const [summary, setSummary] = useState<MonitoringSummary | null>(null);
   const [user, setUser] = useState<User | null>(null);
-  const [hypervisor, setHypervisor] = useState<HypervisorFilter>("all");
+  const [hostFilter, setHostFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Device | null | undefined>(undefined);
   const [message, setMessage] = useState("");
@@ -60,6 +67,11 @@ export default function WebsitePage() {
     ]);
     setDevices(deviceData);
     setUser(currentUser);
+    if (currentUser.role === "admin") {
+      api<MonitoringSummary>("/monitoring/summary")
+        .then(setSummary)
+        .catch(() => null);
+    }
   }, []);
 
   useEffect(() => {
@@ -68,15 +80,34 @@ export default function WebsitePage() {
   }, [loadMetadata]);
 
   const isAdmin = user?.role === "admin";
+  const physicalHosts = useMemo(
+    () => devices.filter((d) => d.kind === "hypervisor"),
+    [devices],
+  );
+  const hostMetricsById = useMemo(
+    () => new Map<number, DeviceMetric>(summary?.devices.map((item) => [item.device_id, item])),
+    [summary],
+  );
+
+  const selectedParentDeviceId = hostFilter.startsWith("host:")
+    ? Number(hostFilter.slice(5))
+    : null;
+  const hypervisor: HypervisorFilter =
+    selectedParentDeviceId == null &&
+    (hostFilter === "esxi" || hostFilter === "proxmox" || hostFilter === "other")
+      ? hostFilter
+      : "all";
 
   const endpoint = useMemo(() => {
     if (!user) return null;
     const params = new URLSearchParams({category: "services", range_key: "1h"});
-    if (isAdmin && hypervisor !== "all") {
+    if (isAdmin && selectedParentDeviceId != null) {
+      params.set("parent_device_id", String(selectedParentDeviceId));
+    } else if (isAdmin && hypervisor !== "all") {
       params.set("hypervisor", hypervisor);
     }
     return `/monitoring/telemetry?${params.toString()}`;
-  }, [hypervisor, isAdmin, user]);
+  }, [hypervisor, isAdmin, selectedParentDeviceId, user]);
 
   const {data, loading, refreshing, error, refreshNow} = useLiveTelemetry({
     endpoint,
@@ -97,8 +128,10 @@ export default function WebsitePage() {
 
     for (const dev of devices) {
       if (!isServiceDevice(dev) || seenIds.has(dev.id)) continue;
-      if (isAdmin && hypervisor !== "all") {
-        if (hypervisor === "other" && dev.hypervisor_host) continue;
+      if (isAdmin && selectedParentDeviceId != null) {
+        if (dev.parent_device_id !== selectedParentDeviceId) continue;
+      } else if (isAdmin && hypervisor !== "all") {
+        if (hypervisor === "other" && (dev.hypervisor_host || dev.parent_device_id != null)) continue;
         if (hypervisor !== "other" && dev.hypervisor_host !== hypervisor) continue;
       }
       fallbackCards.push({
@@ -116,6 +149,7 @@ export default function WebsitePage() {
         vm_name: isAdmin ? dev.name : null,
         os_kind: isAdmin ? (dev.kind as TelemetryServiceCard["os_kind"]) : null,
         hypervisor_host: isAdmin ? dev.hypervisor_host : null,
+        parent_device_id: isAdmin ? dev.parent_device_id : null,
         address: isAdmin ? dev.address : null,
         web_url: isAdmin ? dev.web_url : null,
         partitions: [],
@@ -131,16 +165,19 @@ export default function WebsitePage() {
       if (isAdmin && card.vm_name?.toLowerCase().includes(query)) return true;
       return false;
     });
-  }, [data?.services, devices, hypervisor, isAdmin, search]);
+  }, [data?.services, devices, hypervisor, isAdmin, search, selectedParentDeviceId]);
 
-  const shouldGroupByHost = isAdmin && hypervisor === "all";
+  const shouldGroupByHost = isAdmin && hostFilter === "all";
 
   const groupedCards = useMemo(() => {
     if (!shouldGroupByHost) return [];
-    return groupByHypervisor(mergedCards, (card) =>
-      card.os_kind === "website" ? "" : card.hypervisor_host,
+    return groupByPhysicalHost(
+      mergedCards,
+      physicalHosts,
+      (card) => (card.os_kind === "website" ? null : card.parent_device_id),
+      (card) => (card.os_kind === "website" ? "" : card.hypervisor_host),
     );
-  }, [mergedCards, shouldGroupByHost]);
+  }, [mergedCards, physicalHosts, shouldGroupByHost]);
 
   async function archiveWebsite(card: TelemetryServiceCard) {
     if (
@@ -391,14 +428,26 @@ export default function WebsitePage() {
             <select
               className={cn(inputClasses, "w-auto min-w-[180px] bg-surface")}
               aria-label="Filter server induk"
-              value={hypervisor}
-              onChange={(e) => setHypervisor(e.target.value as HypervisorFilter)}
+              value={hostFilter}
+              onChange={(e) => setHostFilter(e.target.value)}
             >
-              {HYPERVISOR_OPTIONS.map((opt) => (
-                <option key={opt.key} value={opt.key}>
-                  {opt.label}
-                </option>
-              ))}
+              <option value="all">Semua server induk</option>
+              {physicalHosts.length > 0 && (
+                <optgroup label="Server Fisik Terdaftar">
+                  {physicalHosts.map((host) => (
+                    <option key={host.id} value={`host:${host.id}`}>
+                      {host.name} ({hypervisorPlatformLabel(host.hypervisor_host)})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="Kelompok Platform">
+                {HYPERVISOR_OPTIONS.filter((opt) => opt.key !== "all").map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           )}
         </div>
@@ -425,19 +474,48 @@ export default function WebsitePage() {
         </section>
       ) : shouldGroupByHost ? (
         <div className="grid gap-8" aria-label="Daftar layanan website per server induk">
-          {groupedCards.map((group) => (
-            <section key={group.meta.key} aria-label={group.meta.label}>
-              <SectionDividerHeader
-                title={group.meta.label}
-                description={group.meta.description}
-                countLabel={`${group.items.length} layanan`}
-                icon={group.meta.key === "other" ? "globe" : "devices"}
-              />
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(310px,1fr))] gap-4">
-                {group.items.map(renderServiceCard)}
-              </div>
-            </section>
-          ))}
+          {groupedCards.map((group) => {
+            const hostMetric = group.hostDevice
+              ? hostMetricsById.get(group.hostDevice.id)
+              : undefined;
+            const hostSummaryText = group.hostDevice
+              ? [
+                  group.description,
+                  hostMetric
+                    ? `Host: ${hostMetric.status === "online" ? "Online" : hostMetric.status === "offline" ? "Offline" : "Menunggu"}`
+                    : null,
+                  hostMetric?.cpu_percent != null ? `CPU ${hostMetric.cpu_percent}%` : null,
+                  hostMetric?.memory_percent != null ? `RAM ${hostMetric.memory_percent}%` : null,
+                  hostMetric?.disk_percent != null ? `Disk ${hostMetric.disk_percent}%` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : group.description;
+
+            return (
+              <section key={group.key} aria-label={group.label}>
+                <SectionDividerHeader
+                  title={group.label}
+                  description={hostSummaryText}
+                  countLabel={`${group.items.length} layanan`}
+                  icon={group.isOther ? "globe" : "devices"}
+                  actions={
+                    group.hostDevice ? (
+                      <Link
+                        href={`/perangkat?device=${group.hostDevice.id}`}
+                        className="text-[12px] font-semibold text-blue-700 no-underline hover:underline"
+                      >
+                        Detail Host →
+                      </Link>
+                    ) : undefined
+                  }
+                />
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(310px,1fr))] gap-4">
+                  {group.items.map(renderServiceCard)}
+                </div>
+              </section>
+            );
+          })}
         </div>
       ) : (
         <section
@@ -451,6 +529,7 @@ export default function WebsitePage() {
       {editing !== undefined && (
         <WebServiceDrawer
           device={editing}
+          physicalHosts={physicalHosts}
           onClose={() => setEditing(undefined)}
           onSaved={async (text) => {
             setEditing(undefined);

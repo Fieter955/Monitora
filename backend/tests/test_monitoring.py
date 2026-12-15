@@ -289,6 +289,13 @@ def test_monitoring_alerts_enriches_web_name_and_matches_ip(admin_client, monkey
     assert created_web.status_code == 201
     web_id = created_web.json()["id"]
 
+    site = admin_client.post(
+        "/api/v1/locations", json={"name": "Kampus Utama", "kind": "site"}
+    ).json()
+    admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Gedung Utama", "kind": "building", "parent_id": site["id"]},
+    )
     created_router = admin_client.post(
         "/api/v1/devices",
         json={
@@ -300,6 +307,8 @@ def test_monitoring_alerts_enriches_web_name_and_matches_ip(admin_client, monkey
             "prometheus_target": "192.168.0.1",
             "web_name": "",
             "web_url": "",
+            "port_count": 8,
+            "uplink_type": "isp",
         },
     )
     assert created_router.status_code == 201

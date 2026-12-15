@@ -240,6 +240,13 @@ def test_viewer_telemetry_blocks_admin_tabs_and_redacts_sensitive_fields(
             "prometheus_target": "10.10.0.11:9100",
         },
     )
+    site = admin_client.post(
+        "/api/v1/locations", json={"name": "Kampus Uji", "kind": "site"}
+    ).json()
+    admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Gedung Uji", "kind": "building", "parent_id": site["id"]},
+    )
     sw = admin_client.post(
         "/api/v1/devices",
         json={
@@ -249,6 +256,8 @@ def test_viewer_telemetry_blocks_admin_tabs_and_redacts_sensitive_fields(
             "location": "Rack 1",
             "prometheus_job": "snmp",
             "prometheus_target": "10.10.0.2",
+            "port_count": 8,
+            "uplink_type": "isp",
         },
     )
     assert sw.status_code == 201
@@ -298,3 +307,59 @@ def test_viewer_telemetry_blocks_admin_tabs_and_redacts_sensitive_fields(
     assert payload["services"][0]["address"] is None
     assert payload["services"][0]["partitions"] == []
     assert payload["panels"][0]["series"][0]["label"] == "SIMPEG"
+
+
+def test_build_aligned_panel_per_device_limit_keeps_every_router_series():
+    from models.device import Device
+
+    spec = PanelQuerySpec(
+        panel_id="network-snmp-traffic",
+        title="Trafik SNMP per Port",
+        subtitle="Top 2 per device",
+        unit="Bps",
+        min_value=0.0,
+        max_value=None,
+        targets=(QueryTargetSpec("rate(ifHCInOctets[2m])"),),
+        max_series=2,
+        per_device_limit=True,
+    )
+    r1 = Device(id=10, name="MikroTik-1", kind="router", address="192.168.0.1", prometheus_target="192.168.0.1")
+    r2 = Device(id=20, name="MikroTik-2", kind="router", address="192.168.0.2", prometheus_target="192.168.0.2")
+    device_map = {"192.168.0.1": r1, "192.168.0.2": r2}
+
+    raw = [
+        (
+            "Masuk · ",
+            [
+                {
+                    "metric": {"instance": "192.168.0.1", "ifName": "ether1"},
+                    "values": [[1000, "900"], [1015, "950"]],
+                },
+                {
+                    "metric": {"instance": "192.168.0.1", "ifName": "ether2"},
+                    "values": [[1000, "800"], [1015, "850"]],
+                },
+                {
+                    "metric": {"instance": "192.168.0.1", "ifName": "ether3"},
+                    "values": [[1000, "700"], [1015, "750"]],
+                },
+                {
+                    "metric": {"instance": "192.168.0.2", "ifName": "ether1"},
+                    "values": [[1000, "50"], [1015, "60"]],
+                },
+            ],
+        )
+    ]
+
+    panel = build_aligned_panel(spec, raw, device_map)
+
+    device_ids = [s.device_id for s in panel.series]
+    assert device_ids.count(10) == 2
+    assert device_ids.count(20) == 1
+    assert [s.label for s in panel.series if s.device_id == 10] == [
+        "Masuk · MikroTik-1 ether1",
+        "Masuk · MikroTik-1 ether2",
+    ]
+    assert [s.label for s in panel.series if s.device_id == 20] == [
+        "Masuk · MikroTik-2 ether1",
+    ]

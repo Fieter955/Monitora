@@ -6,7 +6,7 @@ import {PageHeader} from "@/components/app-shell";
 import {DeviceHealthDrawer} from "@/components/device-health-drawer";
 import {DeviceWizardDrawer, kindLabels} from "@/components/device-wizard-drawer";
 import {Icon} from "@/components/icons";
-import {EmptyState, StatusBadge} from "@/components/status";
+import {EmptyState} from "@/components/status";
 import {
   Notice,
   buttonClasses,
@@ -26,16 +26,11 @@ import {
 } from "@/components/ui";
 import {api} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import type {
-  Device,
-  DeviceMetric,
-  Location,
-  MonitoringSummary,
-  SystemCapabilities,
-  Topology,
-  TopologyNode,
-  User,
-} from "@/lib/types";
+import {hypervisorPlatformLabel} from "@/lib/hypervisor-groups";
+import {locationPathForId} from "@/lib/location-map";
+import type {Device, Location, SystemCapabilities, User} from "@/lib/types";
+
+const NETWORK_PORT_KINDS = new Set(["router", "switch", "access_point", "hub"]);
 
 export default function DevicesPage() {
   const [devices, setDevices] = useState<Device[]>([]);
@@ -46,28 +41,21 @@ export default function DevicesPage() {
   const [message, setMessage] = useState("");
   const [selectedDevice, setSelectedDevice] = useState<Device | null>(null);
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
-  const [summary, setSummary] = useState<MonitoringSummary | null>(null);
-  const [topology, setTopology] = useState<Topology | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async (quiet = false) => {
     if (quiet) setRefreshing(true);
     try {
-      const [deviceData, me, locationData, capabilityData, summaryData, topologyData] =
-        await Promise.all([
-          api<Device[]>("/devices"),
-          api<User>("/auth/me"),
-          api<Location[]>("/locations"),
-          api<SystemCapabilities>("/system/capabilities"),
-          api<MonitoringSummary>("/monitoring/summary").catch(() => null),
-          api<Topology>("/topology").catch(() => null),
-        ]);
+      const [deviceData, me, locationData, capabilityData] = await Promise.all([
+        api<Device[]>("/devices"),
+        api<User>("/auth/me"),
+        api<Location[]>("/locations"),
+        api<SystemCapabilities>("/system/capabilities"),
+      ]);
       setDevices(deviceData);
       setUser(me);
       setLocations(locationData);
       setCapabilities(capabilityData);
-      if (summaryData) setSummary(summaryData);
-      if (topologyData) setTopology(topologyData);
       if (!quiet) {
         const requested = Number(new URLSearchParams(window.location.search).get("device"));
         if (requested) setSelectedDevice(deviceData.find((item) => item.id === requested) ?? null);
@@ -87,14 +75,36 @@ export default function DevicesPage() {
     };
   }, [load]);
 
-  const metricsById = useMemo(
-    () => new Map<number, DeviceMetric>(summary?.devices.map((item) => [item.device_id, item])),
-    [summary],
+  const deviceById = useMemo(
+    () => new Map<number, Device>(devices.map((item) => [item.id, item])),
+    [devices],
   );
-  const topologyById = useMemo(
-    () => new Map<number, TopologyNode>(topology?.nodes.map((node) => [node.id, node])),
-    [topology],
+
+  const usedPortsByDevice = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const item of devices) {
+      if (item.uplink_type === "device" && item.uplink_device_id != null) {
+        counts.set(item.uplink_device_id, (counts.get(item.uplink_device_id) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [devices]);
+
+  const vmCountByHost = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const item of devices) {
+      if (item.parent_device_id != null) {
+        counts.set(item.parent_device_id, (counts.get(item.parent_device_id) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [devices]);
+
+  const hasBuilding = useMemo(
+    () => locations.some((location) => location.kind === "building"),
+    [locations],
   );
+
   const physicalDevices = useMemo(
     () =>
       devices.filter(
@@ -102,7 +112,7 @@ export default function DevicesPage() {
           device.kind !== "website" &&
           !device.web_name &&
           !device.web_url &&
-          !device.hypervisor_host,
+          (device.kind === "hypervisor" || !device.hypervisor_host),
       ),
     [devices],
   );
@@ -110,7 +120,7 @@ export default function DevicesPage() {
   async function remove(device: Device) {
     if (
       !window.confirm(
-        `Arsipkan ${device.name}? Perangkat hilang dari operasi tetapi histori tetap disimpan.`,
+        `Arsipkan ${device.name}? Perangkat hilang dari inventaris & peta tetapi histori tetap disimpan.`,
       )
     ) {
       return;
@@ -150,12 +160,12 @@ export default function DevicesPage() {
       <PageHeader
         eyebrow="Inventaris Fisik"
         title="Perangkat"
-        description="Kelola perangkat jaringan dan server fisik (router, switch, AP, CCTV, server induk)"
+        description="Daftarkan seluruh perangkat fisik jaringan (router, switch, access point, hub, CCTV) serta server fisik penampung VM"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Link className={buttonClasses()} href="/website">
-              <Icon name="globe" />
-              Kelola Website
+            <Link className={buttonClasses()} href="/peta">
+              <Icon name="map" />
+              Buka Peta
             </Link>
             <button
               className={buttonClasses()}
@@ -169,6 +179,12 @@ export default function DevicesPage() {
               <button
                 className={buttonClasses({variant: "primary"})}
                 onClick={() => setEditing(null)}
+                disabled={!hasBuilding}
+                title={
+                  hasBuilding
+                    ? "Daftarkan perangkat fisik baru"
+                    : "Buat minimal satu Gedung di menu Peta terlebih dahulu"
+                }
               >
                 <Icon name="plus" />
                 Tambah perangkat
@@ -177,23 +193,41 @@ export default function DevicesPage() {
           </div>
         }
       />
+
       {message && (
         <Notice role="status" title="Inventaris diperbarui" description={message} />
       )}
+
+      {!loading && !hasBuilding && (
+        <Notice
+          tone="warning"
+          mark="!"
+          title="Peta Gedung belum didefinisikan"
+          description="Perangkat hanya dapat ditambahkan setelah peta memiliki minimal satu Gedung agar perangkat terhubung dengan lokasi dan topologi LAN."
+          action={
+            <Link className={buttonClasses({variant: "primary", size: "sm"})} href="/peta">
+              <Icon name="map" />
+              Buat Gedung di Peta
+            </Link>
+          }
+        />
+      )}
+
       {capabilities?.deployment_profile === "windows_native" && (
         <Notice
           title="Mode Windows native"
           description="Monitoring host, website, ICMP, SNMP, ISP, dan Telemetri aktif"
         />
       )}
+
       <section className={panelClasses} aria-labelledby="device-table-title">
         <div className={panelHeaderClasses}>
           <div>
             <h2 id="device-table-title" className={panelTitleClasses}>
-              Daftar perangkat jaringan & server fisik
+              Daftar perangkat jaringan &amp; server fisik
             </h2>
             <p className={panelSubtitleClasses}>
-              {physicalDevices.length} perangkat fisik dalam inventaris · diperbarui otomatis setiap 30 detik
+              {physicalDevices.length} perangkat fisik terdaftar · sinkron otomatis dengan Peta
             </p>
           </div>
         </div>
@@ -204,7 +238,11 @@ export default function DevicesPage() {
         ) : physicalDevices.length === 0 ? (
           <EmptyState
             title="Inventaris perangkat fisik masih kosong"
-            description="Tambahkan switch, router, AP, CCTV, server fisik, atau komputer client pertama"
+            description={
+              hasBuilding
+                ? "Tambahkan router/MikroTik (yang terhubung ke ISP), switch, hub, access point, atau server fisik"
+                : "Mulai dengan membuat Gedung & Ruangan pada menu Peta terlebih dahulu"
+            }
           />
         ) : (
           <div className={tableWrapClasses}>
@@ -212,10 +250,10 @@ export default function DevicesPage() {
               <thead>
                 <tr>
                   <th className={thClasses}>Perangkat</th>
-                  <th className={thClasses}>Jenis</th>
-                  <th className={thClasses}>Monitoring</th>
+                  <th className={thClasses}>Jenis &amp; Port</th>
+                  <th className={thClasses}>Terhubung Ke</th>
+                  <th className={thClasses}>Pemantauan</th>
                   <th className={thClasses}>Lokasi</th>
-                  <th className={thClasses}>Status</th>
                   {isAdmin && (
                     <th className={thClasses}>
                       <span className="sr-only">Tindakan</span>
@@ -225,94 +263,128 @@ export default function DevicesPage() {
               </thead>
               <tbody>
                 {physicalDevices.map((device) => {
-                  const deviceStatus = resolveDeviceStatus(
-                    device,
-                    metricsById.get(device.id),
-                    topologyById.get(device.id),
-                  );
+                  const uplinkDevice =
+                    device.uplink_type === "device" && device.uplink_device_id != null
+                      ? deviceById.get(device.uplink_device_id)
+                      : undefined;
+                  const usedPorts = usedPortsByDevice.get(device.id) ?? 0;
+                  const hostedVms = vmCountByHost.get(device.id) ?? 0;
+                  const locationPath = device.room_id
+                    ? locationPathForId(device.room_id, locations).join(" · ")
+                    : device.location;
+                  const isNetworkPortDevice = NETWORK_PORT_KINDS.has(device.kind);
+
                   return (
-                  <tr key={device.id} className={tableRowClasses}>
-                    <td className={tdClasses}>
-                      <button
-                        className="group block p-0 text-inherit bg-transparent border-0 text-left cursor-pointer"
-                        onClick={() => setSelectedDevice(device)}
-                      >
-                        <span
-                          className={cn(
-                            tablePrimaryClasses,
-                            "group-hover:text-blue-700 group-hover:underline",
-                          )}
-                        >
-                          {device.name}
-                        </span>
-                        <span className={tableSecondaryClasses}>
-                          {isAdmin
-                            ? [device.web_name, device.asset_tag || device.address]
-                                .filter(Boolean)
-                                .join(" · ")
-                            : device.asset_tag || "Layanan Web"}
-                        </span>
-                      </button>
-                    </td>
-                    <td className={tdClasses}>
-                      <span>{isAdmin ? kindLabels[device.kind] : "Layanan Web"}</span>
-                      {isAdmin && device.hypervisor_host && (
-                        <span className="ml-2 inline-block px-2 py-0.5 rounded-md bg-surface-subtle text-ink-700 text-[12px] font-medium">
-                          {device.hypervisor_host}
-                        </span>
-                      )}
-                    </td>
-                    <td className={tdClasses}>
-                      <span className={tablePrimaryClasses}>
-                        {monitoringLabel(device.monitoring_level)}
-                      </span>
-                      {isAdmin && (
-                        <span className={tableSecondaryClasses}>
-                          {[
-                            Object.keys(device.capabilities).join(", ") || device.prometheus_job,
-                            device.prometheus_target && device.prometheus_target !== "not-monitored"
-                              ? device.prometheus_target
-                              : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </span>
-                      )}
-                    </td>
-                    <td className={tdClasses}>
-                      {device.location || locationName(device.room_id, locations) || "—"}
-                    </td>
-                    <td className={tdClasses}>
-                      <StatusBadge status={deviceStatus.status} label={deviceStatus.label} />
-                    </td>
-                    {isAdmin && (
+                    <tr key={device.id} className={tableRowClasses}>
                       <td className={tdClasses}>
-                        <div className={tableActionsClasses}>
-                          <a
-                            className={iconButtonClasses()}
-                            aria-label={`Cetak label ${device.name}`}
-                            href={`/perangkat/${device.id}/label`}
+                        <button
+                          className="group block p-0 text-inherit bg-transparent border-0 text-left cursor-pointer"
+                          onClick={() => setSelectedDevice(device)}
+                        >
+                          <span
+                            className={cn(
+                              tablePrimaryClasses,
+                              "group-hover:text-blue-700 group-hover:underline",
+                            )}
                           >
-                            <Icon name="external" />
-                          </a>
-                          <button
-                            className={iconButtonClasses()}
-                            aria-label={`Edit ${device.name}`}
-                            onClick={() => setEditing(device)}
-                          >
-                            <Icon name="edit" />
-                          </button>
-                          <button
-                            className={iconButtonClasses()}
-                            aria-label={`Arsipkan ${device.name}`}
-                            onClick={() => void remove(device)}
-                          >
-                            <Icon name="trash" />
-                          </button>
+                            {device.name}
+                          </span>
+                          <span className={tableSecondaryClasses}>
+                            {[
+                              device.asset_tag,
+                              device.prometheus_job === "none"
+                                ? "Tidak dimonitor"
+                                : device.address || "Tanpa IP",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        </button>
+                      </td>
+                      <td className={tdClasses}>
+                        <span className={tablePrimaryClasses}>
+                          {kindLabels[device.kind] ?? device.kind}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                          {device.kind === "hypervisor" && (
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[11px] font-semibold">
+                              {hypervisorPlatformLabel(device.hypervisor_host)}
+                              {hostedVms > 0 ? ` · ${hostedVms} VM` : ""}
+                            </span>
+                          )}
+                          {isNetworkPortDevice && device.port_count != null && (
+                            <span
+                              className={cn(
+                                "inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold tabular-nums",
+                                usedPorts >= device.port_count
+                                  ? "bg-warning-bg text-warning"
+                                  : "bg-surface-subtle text-ink-700",
+                              )}
+                            >
+                              {usedPorts}/{device.port_count} port terpakai
+                            </span>
+                          )}
                         </div>
                       </td>
-                    )}
-                  </tr>
+                      <td className={tdClasses}>
+                        {device.uplink_type === "isp" ? (
+                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[12px] font-semibold">
+                            ISP (Internet Utama)
+                          </span>
+                        ) : uplinkDevice ? (
+                          <div>
+                            <span className={tablePrimaryClasses}>{uplinkDevice.name}</span>
+                            <span className={tableSecondaryClasses}>
+                              {device.uplink_port_number
+                                ? `Port ${device.uplink_port_number}`
+                                : "Terhubung"}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-ink-500 text-[12.5px]">Belum dihubungkan</span>
+                        )}
+                      </td>
+                      <td className={tdClasses}>
+                        <span className={tablePrimaryClasses}>
+                          {monitoringMethodLabel(device)}
+                        </span>
+                        {device.prometheus_job !== "none" &&
+                          device.prometheus_target &&
+                          device.prometheus_target !== "not-monitored" && (
+                            <span className={tableSecondaryClasses}>
+                              {device.prometheus_target}
+                            </span>
+                          )}
+                      </td>
+                      <td className={tdClasses}>{locationPath || "Belum dipetakan"}</td>
+                      {isAdmin && (
+                        <td className={tdClasses}>
+                          <div className={tableActionsClasses}>
+                            <a
+                              className={iconButtonClasses()}
+                              aria-label={`Cetak label ${device.name}`}
+                              href={`/perangkat/${device.id}/label`}
+                            >
+                              <Icon name="external" />
+                            </a>
+                            <button
+                              className={iconButtonClasses()}
+                              aria-label={`Edit ${device.name}`}
+                              onClick={() => setEditing(device)}
+                            >
+                              <Icon name="edit" />
+                            </button>
+                            <button
+                              className={iconButtonClasses()}
+                              aria-label={`Arsipkan ${device.name}`}
+                              onClick={() => void remove(device)}
+                            >
+                              <Icon name="trash" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
                   );
                 })}
               </tbody>
@@ -320,11 +392,19 @@ export default function DevicesPage() {
           </div>
         )}
       </section>
-      <DeviceHealthDrawer device={selectedDevice} onClose={() => setSelectedDevice(null)} />
+
+      <DeviceHealthDrawer
+        device={selectedDevice}
+        allDevices={devices}
+        onSelectDevice={(next) => setSelectedDevice(next)}
+        onClose={() => setSelectedDevice(null)}
+      />
+
       {editing !== undefined && (
         <DeviceWizardDrawer
           device={editing}
           locations={locations}
+          allDevices={devices}
           onClose={() => setEditing(undefined)}
           onSaved={async (text) => {
             setEditing(undefined);
@@ -337,38 +417,12 @@ export default function DevicesPage() {
   );
 }
 
-function locationName(id: number | null, locations: Location[]) {
-  return id ? locations.find((item) => item.id === id)?.name : "";
-}
-
-function monitoringLabel(level: string) {
-  return level === "full"
-    ? "Jaringan lengkap"
-    : level === "stream"
-      ? "Online + stream"
-      : level === "limited"
-        ? "Terbatas"
-        : "Dasar";
-}
-
-function resolveDeviceStatus(
-  device: Device,
-  metric?: DeviceMetric,
-  node?: TopologyNode,
-): {status: string; label?: string} {
-  if (!device.is_active) {
-    return {status: "unknown", label: "Dinonaktifkan"};
-  }
-  if (metric?.status === "offline") {
-    return {status: "offline"};
-  }
-  if (metric?.status === "online") {
-    if (node?.status === "critical") return {status: "critical", label: "Bermasalah"};
-    if (node?.status === "warning") return {status: "warning", label: "Perlu perhatian"};
-    return {status: "online"};
-  }
-  if (node?.status === "healthy") return {status: "online"};
-  if (node?.status === "warning") return {status: "warning", label: "Perlu perhatian"};
-  if (node?.status === "critical") return {status: "offline"};
-  return {status: "unknown"};
+function monitoringMethodLabel(device: Device): string {
+  if (device.prometheus_job === "none") return "Tidak dimonitor";
+  if (device.prometheus_job === "icmp") return "Online/Offline (Ping)";
+  if (device.prometheus_job === "snmp") return "SNMP Lengkap";
+  if (device.prometheus_job === "node") return "Agent Linux / Proxmox";
+  if (device.prometheus_job === "windows") return "Agent Windows";
+  if (device.prometheus_job === "cctv") return "Stream RTSP CCTV";
+  return device.prometheus_job;
 }

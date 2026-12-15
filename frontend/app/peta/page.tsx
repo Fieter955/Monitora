@@ -4,7 +4,9 @@ import Link from "next/link";
 import {FormEvent, useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {PageHeader} from "@/components/app-shell";
 import {DeviceHealthDrawer} from "@/components/device-health-drawer";
+import {DeviceWizardDrawer} from "@/components/device-wizard-drawer";
 import {Icon} from "@/components/icons";
+import {EditUplinkModal} from "@/components/peta/edit-uplink-modal";
 import {DeviceGlyph, FloorplanCanvas} from "@/components/peta/floorplan-canvas";
 import {LocationSwitcher} from "@/components/peta/location-switcher";
 import {MapBuilder} from "@/components/peta/map-builder";
@@ -29,7 +31,6 @@ import {
   formErrorClasses,
   iconButtonClasses,
   inputClasses,
-  liveToggleClasses,
   mutedClasses,
   panelClasses,
   segmentedItemClasses,
@@ -40,6 +41,7 @@ import {cn} from "@/lib/cn";
 import {
   classifyFloorEdges,
   computeLocationHealth,
+  computeSiteBackboneEdges,
   descendantsOf,
   findAncestorByKind,
   findMapFloorLocation,
@@ -62,6 +64,8 @@ import type {
   MapElement,
   MapLayout,
   ProblemLocator,
+  RoomMergeResult,
+  RoomSplitResult,
   Topology,
   User,
 } from "@/lib/types";
@@ -98,9 +102,17 @@ export default function ProblemLocatorPage() {
   const [placingIds, setPlacingIds] = useState<number[]>([]);
   const [placementGroup, setPlacementGroup] = useState("");
   const [managing, setManaging] = useState(false);
+  const [editMode, setEditMode] = useState(false);
   const [designMode, setDesignMode] = useState(false);
   const [designDirty, setDesignDirty] = useState(false);
-  const [showConnections, setShowConnections] = useState(true);
+  const [showConnections, setShowConnections] = useState(false);
+  const [addingDevice, setAddingDevice] = useState(false);
+  const [wizardState, setWizardState] = useState<{
+    device: Device | null;
+    defaultRoomId?: number | null;
+    defaultCoords?: {x: number; y: number} | null;
+  } | null>(null);
+  const [editingUplinkDevice, setEditingUplinkDevice] = useState<Device | null>(null);
   const [zoom, setZoom] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [message, setMessage] = useState("");
@@ -139,11 +151,11 @@ export default function ProblemLocatorPage() {
       setInspectorOpen(true);
     } else {
       initializedUrlRef.current = true;
-      const preferredFloor =
-        locationData.find((item) => item.kind === "floor") ??
+      const preferredSite =
         locationData.find((item) => item.kind === "site") ??
+        locationData.find((item) => item.kind === "floor") ??
         locationData[0];
-      setSelectedLocation((current) => current ?? preferredFloor?.id ?? null);
+      setSelectedLocation((current) => current ?? preferredSite?.id ?? null);
       if (requestedDevice) {
         setSelectedDevice(requestedDevice);
       }
@@ -160,17 +172,17 @@ export default function ProblemLocatorPage() {
   }, [load]);
 
   useEffect(() => {
-    if (!isFullscreen) return;
+    if (!isFullscreen && !designMode) return;
     document.body.classList.add("overflow-hidden");
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setIsFullscreen(false);
+      if (event.key === "Escape" && isFullscreen) setIsFullscreen(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       document.body.classList.remove("overflow-hidden");
     };
-  }, [isFullscreen]);
+  }, [isFullscreen, designMode]);
 
   const orderedLocations = useMemo(() => orderLocations(locations), [locations]);
   const statusById = useMemo(
@@ -230,6 +242,17 @@ export default function ProblemLocatorPage() {
     );
   }, [activeCanvasLocation, locations, devices, markers, topology, statusById]);
 
+  const siteBackboneEdges = useMemo(() => {
+    if (!activeCanvasLocation || activeCanvasLocation.kind !== "site" || !topology) return [];
+    return computeSiteBackboneEdges(
+      activeCanvasLocation.id,
+      locations,
+      devices,
+      topology.edges,
+      statusById,
+    );
+  }, [activeCanvasLocation, locations, devices, topology, statusById]);
+
   const locationHealthById = useMemo(() => {
     const map = new Map<number, LocationHealthSummary>();
     for (const loc of locations) {
@@ -258,6 +281,11 @@ export default function ProblemLocatorPage() {
 
   function selectLocation(locationId: number) {
     if (locationId === selectedLocation) return;
+    const target = locations.find((item) => item.id === locationId);
+    const targetKind =
+      target?.kind === "room"
+        ? (findAncestorByKind(target.id, "floor", locations)?.kind ?? target.kind)
+        : target?.kind;
     if (designMode) {
       if (
         designDirty &&
@@ -265,18 +293,31 @@ export default function ProblemLocatorPage() {
       ) {
         return;
       }
-      const target = locations.find((item) => item.id === locationId);
-      const targetKind =
-        target?.kind === "room"
-          ? (findAncestorByKind(target.id, "floor", locations)?.kind ?? target.kind)
-          : target?.kind;
       setDesignDirty(false);
-      setDesignMode(targetKind === "floor" || targetKind === "site");
+      setDesignMode(editMode && targetKind === "site");
+    } else if (editMode && targetKind === "site") {
+      setDesignMode(true);
     }
+    setAddingDevice(false);
     setSelectedLocation(locationId);
     setSelectedDevice(null);
     setSelectedMarker(null);
     setZoom(1);
+  }
+
+  async function archiveDeviceFromMap(target: Device) {
+    if (
+      !window.confirm(
+        `Arsipkan ${target.name}? Perangkat akan dihapus dari Peta dan menu Perangkat.`,
+      )
+    ) {
+      return;
+    }
+    await api(`/devices/${target.id}`, {method: "DELETE"});
+    setSelectedDevice(null);
+    setInspectorOpen(false);
+    setMessage(`${target.name} telah diarsipkan dari Peta & daftar Perangkat.`);
+    await load();
   }
 
   function focusDevice(device: Device) {
@@ -450,6 +491,84 @@ export default function ProblemLocatorPage() {
     return created;
   }
 
+  async function renameChildLocationFromBuilder(locationId: number, name: string) {
+    await api<Location>(`/locations/${locationId}`, {
+      method: "PATCH",
+      body: JSON.stringify({name}),
+    });
+    await load();
+  }
+
+  async function deleteChildLocationFromBuilder(location: Location) {
+    await api(`/locations/${location.id}`, {method: "DELETE"});
+    await load();
+  }
+
+  async function splitRoomFromBuilder(params: {
+    roomId: number;
+    originalName: string;
+    newRoomName: string;
+    moveDeviceIds: number[];
+    buildNextElements: (newRoomId: number) => MapElement[];
+    gridSize: number;
+  }) {
+    if (!activeCanvasLocation) return;
+    const splitRes = await api<RoomSplitResult>(`/locations/${params.roomId}/split`, {
+      method: "POST",
+      body: JSON.stringify({
+        new_room_name: params.newRoomName,
+        rename_original: params.originalName,
+        move_device_ids: params.moveDeviceIds,
+      }),
+    });
+    const nextElements = params.buildNextElements(splitRes.new_room.id);
+    await api<MapLayout>(`/locations/${activeCanvasLocation.id}/layout`, {
+      method: "PUT",
+      body: JSON.stringify({
+        canvas_width: 1600,
+        canvas_height: 1000,
+        grid_size: params.gridSize,
+        elements: nextElements,
+      }),
+    });
+    setDesignDirty(false);
+    setMessage(
+      `Ruangan disekat menjadi ${splitRes.original_room.name} & ${splitRes.new_room.name} (${splitRes.moved_device_count} perangkat dipindah).`,
+    );
+    await load();
+  }
+
+  async function mergeRoomsFromBuilder(params: {
+    targetRoomId: number;
+    sourceRoomId: number;
+    mergedName: string;
+    nextElements: MapElement[];
+    gridSize: number;
+  }) {
+    if (!activeCanvasLocation) return;
+    const mergeRes = await api<RoomMergeResult>(`/locations/${params.targetRoomId}/merge`, {
+      method: "POST",
+      body: JSON.stringify({
+        source_room_id: params.sourceRoomId,
+        merged_name: params.mergedName,
+      }),
+    });
+    await api<MapLayout>(`/locations/${activeCanvasLocation.id}/layout`, {
+      method: "PUT",
+      body: JSON.stringify({
+        canvas_width: 1600,
+        canvas_height: 1000,
+        grid_size: params.gridSize,
+        elements: params.nextElements,
+      }),
+    });
+    setDesignDirty(false);
+    setMessage(
+      `Ruangan digabung menjadi ${mergeRes.merged_room.name} (${mergeRes.moved_device_count} perangkat dipindahkan).`,
+    );
+    await load();
+  }
+
   const canDesignCurrentLocation =
     user?.role === "admin" &&
     activeCanvasLocation != null &&
@@ -493,7 +612,45 @@ export default function ProblemLocatorPage() {
         description="Lacak perangkat bermasalah pada peta ruangan dan gedung. Klik perangkat untuk melihat detail dan tindakan"
         actions={
           user?.role === "admin" ? (
-            <>
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                className={segmentedTrackClasses}
+                role="group"
+                aria-label="Mode peta"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (
+                      designMode &&
+                      designDirty &&
+                      !window.confirm("Batalkan perubahan tata letak peta yang belum disimpan?")
+                    ) {
+                      return;
+                    }
+                    setEditMode(false);
+                    setDesignMode(false);
+                    setDesignDirty(false);
+                    setAddingDevice(false);
+                  }}
+                  className={segmentedItemClasses(!editMode)}
+                >
+                  Mode Lihat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditMode(true);
+                    if (activeCanvasLocation?.kind === "site") {
+                      setDesignMode(true);
+                    }
+                  }}
+                  className={segmentedItemClasses(editMode)}
+                >
+                  <Icon name="edit" />
+                  Mode Edit
+                </button>
+              </div>
               <button
                 type="button"
                 className={buttonClasses()}
@@ -501,19 +658,7 @@ export default function ProblemLocatorPage() {
               >
                 Kelola lokasi
               </button>
-              {canDesignCurrentLocation && (
-                <button
-                  type="button"
-                  className={buttonClasses({
-                    variant: designMode ? "primary" : "default",
-                  })}
-                  onClick={() => setDesignMode((current) => !current)}
-                >
-                  <Icon name="edit" />
-                  {designMode ? "Kembali ke Pantau" : "Desain Peta"}
-                </button>
-              )}
-            </>
+            </div>
           ) : undefined
         }
       />
@@ -574,17 +719,32 @@ export default function ProblemLocatorPage() {
 
       {designMode && canDesignCurrentLocation && activeCanvasLocation ? (
         <MapBuilder
-          key={activeCanvasLocation.id}
+          key={`${activeCanvasLocation.id}-${savedLayout?.updated_at ?? "draft"}`}
           targetLocation={activeCanvasLocation}
           locations={locations}
+          layouts={layouts}
+          devices={visibleDevices}
+          markers={markers}
+          intraEdges={intraEdges}
+          siteBackboneEdges={siteBackboneEdges}
           initialElements={activeElements}
           initialGridSize={savedLayout?.grid_size ?? 2}
+          showLanConnections={showConnections}
+          onToggleLanConnections={() => setShowConnections((value) => !value)}
           onDirtyChange={setDesignDirty}
           onCancel={() => {
             setDesignDirty(false);
             setDesignMode(false);
+            if (activeCanvasLocation.kind === "site") {
+              setEditMode(false);
+            }
           }}
+          onSwitchLocation={(id) => selectLocation(id)}
           onCreateChildLocation={createChildLocationFromBuilder}
+          onRenameChildLocation={renameChildLocationFromBuilder}
+          onDeleteChildLocation={deleteChildLocationFromBuilder}
+          onSplitRoom={splitRoomFromBuilder}
+          onMergeRooms={mergeRoomsFromBuilder}
           onSave={saveMapDesign}
         />
       ) : (
@@ -609,24 +769,79 @@ export default function ProblemLocatorPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {hasFloorMap && (
-                <>
+              {(activeCanvasLocation?.kind === "site" || hasFloorMap) && (
+                <div
+                  className={segmentedTrackClasses}
+                  role="group"
+                  aria-label="Lapisan tampilan peta"
+                >
                   <button
                     type="button"
-                    aria-pressed={showConnections}
-                    onClick={() => setShowConnections((value) => !value)}
-                    className={liveToggleClasses(showConnections, "h-8 px-2.5 text-[12px]")}
+                    onClick={() => setShowConnections(false)}
+                    className={segmentedItemClasses(!showConnections, "h-7 text-[12px]")}
+                  >
+                    Lihat Peta
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowConnections(true)}
+                    className={segmentedItemClasses(
+                      showConnections,
+                      cn("h-7 text-[12px]", showConnections && "text-red-700"),
+                    )}
                   >
                     <span
                       className={cn(
                         "size-2 rounded-full shrink-0",
-                        showConnections ? "bg-blue-600" : "bg-ink-500/50",
+                        showConnections ? "bg-red-600" : "bg-ink-500/40",
                       )}
                       aria-hidden="true"
                     />
-                    Koneksi
+                    Jaringan LAN
                   </button>
+                </div>
+              )}
 
+              {editMode && user?.role === "admin" && hasFloorMap && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setAddingDevice((current) => !current)}
+                    className={buttonClasses(
+                      {variant: addingDevice ? "primary" : "default", size: "sm"},
+                      "h-8 px-2.5 text-[12px]",
+                    )}
+                  >
+                    <Icon name="plus" />
+                    {addingDevice ? "Klik ruangan pada peta…" : "Tambah perangkat"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingDevice(false);
+                      setDesignMode(true);
+                    }}
+                    className={buttonClasses({size: "sm"}, "h-8 px-2.5 text-[12px]")}
+                  >
+                    <Icon name="edit" />
+                    Geser / Desain Ruangan
+                  </button>
+                </>
+              )}
+
+              {editMode && user?.role === "admin" && activeCanvasLocation?.kind === "site" && (
+                <button
+                  type="button"
+                  onClick={() => setDesignMode(true)}
+                  className={buttonClasses({variant: "primary", size: "sm"}, "h-8 px-2.5 text-[12px]")}
+                >
+                  <Icon name="edit" />
+                  Geser / Desain Gedung
+                </button>
+              )}
+
+              {hasFloorMap && (
+                <>
                   <div
                     className="flex items-center border border-line-strong rounded-lg overflow-hidden bg-surface"
                     aria-label="Kontrol zoom denah"
@@ -694,6 +909,36 @@ export default function ProblemLocatorPage() {
             </div>
           </div>
 
+          {addingDevice && hasFloorMap && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-blue-50 border-b border-[#c6e0ef] text-blue-700 text-[12px] font-bold shrink-0">
+              <span>
+                Klik ruangan pada peta untuk menambahkan perangkat baru langsung di titik tersebut.
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddingDevice(false);
+                    const firstRoom = locations.find(
+                      (loc) => loc.kind === "room" && visibleIds.has(loc.id),
+                    );
+                    setWizardState({device: null, defaultRoomId: firstRoom?.id ?? null});
+                  }}
+                  className="px-2 py-0.5 rounded bg-blue-700 border border-blue-700 text-white text-[11px] font-bold cursor-pointer hover:bg-blue-800"
+                >
+                  Buka form langsung
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddingDevice(false)}
+                  className="px-2 py-0.5 rounded bg-white border border-[#9dc7e3] text-navy-900 text-[11px] font-bold cursor-pointer hover:bg-blue-100"
+                >
+                  Batal
+                </button>
+              </div>
+            </div>
+          )}
+
           {placingIds.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-blue-50 border-b border-[#c6e0ef] text-blue-700 text-[12px] font-bold shrink-0">
               <span>
@@ -723,6 +968,7 @@ export default function ProblemLocatorPage() {
                 edges={topology?.edges ?? []}
                 statusById={statusById}
                 isAdmin={user?.role === "admin"}
+                showConnections={showConnections}
                 onSelectLocation={(id) => selectLocation(id)}
               />
             ) : activeCanvasLocation?.kind === "building" ? (
@@ -752,7 +998,8 @@ export default function ProblemLocatorPage() {
                   locationHealthById={locationHealthById}
                   selectedDeviceId={selectedDevice?.id ?? null}
                   placingCount={placingIds.length}
-                  isAdmin={user?.role === "admin"}
+                  addingDevice={addingDevice}
+                  isAdmin={user?.role === "admin" && editMode}
                   showConnections={showConnections}
                   zoom={zoom}
                   hideToolbar
@@ -760,6 +1007,17 @@ export default function ProblemLocatorPage() {
                   onZoomChange={setZoom}
                   onToggleConnections={() => setShowConnections((value) => !value)}
                   onPlace={(x, y) => void place(x, y)}
+                  onAddDeviceAt={(x, y, roomLocationId) => {
+                    setAddingDevice(false);
+                    setWizardState({
+                      device: null,
+                      defaultRoomId: roomLocationId,
+                      defaultCoords: {
+                        x: Number(x.toFixed(2)),
+                        y: Number(y.toFixed(2)),
+                      },
+                    });
+                  }}
                   onMoveDevice={(id, x, y, rackLabel) => void moveDevice(id, x, y, rackLabel)}
                   onRequestMoveDeviceRoom={(device, targetRoom, x, y, suggestedRackLabel) => {
                     setMoveError("");
@@ -811,11 +1069,13 @@ export default function ProblemLocatorPage() {
                 Bermasalah
               </span>
               <span>
-                <i className="w-4 h-[2px] bg-blue-600" />
-                Jalur intra-lantai
+                <i className="w-4 h-[2.5px] bg-red-600" />
+                Kabel LAN (Mode Jaringan LAN)
               </span>
               <span>Klik perangkat untuk detail &amp; tindakan</span>
-              {user?.role === "admin" && <span>Seret perangkat ke ruangan lain untuk pindah lokasi</span>}
+              {user?.role === "admin" && editMode && (
+                <span>Mode Edit aktif: seret perangkat ke ruangan lain atau ubah kabel LAN</span>
+              )}
             </div>
           )}
         </section>
@@ -941,7 +1201,21 @@ export default function ProblemLocatorPage() {
                           Alamat IP
                         </dt>
                         <dd className="m-0 mt-0.5 text-[13px] font-medium font-mono tabular-nums text-ink-900 break-all">
-                          {selectedDevice.address}
+                          {selectedDevice.prometheus_job === "none"
+                            ? "Tidak dimonitor"
+                            : selectedDevice.address || "—"}
+                        </dd>
+                      </div>
+                      <div className="min-w-0 col-span-2">
+                        <dt className="text-[11px] font-medium text-ink-500">
+                          Terhubung ke (Kabel LAN)
+                        </dt>
+                        <dd className="m-0 mt-0.5 text-[13px] font-medium text-ink-900 break-words">
+                          {selectedDevice.uplink_type === "isp"
+                            ? "ISP (Internet Utama)"
+                            : selectedDevice.uplink_type === "device" && selectedDevice.uplink_device_id
+                              ? `${devices.find((d) => d.id === selectedDevice.uplink_device_id)?.name ?? "Perangkat"}${selectedDevice.uplink_port_number ? ` · Port ${selectedDevice.uplink_port_number}` : ""}`
+                              : "Belum dihubungkan"}
                         </dd>
                       </div>
                       <div className="min-w-0">
@@ -1059,14 +1333,38 @@ export default function ProblemLocatorPage() {
                       >
                         Buka detail kondisi
                       </button>
-                      {/* Fitur /topologi dinonaktifkan sementara di frontend (lihat GEMINI.md). */}
-                      {/* <Link
-                        className={buttonClasses({size: "sm"}, "w-full text-[12px]")}
-                        href={`/topologi?device=${selectedDevice.id}&scope=path`}
-                      >
-                        <Icon name="topology" className="size-4" />
-                        Lihat jalur
-                      </Link> */}
+                      {user?.role === "admin" && (
+                        <>
+                          <button
+                            type="button"
+                            className={buttonClasses({size: "sm"}, "w-full text-[12px]")}
+                            onClick={() => setEditingUplinkDevice(selectedDevice)}
+                          >
+                            Ubah Kabel LAN &amp; Port
+                          </button>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              className={buttonClasses({size: "sm"}, "w-full text-[12px]")}
+                              onClick={() => setWizardState({device: selectedDevice})}
+                            >
+                              <Icon name="edit" />
+                              Edit perangkat
+                            </button>
+                            <button
+                              type="button"
+                              className={buttonClasses(
+                                {size: "sm"},
+                                "w-full text-[12px] text-danger border-[#efbdb8] hover:bg-danger-bg",
+                              )}
+                              onClick={() => void archiveDeviceFromMap(selectedDevice)}
+                            >
+                              <Icon name="trash" />
+                              Hapus perangkat
+                            </button>
+                          </div>
+                        </>
+                      )}
                     </div>
 
                     {user?.role === "admin" &&
@@ -1275,7 +1573,43 @@ export default function ProblemLocatorPage() {
         </>
       )}
 
-      <DeviceHealthDrawer device={drawerDevice} onClose={() => setDrawerDevice(null)} />
+      <DeviceHealthDrawer
+        device={drawerDevice}
+        allDevices={devices}
+        onSelectDevice={(next) => setDrawerDevice(next)}
+        onClose={() => setDrawerDevice(null)}
+      />
+
+      {wizardState && (
+        <DeviceWizardDrawer
+          device={wizardState.device}
+          locations={locations}
+          allDevices={devices}
+          defaultRoomId={wizardState.defaultRoomId}
+          defaultCoords={wizardState.defaultCoords}
+          onClose={() => setWizardState(null)}
+          onSaved={async (text, saved) => {
+            setWizardState(null);
+            setMessage(text);
+            if (saved) setSelectedDevice(saved);
+            await load();
+          }}
+        />
+      )}
+
+      {editingUplinkDevice && (
+        <EditUplinkModal
+          device={editingUplinkDevice}
+          allDevices={devices}
+          onClose={() => setEditingUplinkDevice(null)}
+          onSaved={async (updated) => {
+            setEditingUplinkDevice(null);
+            setSelectedDevice(updated);
+            setMessage(`Kabel LAN ${updated.name} diperbarui.`);
+            await load();
+          }}
+        />
+      )}
 
       {pendingMove && (
         <MoveDeviceRoomModal

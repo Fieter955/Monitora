@@ -20,15 +20,11 @@ const statusDotClasses: Record<HealthStatus, string> = {
   unknown: "bg-ink-500",
 };
 
-const backboneColors: Record<HealthStatus, string> = {
-  healthy: "#1261a0",
-  warning: "#c37816",
-  critical: "#b42318",
-  unknown: "#6d7b87",
-};
-
 /**
- * Tampilan level Site: denah kompleks 2D berbasis vektor antar-gedung beserta backbone jaringan.
+ * Tampilan level Site: denah kompleks 2D berbasis vektor antar-gedung.
+ * - Hover list lantai muncul otomatis hanya bila gedung memiliki > 1 lantai.
+ * - Gedung dengan <= 1 lantai langsung masuk saat diklik tanpa daftar hover.
+ * - Mode Jaringan LAN meredupkan peta dan menyorot garis kabel LAN merah titik-ke-titik.
  */
 export function SitePlanView({
   site,
@@ -39,6 +35,7 @@ export function SitePlanView({
   edges,
   statusById,
   isAdmin,
+  showConnections = false,
   onSelectLocation,
 }: {
   site: Location;
@@ -49,9 +46,11 @@ export function SitePlanView({
   edges: TopologyEdge[];
   statusById: Map<number, HealthStatus>;
   isAdmin: boolean;
+  showConnections?: boolean;
   onSelectLocation: (id: number) => void;
 }) {
   const [stageSize, setStageSize] = useState({width: 0, height: 0});
+  const [hoveredBuildingId, setHoveredBuildingId] = useState<number | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
 
   const ordered = useMemo(() => orderLocations(locations), [locations]);
@@ -117,7 +116,7 @@ export function SitePlanView({
           title="Belum ada gedung di site ini"
           description={
             isAdmin
-              ? "Klik Desain Peta untuk menambahkan gedung, jalan, parkir, dan gerbang secara visual."
+              ? "Pilih Mode Edit untuk menambahkan gedung, jalan, parkir, dan gerbang secara visual."
               : "Admin dapat menyusun tata letak gedung pada Site Plan."
           }
         />
@@ -132,12 +131,22 @@ export function SitePlanView({
   return (
     <div className="p-3 max-[620px]:p-2 grid gap-3">
       <p className="m-0 text-[12px] text-ink-500">
-        {buildings.length} gedung · {backboneEdges.length} kelompok jalur antar-gedung
+        {buildings.length} gedung · {backboneEdges.length} kelompok jalur antar-gedung · arahkan kursor ke gedung bertingkat untuk memilih lantai
       </p>
 
-      <div className="overflow-auto bg-[#edf1f3] border border-line-strong rounded-[6px]">
+      <div
+        className={cn(
+          "overflow-auto border border-line-strong rounded-[6px] transition-colors duration-200",
+          showConnections ? "bg-[#e3e7eb]" : "bg-[#edf1f3]",
+        )}
+      >
         <div ref={stageRef} className="relative w-full aspect-[16/10] select-none">
-          <div className="absolute inset-0">
+          <div
+            className={cn(
+              "absolute inset-0 transition-all duration-200",
+              showConnections && "opacity-35 grayscale-[45%]",
+            )}
+          >
             <MapElementsSvg
               elements={elements}
               locationHealthById={locationHealthById}
@@ -150,7 +159,7 @@ export function SitePlanView({
             />
           </div>
 
-          {stageSize.width > 0 && stageSize.height > 0 && backboneEdges.length > 0 && (
+          {showConnections && stageSize.width > 0 && stageSize.height > 0 && backboneEdges.length > 0 && (
             <svg
               width={stageSize.width}
               height={stageSize.height}
@@ -168,11 +177,10 @@ export function SitePlanView({
                 const y2 = (posB.y / 100) * stageSize.height;
                 const mx = (x1 + x2) / 2;
                 const my = (y1 + y2) / 2;
-                const color = edge.activeCount === 0 ? "#b42318" : backboneColors[edge.status];
                 const label =
                   edge.maxUtilization != null
-                    ? `${edge.links.length} jalur · ${edge.maxUtilization}%`
-                    : `${edge.links.length} jalur antar-gedung`;
+                    ? `${edge.links.length} kabel LAN · ${edge.maxUtilization}%`
+                    : `${edge.links.length} kabel LAN antar-gedung`;
 
                 return (
                   <g key={edge.key}>
@@ -181,14 +189,17 @@ export function SitePlanView({
                       y1={y1}
                       x2={x2}
                       y2={y2}
-                      stroke={color}
+                      stroke="#dc2626"
                       strokeWidth={3.5}
                       strokeDasharray={edge.activeCount === 0 ? "6 5" : undefined}
+                      strokeLinecap="round"
                     />
+                    <circle cx={x1} cy={y1} r={4} fill="#dc2626" />
+                    <circle cx={x2} cy={y2} r={4} fill="#dc2626" />
                     <text
                       x={mx}
                       y={my - 8}
-                      className="fill-ink-900 text-[11px] font-extrabold [text-anchor:middle] [paint-order:stroke] stroke-white stroke-[5px]"
+                      className="fill-[#991b1b] text-[11px] font-extrabold [text-anchor:middle] [paint-order:stroke] stroke-white stroke-[5px]"
                     >
                       {label}
                     </text>
@@ -207,67 +218,100 @@ export function SitePlanView({
             const floors = ordered.filter(
               (item) => item.kind === "floor" && item.parent_id === building.id,
             );
+            const isMultiFloor = floors.length > 1;
+            const isHovered = hoveredBuildingId === building.id;
+
             return (
               <div
                 key={el.id}
+                onMouseEnter={() => {
+                  if (isMultiFloor) setHoveredBuildingId(building.id);
+                }}
+                onMouseLeave={() => {
+                  setHoveredBuildingId((curr) => (curr === building.id ? null : curr));
+                }}
                 style={{
                   left: `${el.x + el.width / 2}%`,
                   top: `${el.y + el.height / 2}%`,
                 }}
-                className="absolute z-[3] -translate-x-1/2 -translate-y-1/2 w-[min(215px,90%)] bg-white/[0.95] border border-line-strong rounded-[8px] shadow-[0_8px_22px_rgba(8,36,61,0.14)] p-2.5 grid gap-1.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openBuilding(building)}
-                    className="text-left bg-transparent border-0 p-0 cursor-pointer hover:text-blue-700"
-                  >
-                    <strong className="block text-[13.5px] font-extrabold leading-[1.2]">
-                      {building.name}
-                    </strong>
-                    <small className="block text-[11px] text-ink-500 mt-[2px]">
-                      {health.total} perangkat · {health.problemCount} gangguan
-                    </small>
-                  </button>
-                  <StatusBadge
-                    status={health.status === "healthy" ? "online" : health.status}
-                    label=""
-                  />
-                </div>
-                {floors.length > 0 && (
-                  <div className="flex flex-wrap gap-1 pt-1 border-t border-line">
-                    {floors.map((floor) => {
-                      const floorHealth = computeLocationHealth(
-                        floor.id,
-                        locations,
-                        devices,
-                        statusById,
-                      );
-                      return (
-                        <button
-                          key={floor.id}
-                          type="button"
-                          onClick={() => onSelectLocation(floor.id)}
-                          className="inline-flex items-center gap-[5px] px-2 py-0.5 bg-[#f4f7fa] hover:bg-blue-100 border border-line rounded-[4px] text-[11px] font-bold text-ink-900 cursor-pointer"
-                        >
-                          <span
-                            className={cn(
-                              "size-[7px] rounded-full",
-                              statusDotClasses[floorHealth.status],
-                            )}
-                            aria-hidden="true"
-                          />
-                          <span>{floor.name}</span>
-                          {floorHealth.problemCount > 0 && (
-                            <span className="text-danger font-black">
-                              ({floorHealth.problemCount})
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
+                className={cn(
+                  "absolute -translate-x-1/2 -translate-y-1/2 w-[min(210px,88%)]",
+                  isHovered ? "z-[12]" : "z-[3]",
                 )}
+              >
+                <div className="relative bg-white/[0.96] border border-line-strong rounded-[8px] shadow-[0_8px_22px_rgba(8,36,61,0.14)] p-2.5 grid gap-1 transition-shadow hover:shadow-[0_10px_26px_rgba(8,36,61,0.2)]">
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openBuilding(building)}
+                      className="text-left bg-transparent border-0 p-0 cursor-pointer hover:text-blue-700 min-w-0 flex-1"
+                    >
+                      <strong className="block text-[13.5px] font-extrabold leading-[1.2] truncate">
+                        {building.name}
+                      </strong>
+                      <small className="block text-[11px] text-ink-500 mt-[2px]">
+                        {floors.length > 0 ? `${floors.length} lantai · ` : ""}
+                        {health.total} perangkat
+                        {health.problemCount > 0 ? ` · ${health.problemCount} gangguan` : ""}
+                      </small>
+                    </button>
+                    <StatusBadge
+                      status={health.status === "healthy" ? "online" : health.status}
+                      label=""
+                    />
+                  </div>
+
+                  {isMultiFloor && isHovered && (
+                    <div
+                      className="absolute left-0 right-0 top-full mt-1.5 z-[20] bg-white border border-line-strong rounded-[8px] shadow-[0_12px_28px_rgba(8,36,61,0.18)] p-1.5 grid gap-1"
+                      role="menu"
+                      aria-label={`Daftar lantai ${building.name}`}
+                    >
+                      <span className="px-1.5 pt-0.5 text-[10px] font-bold uppercase tracking-wider text-ink-500">
+                        Pilih Lantai
+                      </span>
+                      {floors.map((floor) => {
+                        const floorHealth = computeLocationHealth(
+                          floor.id,
+                          locations,
+                          devices,
+                          statusById,
+                        );
+                        return (
+                          <button
+                            key={floor.id}
+                            type="button"
+                            role="menuitem"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectLocation(floor.id);
+                            }}
+                            className="w-full flex items-center justify-between gap-2 px-2 py-1.5 bg-[#f6f8fa] hover:bg-blue-50 border border-line rounded-[5px] text-[11.5px] font-bold text-ink-900 cursor-pointer text-left"
+                          >
+                            <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                              <span
+                                className={cn(
+                                  "size-[7px] rounded-full shrink-0",
+                                  statusDotClasses[floorHealth.status],
+                                )}
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{floor.name}</span>
+                            </span>
+                            <span className="text-[10.5px] text-ink-500 font-medium shrink-0">
+                              {floorHealth.total} unit
+                              {floorHealth.problemCount > 0 && (
+                                <span className="text-danger font-bold ml-1">
+                                  ({floorHealth.problemCount})
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             );
           })}

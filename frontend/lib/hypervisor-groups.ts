@@ -1,4 +1,4 @@
-import type {HypervisorFilter, HypervisorHost} from "@/lib/types";
+import type {Device, HypervisorFilter, HypervisorHost} from "@/lib/types";
 
 export type HypervisorGroupKey = "esxi" | "proxmox" | "other";
 
@@ -41,8 +41,23 @@ export function resolveHypervisorGroup(
   return "other";
 }
 
+export function hypervisorPlatformLabel(host: HypervisorHost | string | null | undefined): string {
+  if (host === "esxi") return "VMware ESXi";
+  if (host === "proxmox") return "Proxmox VE";
+  return "Baremetal / Lainnya";
+}
+
 export interface HypervisorGroupBucket<T> {
   meta: HypervisorGroupMeta;
+  items: T[];
+}
+
+export interface PhysicalHostGroupBucket<T> {
+  key: string;
+  label: string;
+  description: string;
+  hostDevice: Device | null;
+  isOther: boolean;
   items: T[];
 }
 
@@ -68,4 +83,62 @@ export function groupByHypervisor<T>(
     meta,
     items: buckets[meta.key],
   }));
+}
+
+/**
+ * Mengelompokkan VM / layanan berdasarkan entitas server fisik dinamis di /perangkat
+ * (dengan fallback grup ESXi/Proxmox untuk VM lama yang belum ditautkan ke server fisik spesifik).
+ */
+export function groupByPhysicalHost<T>(
+  items: readonly T[],
+  physicalHosts: readonly Device[],
+  getParentId: (item: T) => number | null | undefined,
+  getLegacyHost: (item: T) => HypervisorHost | null | undefined,
+): PhysicalHostGroupBucket<T>[] {
+  const hostById = new Map(physicalHosts.map((host) => [host.id, host]));
+  const bucketsByHostId = new Map<number, T[]>();
+  const legacyBuckets: Record<HypervisorGroupKey, T[]> = {
+    esxi: [],
+    proxmox: [],
+    other: [],
+  };
+
+  for (const item of items) {
+    const parentId = getParentId(item);
+    if (parentId != null && hostById.has(parentId)) {
+      bucketsByHostId.set(parentId, [...(bucketsByHostId.get(parentId) ?? []), item]);
+      continue;
+    }
+    legacyBuckets[resolveHypervisorGroup(getLegacyHost(item))].push(item);
+  }
+
+  const result: PhysicalHostGroupBucket<T>[] = [];
+  for (const host of physicalHosts) {
+    const bucketItems = bucketsByHostId.get(host.id);
+    if (!bucketItems?.length) continue;
+    const platform = hypervisorPlatformLabel(host.hypervisor_host);
+    result.push({
+      key: `host-${host.id}`,
+      label: host.name,
+      description: [platform, host.address].filter(Boolean).join(" · "),
+      hostDevice: host,
+      isOther: false,
+      items: bucketItems,
+    });
+  }
+
+  for (const meta of HYPERVISOR_GROUPS) {
+    const bucketItems = legacyBuckets[meta.key];
+    if (!bucketItems.length) continue;
+    result.push({
+      key: `legacy-${meta.key}`,
+      label: meta.label,
+      description: meta.description,
+      hostDevice: null,
+      isOther: meta.key === "other",
+      items: bucketItems,
+    });
+  }
+
+  return result;
 }

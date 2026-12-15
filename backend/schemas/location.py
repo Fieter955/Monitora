@@ -14,6 +14,8 @@ class MapElementKind(StrEnum):
     DOOR = "door"
     TOILET = "toilet"
     RACK = "rack"
+    PARTITION = "partition"
+    WALL = "wall"
     LABEL = "label"
     BUILDING = "building"
     ROAD = "road"
@@ -76,11 +78,13 @@ class MapElementItem(BaseModel):
     category: str = Field(default="default", max_length=40)
     shape: MapShapeVariant = MapShapeVariant.RECT
     location_id: int | None = None
-    x: float = Field(ge=0, le=99)
-    y: float = Field(ge=0, le=99)
-    width: float = Field(ge=1, le=100)
-    height: float = Field(ge=1, le=100)
+    x: float = Field(ge=0, le=99.5)
+    y: float = Field(ge=0, le=99.5)
+    width: float = Field(ge=0.5, le=100)
+    height: float = Field(ge=0.5, le=100)
     rotation: Literal[0, 90, 180, 270] = 0
+    cut_x: float | None = Field(default=None, ge=20, le=80)
+    cut_y: float | None = Field(default=None, ge=20, le=80)
 
     @model_validator(mode="after")
     def validate_bounds(self) -> Self:
@@ -120,3 +124,34 @@ class LocationDeviceRead(BaseModel):
     floorplan_x: float | None
     floorplan_y: float | None
     monitoring_level: str
+
+
+class RoomSplitRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    new_room_name: str = Field(min_length=1, max_length=160)
+    rename_original: str | None = Field(default=None, min_length=1, max_length=160)
+    move_device_ids: list[int] = Field(default_factory=list, max_length=500)
+
+
+class RoomSplitResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    original_room: LocationRead
+    new_room: LocationRead
+    moved_device_count: int
+
+
+class RoomMergeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_room_id: int
+    merged_name: str | None = Field(default=None, min_length=1, max_length=160)
+
+
+class RoomMergeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    merged_room: LocationRead
+    removed_room_id: int
+    moved_device_count: int

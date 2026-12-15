@@ -11,6 +11,10 @@ from schemas.location import (
     LocationUpdate,
     MapLayoutRead,
     MapLayoutUpsert,
+    RoomMergeRequest,
+    RoomMergeResponse,
+    RoomSplitRequest,
+    RoomSplitResponse,
 )
 from services.location import (
     create_location as create_location_svc,
@@ -35,6 +39,12 @@ from services.location import (
 )
 from services.location import (
     upsert_map_layout as upsert_map_layout_svc,
+)
+from services.location_renovation import (
+    merge_rooms as merge_rooms_svc,
+)
+from services.location_renovation import (
+    split_room as split_room_svc,
 )
 
 router = APIRouter(prefix="/locations", tags=["locations"])
@@ -118,3 +128,27 @@ def location_devices(
     _: User = Depends(get_current_user),
 ) -> list[dict]:
     return get_location_devices(location_id, db)[offset : offset + limit]
+
+
+@router.post(
+    "/{location_id}/split",
+    response_model=RoomSplitResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def split_room(
+    location_id: int,
+    payload: RoomSplitRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> RoomSplitResponse:
+    return split_room_svc(location_id, payload, db)
+
+
+@router.post("/{location_id}/merge", response_model=RoomMergeResponse)
+def merge_rooms(
+    location_id: int,
+    payload: RoomMergeRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> RoomMergeResponse:
+    return merge_rooms_svc(location_id, payload, db)

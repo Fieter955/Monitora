@@ -285,12 +285,21 @@ def test_port_expectations_require_two_consecutive_mismatches():
 
 
 def test_archived_device_is_hidden_from_inventory(admin_client):
+    site = admin_client.post(
+        "/api/v1/locations", json={"name": "Kampus Uji", "kind": "site"}
+    ).json()
+    admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Gedung Uji", "kind": "building", "parent_id": site["id"]},
+    )
     payload = {
         "name": "Switch Arsip",
         "kind": "switch",
         "address": "10.10.10.10",
         "prometheus_job": "snmp",
         "prometheus_target": "10.10.10.10",
+        "port_count": 8,
+        "uplink_type": "isp",
     }
     created = admin_client.post("/api/v1/devices", json=payload)
     assert created.status_code == 201
@@ -330,12 +339,34 @@ def test_icmp_discovery_exposes_lan_devices_but_not_unmanaged_hub(admin_client):
 
 
 def test_network_devices_are_discovered_only_by_their_selected_job(admin_client):
-    devices = (
-        ("Router ICMP", "router", "icmp", "10.30.0.1"),
-        ("Switch ICMP", "switch", "icmp", "10.30.0.2"),
-        ("Router SNMP", "router", "snmp", "10.30.0.3"),
+    site = admin_client.post(
+        "/api/v1/locations", json={"name": "Kampus Uji", "kind": "site"}
+    ).json()
+    admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Gedung Uji", "kind": "building", "parent_id": site["id"]},
     )
-    for name, kind, job, target in devices:
+    r1 = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Router ICMP",
+            "kind": "router",
+            "address": "10.30.0.1",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.30.0.1",
+            "port_count": 8,
+            "uplink_type": "isp",
+        },
+    )
+    assert r1.status_code == 201
+    r1_id = r1.json()["id"]
+    for idx, (name, kind, job, target) in enumerate(
+        (
+            ("Switch ICMP", "switch", "icmp", "10.30.0.2"),
+            ("Router SNMP", "router", "snmp", "10.30.0.3"),
+        ),
+        start=1,
+    ):
         response = admin_client.post(
             "/api/v1/devices",
             json={
@@ -344,6 +375,10 @@ def test_network_devices_are_discovered_only_by_their_selected_job(admin_client)
                 "address": target,
                 "prometheus_job": job,
                 "prometheus_target": target,
+                "port_count": 8,
+                "uplink_type": "device",
+                "uplink_device_id": r1_id,
+                "uplink_port_number": idx,
             },
         )
         assert response.status_code == 201
@@ -361,6 +396,13 @@ def test_network_devices_are_discovered_only_by_their_selected_job(admin_client)
 
 
 def test_icmp_router_discovery_skips_librenms(admin_client):
+    site = admin_client.post(
+        "/api/v1/locations", json={"name": "Kampus Uji", "kind": "site"}
+    ).json()
+    admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Gedung Uji", "kind": "building", "parent_id": site["id"]},
+    )
     created = admin_client.post(
         "/api/v1/devices",
         json={
@@ -369,6 +411,8 @@ def test_icmp_router_discovery_skips_librenms(admin_client):
             "address": "10.40.0.1",
             "prometheus_job": "icmp",
             "prometheus_target": "10.40.0.1",
+            "port_count": 4,
+            "uplink_type": "isp",
         },
     )
     device_id = created.json()["id"]

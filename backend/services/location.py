@@ -19,7 +19,17 @@ PARENT_KIND = {
     LocationKind.ROOM.value: LocationKind.FLOOR.value,
 }
 SITE_ELEMENT_KINDS = {"building", "road", "parking", "gate", "green_zone", "label"}
-FLOOR_ELEMENT_KINDS = {"room", "corridor", "stairs", "door", "toilet", "rack", "label"}
+FLOOR_ELEMENT_KINDS = {
+    "room",
+    "corridor",
+    "stairs",
+    "door",
+    "toilet",
+    "rack",
+    "partition",
+    "wall",
+    "label",
+}
 
 
 def get_location_or_404(location_id: int, db: Session) -> Location:
@@ -61,7 +71,7 @@ def create_location(payload: LocationCreate, db: Session) -> Location:
     return location
 
 
-def _sync_parent_layout_label(
+def sync_parent_layout_label(
     parent_id: int | None, child_id: int, new_name: str, db: Session
 ) -> None:
     if parent_id is None:
@@ -93,9 +103,9 @@ def update_location(location_id: int, payload: LocationUpdate, db: Session) -> L
     for key, value in values.items():
         setattr(location, key, value)
     if location.parent_id != old_parent_id:
-        _prune_parent_layout_element(old_parent_id, location.id, db)
+        prune_parent_layout_element(old_parent_id, location.id, db)
     elif location.name != old_name:
-        _sync_parent_layout_label(location.parent_id, location.id, location.name, db)
+        sync_parent_layout_label(location.parent_id, location.id, location.name, db)
     try:
         db.commit()
     except IntegrityError as exc:
@@ -105,7 +115,7 @@ def update_location(location_id: int, payload: LocationUpdate, db: Session) -> L
     return location
 
 
-def _prune_parent_layout_element(parent_id: int | None, child_id: int, db: Session) -> None:
+def prune_parent_layout_element(parent_id: int | None, child_id: int, db: Session) -> None:
     if parent_id is None:
         return
     layout = db.scalar(select(MapLayout).where(MapLayout.location_id == parent_id))
@@ -122,7 +132,7 @@ def delete_location(location_id: int, db: Session) -> None:
     has_children = db.scalar(select(Location.id).where(Location.parent_id == location.id).limit(1))
     if has_devices or has_children:
         raise ConflictError("Pindahkan perangkat dan hapus lokasi turunannya terlebih dahulu")
-    _prune_parent_layout_element(location.parent_id, location.id, db)
+    prune_parent_layout_element(location.parent_id, location.id, db)
     db.delete(location)
     db.commit()
 

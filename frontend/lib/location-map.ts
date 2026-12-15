@@ -289,16 +289,25 @@ export function findMapFloorLocation(
   return roomId;
 }
 
+function clampCut(value: number | null | undefined, fallback = 52): number {
+  if (value == null || !Number.isFinite(value)) return fallback;
+  return Math.max(20, Math.min(80, value));
+}
+
 /**
  * Menghasilkan persegi penyusun bentuk elemen (1 persegi untuk rect, 2 persegi untuk L-shape).
  */
-export function getShapeBoxes(element: Pick<MapElement, "x" | "y" | "width" | "height" | "shape">): BoxRect[] {
+export function getShapeBoxes(
+  element: Pick<MapElement, "x" | "y" | "width" | "height" | "shape" | "cut_x" | "cut_y">,
+): BoxRect[] {
   const {x, y, width, height, shape} = element;
   if (shape === "rect") {
     return [{x, y, width, height}];
   }
-  const armW = width * 0.52;
-  const armH = height * 0.52;
+  const cutXRatio = clampCut(element.cut_x, 52) / 100;
+  const cutYRatio = clampCut(element.cut_y, 52) / 100;
+  const armW = width * cutXRatio;
+  const armH = height * cutYRatio;
   if (shape === "l_top_left") {
     // Notch di kanan bawah
     return [
@@ -331,7 +340,7 @@ export function getShapeBoxes(element: Pick<MapElement, "x" | "y" | "width" | "h
  * Menghasilkan path SVG tertutup untuk bentuk persegi maupun 4 variasi L-shape.
  */
 export function getShapeSvgPath(
-  element: Pick<MapElement, "x" | "y" | "width" | "height" | "shape">,
+  element: Pick<MapElement, "x" | "y" | "width" | "height" | "shape" | "cut_x" | "cut_y">,
   scaleX = 1,
   scaleY = 1,
 ): string {
@@ -339,10 +348,12 @@ export function getShapeSvgPath(
   const y = element.y * scaleY;
   const w = element.width * scaleX;
   const h = element.height * scaleY;
-  const ix = x + w * 0.52;
-  const ixLeft = x + w * 0.48;
-  const iy = y + h * 0.52;
-  const iyTop = y + h * 0.48;
+  const cutXRatio = clampCut(element.cut_x, 52) / 100;
+  const cutYRatio = clampCut(element.cut_y, 52) / 100;
+  const ix = x + w * cutXRatio;
+  const ixLeft = x + w * (1 - cutXRatio);
+  const iy = y + h * cutYRatio;
+  const iyTop = y + h * (1 - cutYRatio);
 
   switch (element.shape) {
     case "l_top_left":
@@ -364,11 +375,213 @@ export function getShapeSvgPath(
 export function pointInMapElement(
   px: number,
   py: number,
-  element: Pick<MapElement, "x" | "y" | "width" | "height" | "shape">,
+  element: Pick<MapElement, "x" | "y" | "width" | "height" | "shape" | "cut_x" | "cut_y">,
 ): boolean {
   return getShapeBoxes(element).some(
     (box) => px >= box.x && px <= box.x + box.width && py >= box.y && py <= box.y + box.height,
   );
+}
+
+/** Mencari posisi kosong pada kanvas agar elemen baru tidak menumpuk di satu titik. */
+export function findFreeSpotOnCanvas(
+  width: number,
+  height: number,
+  existing: MapElement[],
+  gridSize = 2,
+): {x: number; y: number} {
+  const snap = (v: number) =>
+    gridSize > 0 ? Math.round(v / gridSize) * gridSize : Number(v.toFixed(1));
+  const overlaps = (x: number, y: number) =>
+    existing.some((el) => {
+      if (el.kind === "corridor" || el.kind === "road" || el.kind === "green_zone") {
+        return false;
+      }
+      return (
+        x < el.x + el.width - 1 &&
+        x + width > el.x + 1 &&
+        y < el.y + el.height - 1 &&
+        y + height > el.y + 1
+      );
+    });
+
+  for (let y = 6; y <= Math.max(6, 94 - height); y += Math.max(4, gridSize * 2)) {
+    for (let x = 6; x <= Math.max(6, 94 - width); x += Math.max(4, gridSize * 2)) {
+      const sx = Math.max(0, Math.min(100 - width, snap(x)));
+      const sy = Math.max(0, Math.min(100 - height, snap(y)));
+      if (!overlaps(sx, sy)) return {x: sx, y: sy};
+    }
+  }
+  const offset = (existing.length % 5) * 3;
+  return {
+    x: Math.max(0, Math.min(100 - width, snap(10 + offset))),
+    y: Math.max(0, Math.min(100 - height, snap(12 + offset))),
+  };
+}
+
+/** Memeriksa apakah dua elemen ruangan bersebelahan atau saling bersentuhan di denah. */
+export function areRoomsAdjacent(a: MapElement, b: MapElement, tolerance = 5): boolean {
+  const hTouch =
+    (Math.abs(a.x + a.width - b.x) <= tolerance || Math.abs(b.x + b.width - a.x) <= tolerance) &&
+    Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 2;
+  const vTouch =
+    (Math.abs(a.y + a.height - b.y) <= tolerance || Math.abs(b.y + b.height - a.y) <= tolerance) &&
+    Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 2;
+  const overlap =
+    a.x < b.x + b.width + tolerance &&
+    a.x + a.width + tolerance > b.x &&
+    a.y < b.y + b.height + tolerance &&
+    a.y + a.height + tolerance > b.y;
+  return hTouch || vTouch || overlap;
+}
+
+/** Memecah satu elemen ruangan menjadi dua bagian + opsional sekat triplek di garis potong. */
+export function computeSplitRoomElements(params: {
+  room: MapElement;
+  axis: "vertical" | "horizontal";
+  ratio: number;
+  originalLabel: string;
+  newRoomId: number;
+  newRoomLabel: string;
+  addPartition: boolean;
+}): {
+  firstRoom: MapElement;
+  secondRoom: MapElement;
+  partitionElement: MapElement | null;
+} {
+  const {room, axis, ratio, originalLabel, newRoomId, newRoomLabel, addPartition} = params;
+  const clampedRatio = Math.max(0.25, Math.min(0.75, ratio));
+  const secondId = `room-${newRoomId}-${Date.now().toString(36)}`;
+
+  if (axis === "vertical") {
+    const firstW = Number((room.width * clampedRatio).toFixed(1));
+    const secondW = Number((room.width - firstW).toFixed(1));
+    const splitX = Number((room.x + firstW).toFixed(1));
+    return {
+      firstRoom: {
+        ...room,
+        shape: "rect",
+        cut_x: null,
+        cut_y: null,
+        label: originalLabel,
+        width: firstW,
+      },
+      secondRoom: {
+        id: secondId,
+        kind: "room",
+        label: newRoomLabel,
+        category: room.category,
+        shape: "rect",
+        location_id: newRoomId,
+        x: splitX,
+        y: room.y,
+        width: secondW,
+        height: room.height,
+        rotation: 0,
+      },
+      partitionElement: addPartition
+        ? {
+            id: `partition-${Date.now().toString(36)}`,
+            kind: "partition",
+            label: "Sekat Triplek",
+            category: "default",
+            shape: "rect",
+            location_id: null,
+            x: Math.max(0, Number((splitX - 0.5).toFixed(1))),
+            y: room.y,
+            width: 1,
+            height: room.height,
+            rotation: 0,
+          }
+        : null,
+    };
+  }
+
+  const firstH = Number((room.height * clampedRatio).toFixed(1));
+  const secondH = Number((room.height - firstH).toFixed(1));
+  const splitY = Number((room.y + firstH).toFixed(1));
+  return {
+    firstRoom: {
+      ...room,
+      shape: "rect",
+      cut_x: null,
+      cut_y: null,
+      label: originalLabel,
+      height: firstH,
+    },
+    secondRoom: {
+      id: secondId,
+      kind: "room",
+      label: newRoomLabel,
+      category: room.category,
+      shape: "rect",
+      location_id: newRoomId,
+      x: room.x,
+      y: splitY,
+      width: room.width,
+      height: secondH,
+      rotation: 0,
+    },
+    partitionElement: addPartition
+      ? {
+          id: `partition-${Date.now().toString(36)}`,
+          kind: "partition",
+          label: "Sekat Triplek",
+          category: "default",
+          shape: "rect",
+          location_id: null,
+          x: room.x,
+          y: Math.max(0, Number((splitY - 0.5).toFixed(1))),
+          width: room.width,
+          height: 1,
+          rotation: 0,
+        }
+      : null,
+  };
+}
+
+/** Menghitung bentuk gabungan dua ruangan dan mengidentifikasi sekat pembatas di antaranya. */
+export function computeMergedRoomElement(
+  roomA: MapElement,
+  roomB: MapElement,
+  mergedLabel: string,
+  allElements: MapElement[],
+): {mergedRoom: MapElement; borderPartitionIds: string[]} {
+  const minX = Number(Math.min(roomA.x, roomB.x).toFixed(1));
+  const minY = Number(Math.min(roomA.y, roomB.y).toFixed(1));
+  const maxX = Number(Math.max(roomA.x + roomA.width, roomB.x + roomB.width).toFixed(1));
+  const maxY = Number(Math.max(roomA.y + roomA.height, roomB.y + roomB.height).toFixed(1));
+  const totalW = Number((maxX - minX).toFixed(1));
+  const totalH = Number((maxY - minY).toFixed(1));
+
+  // Cek sekat/dinding yang berada di garis perbatasan kedua ruangan
+  const ix1 = Math.max(roomA.x, roomB.x) - 2.5;
+  const iy1 = Math.max(roomA.y, roomB.y) - 2.5;
+  const ix2 = Math.min(roomA.x + roomA.width, roomB.x + roomB.width) + 2.5;
+  const iy2 = Math.min(roomA.y + roomA.height, roomB.y + roomB.height) + 2.5;
+
+  const borderPartitionIds = allElements
+    .filter((el) => {
+      if (el.kind !== "partition" && el.kind !== "wall") return false;
+      const cx = el.x + el.width / 2;
+      const cy = el.y + el.height / 2;
+      return cx >= ix1 && cx <= ix2 && cy >= iy1 && cy <= iy2;
+    })
+    .map((el) => el.id);
+
+  return {
+    mergedRoom: {
+      ...roomA,
+      label: mergedLabel,
+      shape: "rect",
+      cut_x: null,
+      cut_y: null,
+      x: minX,
+      y: minY,
+      width: Math.max(4, totalW),
+      height: Math.max(4, totalH),
+    },
+    borderPartitionIds,
+  };
 }
 
 /** Mencari elemen ruangan pada posisi koordinat tertentu. */

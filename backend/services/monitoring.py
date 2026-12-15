@@ -162,11 +162,15 @@ def get_discovery_targets(
 
 
 def get_node_discovery(db: Session) -> list[dict]:
-    return get_discovery_targets(db, {DeviceKind.LINUX_SERVER.value}, "node")
+    return get_discovery_targets(
+        db, {DeviceKind.LINUX_SERVER.value, DeviceKind.HYPERVISOR.value}, "node"
+    )
 
 
 def get_windows_discovery(db: Session) -> list[dict]:
-    return get_discovery_targets(db, {DeviceKind.WINDOWS_SERVER.value}, "windows")
+    return get_discovery_targets(
+        db, {DeviceKind.WINDOWS_SERVER.value, DeviceKind.HYPERVISOR.value}, "windows"
+    )
 
 
 def get_blackbox_discovery(db: Session) -> list[dict]:
@@ -206,6 +210,7 @@ def get_icmp_discovery(db: Session) -> list[dict]:
     return get_discovery_targets(
         db,
         {
+            DeviceKind.HYPERVISOR.value,
             DeviceKind.ROUTER.value,
             DeviceKind.SWITCH.value,
             DeviceKind.ACCESS_POINT.value,
@@ -219,6 +224,7 @@ def get_snmp_discovery(db: Session) -> list[dict]:
     return get_discovery_targets(
         db,
         {
+            DeviceKind.HYPERVISOR.value,
             DeviceKind.ROUTER.value,
             DeviceKind.SWITCH.value,
             DeviceKind.ACCESS_POINT.value,

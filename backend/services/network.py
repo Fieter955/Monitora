@@ -202,10 +202,25 @@ def test_connection(
     db: Session,
 ) -> ConnectionTestResult:
     credentials = resolve_test_credentials(payload, db)
+    if payload.prometheus_job == "none":
+        return ConnectionTestResult(
+            reachable=True,
+            provider_available=True,
+            capabilities=[],
+            message="Perangkat diatur tanpa pemantauan aktif.",
+        )
     if payload.prometheus_job == "icmp":
         return test_icmp_target(payload.address)
     if payload.kind == DeviceKind.CCTV:
         return test_cctv_target(payload, credentials)
+    if payload.kind == DeviceKind.HYPERVISOR:
+        if payload.prometheus_job == "node":
+            return test_exporter_target(payload.prometheus_target or payload.address, 9100)
+        if payload.prometheus_job == "windows":
+            return test_exporter_target(payload.prometheus_target or payload.address, 9182)
+        if payload.prometheus_job == "snmp":
+            return test_network_target()
+        return test_icmp_target(payload.address)
     if payload.kind.value in NETWORK_KINDS:
         return test_network_target()
     if payload.kind == DeviceKind.LINUX_SERVER or payload.prometheus_job == "node":
@@ -294,6 +309,24 @@ def discover_basic(device: Device, db: Session) -> DiscoveryResult:
 def discover_device(device_id: int, db: Session) -> DiscoveryResult:
     device = get_device_or_404(device_id, db)
     try:
+        if device.prometheus_job == "none":
+            return discover_basic(device, db)
+        if device.kind == DeviceKind.HYPERVISOR.value:
+            if device.prometheus_job == "icmp":
+                return discover_icmp_network(device, db)
+            if device.prometheus_job == "snmp":
+                return discover_snmp_network(device, db)
+            job_cap = device.prometheus_job or "node"
+            device.monitoring_level = "basic"
+            device.capabilities = {job_cap: True}
+            db.commit()
+            return DiscoveryResult(
+                device_id=device.id,
+                state="ready",
+                message=f"Monitoring host fisik ({job_cap}) aktif.",
+                capabilities=[job_cap],
+                ports=[],
+            )
         if device.kind in NETWORK_KINDS and device.prometheus_job == "icmp":
             return discover_icmp_network(device, db)
         if device.kind in NETWORK_KINDS:
@@ -579,6 +612,7 @@ def sync_network(db: Session) -> TopologyRead:
         for device in db.scalars(
             select(Device).where(
                 Device.kind.in_(NETWORK_KINDS),
+                Device.prometheus_job == "snmp",
                 Device.is_active.is_(True),
                 Device.archived_at.is_(None),
             )

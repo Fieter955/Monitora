@@ -1,6 +1,6 @@
 import ipaddress
 from datetime import datetime
-from typing import Self
+from typing import Literal, Self
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -67,13 +67,16 @@ def validate_web_url(value: str) -> str:
     return cleaned
 
 
+UplinkType = Literal["", "isp", "device"]
+
+
 class DeviceBase(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     kind: DeviceKind
-    address: str = Field(min_length=2, max_length=255)
+    address: str = Field(default="", max_length=255)
     location: str = Field(default="", max_length=160)
-    prometheus_job: str = Field(min_length=1, max_length=80)
-    prometheus_target: str = Field(min_length=1, max_length=255)
+    prometheus_job: str = Field(default="none", min_length=1, max_length=80)
+    prometheus_target: str = Field(default="not-monitored", min_length=1, max_length=255)
     notes: str = Field(default="", max_length=2000)
     is_active: bool = True
     room_id: int | None = None
@@ -91,8 +94,13 @@ class DeviceBase(BaseModel):
     web_name: str = Field(default="", max_length=160)
     web_url: str = Field(default="", max_length=500)
     hypervisor_host: HypervisorHost = HypervisorHost.NONE
+    parent_device_id: int | None = Field(default=None, ge=1)
+    port_count: int | None = Field(default=None, ge=1, le=512)
+    uplink_type: UplinkType = ""
+    uplink_device_id: int | None = Field(default=None, ge=1)
+    uplink_port_number: int | None = Field(default=None, ge=1, le=512)
 
-    @field_validator("name", "address", "prometheus_job", "prometheus_target")
+    @field_validator("name", "prometheus_job", "prometheus_target")
     @classmethod
     def strip_required(cls, value: str) -> str:
         value = value.strip()
@@ -101,6 +109,14 @@ class DeviceBase(BaseModel):
         if any(c in value for c in ("\r", "\n")):
             raise ValueError("Nilai tidak boleh memuat karakter baris baru")
         return value
+
+    @field_validator("address")
+    @classmethod
+    def strip_address(cls, value: str) -> str:
+        cleaned = value.strip()
+        if any(c in cleaned for c in ("\r", "\n")):
+            raise ValueError("Alamat tidak boleh memuat karakter baris baru")
+        return cleaned
 
     @field_validator("web_name")
     @classmethod
@@ -126,8 +142,14 @@ class DeviceBase(BaseModel):
         return value.strip().upper() or None if value is not None else None
 
     @model_validator(mode="after")
-    def require_cctv_stream(self) -> Self:
-        if self.kind == DeviceKind.CCTV and not self.stream_url.strip():
+    def validate_monitoring_fields(self) -> Self:
+        if self.prometheus_job != "none" and len(self.address.strip()) < 2:
+            raise ValueError("Alamat IP atau hostname wajib diisi jika perangkat dimonitoring")
+        if (
+            self.kind == DeviceKind.CCTV
+            and self.prometheus_job != "none"
+            and not self.stream_url.strip()
+        ):
             raise ValueError("CCTV memerlukan URL stream RTSP")
         return self
 
@@ -143,7 +165,7 @@ class DeviceUpdate(BaseModel):
 
     name: str | None = Field(default=None, min_length=2, max_length=160)
     kind: DeviceKind | None = None
-    address: str | None = Field(default=None, min_length=2, max_length=255)
+    address: str | None = Field(default=None, max_length=255)
     location: str | None = Field(default=None, max_length=160)
     prometheus_job: str | None = Field(default=None, min_length=1, max_length=80)
     prometheus_target: str | None = Field(default=None, min_length=1, max_length=255)
@@ -165,8 +187,13 @@ class DeviceUpdate(BaseModel):
     web_name: str | None = Field(default=None, max_length=160)
     web_url: str | None = Field(default=None, max_length=500)
     hypervisor_host: HypervisorHost | None = None
+    parent_device_id: int | None = Field(default=None, ge=1)
+    port_count: int | None = Field(default=None, ge=1, le=512)
+    uplink_type: UplinkType | None = None
+    uplink_device_id: int | None = Field(default=None, ge=1)
+    uplink_port_number: int | None = Field(default=None, ge=1, le=512)
 
-    @field_validator("name", "address", "prometheus_job", "prometheus_target")
+    @field_validator("name", "prometheus_job", "prometheus_target")
     @classmethod
     def strip_optional_required(cls, value: str | None) -> str | None:
         if value is None:
@@ -177,6 +204,16 @@ class DeviceUpdate(BaseModel):
         if any(c in value for c in ("\r", "\n")):
             raise ValueError("Nilai tidak boleh memuat karakter baris baru")
         return value
+
+    @field_validator("address")
+    @classmethod
+    def strip_optional_address(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if any(c in cleaned for c in ("\r", "\n")):
+            raise ValueError("Alamat tidak boleh memuat karakter baris baru")
+        return cleaned
 
     @field_validator("web_name")
     @classmethod
@@ -234,6 +271,11 @@ class DeviceRead(BaseModel):
     web_name: str = ""
     web_url: str = ""
     hypervisor_host: str = ""
+    parent_device_id: int | None = None
+    port_count: int | None = None
+    uplink_type: str = ""
+    uplink_device_id: int | None = None
+    uplink_port_number: int | None = None
     last_seen_at: datetime | None = None
     archived_at: datetime | None = None
     created_at: datetime
