@@ -5,7 +5,7 @@ import Link from "next/link";
 import {useParams} from "next/navigation";
 import {useEffect, useState} from "react";
 import QRCode from "qrcode";
-import {AppShell, PageHeader} from "@/components/app-shell";
+import {PageHeader} from "@/components/app-shell";
 import {buttonClasses} from "@/components/ui";
 import {api} from "@/lib/api";
 import type {Device, Location} from "@/lib/types";
@@ -33,7 +33,7 @@ export default function DeviceLabelPage() {
   }, [params.id]);
 
   return (
-    <AppShell>
+    <>
       <div className="print:hidden">
         <PageHeader
           eyebrow="Inventaris fisik"
@@ -104,7 +104,7 @@ export default function DeviceLabelPage() {
           Memuat label…
         </p>
       )}
-    </AppShell>
+    </>
   );
 }
 

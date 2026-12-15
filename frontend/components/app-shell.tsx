@@ -43,15 +43,35 @@ export function AppShell({children}: {children: React.ReactNode}) {
   });
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
 
+  const isLoginPage = pathname === "/login";
+
   useEffect(() => {
+    if (isLoginPage) {
+      setLoading(false);
+      return;
+    }
+    if (user) {
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
     Promise.all([api<User>("/auth/me"), api<SystemCapabilities>("/system/capabilities")])
       .then(([currentUser, currentCapabilities]) => {
+        if (cancelled) return;
         setUser(currentUser);
         setCapabilities(currentCapabilities);
       })
-      .catch(() => router.replace("/login"))
-      .finally(() => setLoading(false));
-  }, [router]);
+      .catch(() => {
+        if (!cancelled) router.replace("/login");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoginPage, router, user]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -76,8 +96,14 @@ export function AppShell({children}: {children: React.ReactNode}) {
 
   async function logout() {
     await api("/auth/logout", {method: "POST"});
+    setUser(null);
+    setCapabilities(null);
     router.replace("/login");
     router.refresh();
+  }
+
+  if (isLoginPage) {
+    return <>{children}</>;
   }
 
   if (loading) {
@@ -111,17 +137,21 @@ export function AppShell({children}: {children: React.ReactNode}) {
       </a>
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 w-[248px] flex flex-col bg-navy-950 text-[#dce8f0] border-r border-white/[0.08] transition-[transform,visibility] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] print:hidden",
-          desktopOpen
-            ? "min-[821px]:translate-x-0 min-[821px]:visible"
-            : "min-[821px]:-translate-x-full min-[821px]:invisible",
+          "fixed inset-y-0 left-0 z-50 w-[248px] flex flex-col bg-navy-950 text-[#dce8f0] border-r border-white/[0.08] transition-[width,transform,visibility] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] print:hidden",
+          "min-[821px]:translate-x-0 min-[821px]:visible",
+          desktopOpen ? "min-[821px]:w-[248px]" : "min-[821px]:w-[68px]",
           menuOpen
             ? "max-[820px]:translate-x-0 max-[820px]:visible"
             : "max-[820px]:-translate-x-full max-[820px]:invisible",
         )}
         aria-label="Navigasi utama"
       >
-        <div className="h-16 flex items-center gap-3 px-5 border-b border-white/10">
+        <div
+          className={cn(
+            "h-16 flex items-center gap-3 px-5 border-b border-white/10",
+            !desktopOpen && "min-[821px]:justify-center min-[821px]:px-0",
+          )}
+        >
           <Image
             className="size-8 shrink-0 object-contain rounded-md"
             src="/logo.jpg"
@@ -130,7 +160,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
             height={32}
             priority
           />
-          <div className="min-w-0">
+          <div className={cn("min-w-0", !desktopOpen && "min-[821px]:hidden")}>
             <strong className="block text-white text-[16px] font-semibold tracking-[-0.01em] leading-none">
               Monitora
             </strong>
@@ -138,6 +168,18 @@ export function AppShell({children}: {children: React.ReactNode}) {
               Balai Teknik Pantai
             </small>
           </div>
+          {desktopOpen && (
+            <button
+              className={iconButtonClasses(
+                "hidden min-[821px]:inline-grid ml-auto text-[#9db5c6] hover:text-white hover:bg-white/[0.08] hover:border-transparent",
+              )}
+              aria-label="Ringkas sidebar"
+              title="Ringkas sidebar"
+              onClick={toggleDesktopSidebar}
+            >
+              <Icon name="sidebar" />
+            </button>
+          )}
           <button
             className={iconButtonClasses(
               "hidden max-[820px]:inline-grid ml-auto text-[#9db5c6] hover:text-white hover:bg-white/[0.08] hover:border-transparent",
@@ -163,31 +205,53 @@ export function AppShell({children}: {children: React.ReactNode}) {
                   href={item.href}
                   className={cn(
                     navLinkClasses,
+                    "group relative",
+                    !desktopOpen && "min-[821px]:justify-center min-[821px]:px-0",
                     active && "text-white bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
                   )}
+                  aria-label={item.label}
                   aria-current={active ? "page" : undefined}
                   onClick={() => setMenuOpen(false)}
                 >
                   <span className="w-4 shrink-0 inline-flex justify-center">
                     <Icon name={item.icon} />
                   </span>
-                  <span className="flex-1 truncate">{item.label}</span>
+                  <span className={cn("flex-1 truncate", !desktopOpen && "min-[821px]:hidden")}>
+                    {item.label}
+                  </span>
                   {active && (
                     <span
-                      className="size-1.5 rounded-full bg-[#38bdf8] shrink-0"
+                      className={cn(
+                        "size-1.5 rounded-full bg-[#38bdf8] shrink-0",
+                        !desktopOpen && "min-[821px]:hidden",
+                      )}
                       aria-hidden="true"
                     />
+                  )}
+                  {!desktopOpen && (
+                    <span
+                      role="tooltip"
+                      className="hidden min-[821px]:block pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-3 px-2.5 py-1.5 rounded-md bg-navy-950 text-white text-[12px] font-medium whitespace-nowrap border border-white/10 shadow-lg opacity-0 -translate-x-1 transition-[opacity,transform] duration-150 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0 z-[60]"
+                    >
+                      {item.label}
+                    </span>
                   )}
                 </Link>
               );
             })}
         </nav>
-        <div className="mt-auto px-5 py-4 border-t border-white/10 flex items-center gap-1.5 text-[#88a1b3] text-[12px] leading-4">
-          <span>Made with</span>
+        <div
+          className={cn(
+            "mt-auto px-5 py-4 border-t border-white/10 flex items-center gap-1.5 text-[#88a1b3] text-[12px] leading-4",
+            !desktopOpen && "min-[821px]:justify-center min-[821px]:px-0",
+          )}
+          title={!desktopOpen ? "Made with ♥ by Fieter" : undefined}
+        >
+          <span className={cn(!desktopOpen && "min-[821px]:hidden")}>Made with</span>
           <span className="text-rose-400" aria-label="love">
             ♥
           </span>
-          <span>by Fieter</span>
+          <span className={cn(!desktopOpen && "min-[821px]:hidden")}>by Fieter</span>
         </div>
       </aside>
 
@@ -202,19 +266,21 @@ export function AppShell({children}: {children: React.ReactNode}) {
       <div
         className={cn(
           "min-h-screen transition-[margin-left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] max-[820px]:ml-0 print:block print:m-0 print:p-0",
-          desktopOpen ? "min-[821px]:ml-[248px]" : "min-[821px]:ml-0",
+          desktopOpen ? "min-[821px]:ml-[248px]" : "min-[821px]:ml-[68px]",
         )}
       >
         <header className="sticky top-0 z-30 h-16 flex items-center px-8 max-[820px]:px-4 bg-surface/95 backdrop-blur-xs border-b border-line print:hidden">
-          <button
-            className={iconButtonClasses("max-[820px]:hidden mr-2")}
-            aria-label={desktopOpen ? "Tutup sidebar" : "Buka sidebar"}
-            aria-expanded={desktopOpen}
-            title={desktopOpen ? "Tutup sidebar" : "Buka sidebar"}
-            onClick={toggleDesktopSidebar}
-          >
-            <Icon name="sidebar" />
-          </button>
+          {!desktopOpen && (
+            <button
+              className={iconButtonClasses("max-[820px]:hidden mr-2")}
+              aria-label="Buka sidebar"
+              aria-expanded={desktopOpen}
+              title="Buka sidebar"
+              onClick={toggleDesktopSidebar}
+            >
+              <Icon name="sidebar" />
+            </button>
+          )}
           <button
             className={iconButtonClasses("hidden max-[820px]:inline-grid mr-2")}
             aria-label={menuOpen ? "Tutup navigasi" : "Buka navigasi"}

@@ -150,6 +150,55 @@ Mesin Windows yang ingin dipantau menggunakan agen **Windows Exporter** (port de
 
 ---
 
+## Mengecek & Mengganti IP Server Monitora di Firewall Target
+
+Jika IP server Monitora berubah (atau perangkat tetap terbaca **Offline** padahal `ping` berhasil), periksa IP mana yang diizinkan pada firewall mesin target.
+
+### 1. Target Linux (`node_exporter` · port `9100`)
+- **Melihat daftar IP yang diizinkan saat ini:**
+  ```bash
+  sudo ufw status verbose
+  sudo ufw status numbered
+  ```
+- **Menambahkan IP server Monitora baru & menghapus IP lama:**
+  ```bash
+  # Izinkan IP server Monitora yang baru (contoh: 192.168.0.221)
+  sudo ufw allow from <IP_MONITORA_BARU> to any port 9100 proto tcp
+
+  # Hapus rule IP lama (misalnya berdasarkan IP atau nomor rule dari `ufw status numbered`)
+  sudo ufw delete allow from <IP_MONITORA_LAMA> to any port 9100 proto tcp
+  # atau: sudo ufw delete <NOMOR_RULE>
+  ```
+
+### 2. Target Windows (`windows_exporter` · port `9182`)
+Jalankan di **PowerShell (Run as Administrator)**:
+- **Melihat IP yang diizinkan saat ini:**
+  ```powershell
+  Get-NetFirewallRule -DisplayName "Monitora windows_exporter" | Get-NetFirewallAddressFilter
+  ```
+- **Mengganti IP server Monitora yang diizinkan:**
+  ```powershell
+  # Jika rule sudah ada, ganti RemoteAddress ke IP baru:
+  Set-NetFirewallRule -DisplayName "Monitora windows_exporter" -RemoteAddress <IP_MONITORA_BARU>
+
+  # Jika rule belum ada, buat rule baru:
+  New-NetFirewallRule -DisplayName "Monitora windows_exporter" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 9182 -RemoteAddress <IP_MONITORA_BARU>
+  ```
+
+### 3. Verifikasi dari Server Monitora
+Pastikan container `prometheus` dapat mengambil metrik dari target:
+```bash
+docker compose exec prometheus wget -qO- --timeout=3 http://<IP_TARGET>:9100/metrics | head   # Linux
+docker compose exec prometheus wget -qO- --timeout=3 http://<IP_TARGET>:9182/metrics | head   # Windows
+```
+
+### 4. Catatan Jaringan: Target di Belakang NAT Satu Arah Tidak Dapat Di-scrape
+- Prometheus bekerja dengan metode **pull/scrape**: **server Monitora yang menginisiasi koneksi** ke `<IP_TARGET>:9100` (Linux) atau `<IP_TARGET>:9182` (Windows).
+- Jika mesin target berada di subnet lain di belakang **NAT satu arah** (target bisa mengakses web Monitora lewat IP NAT, tetapi server Monitora tidak memiliki rute langsung ke IP asli target), scrape akan selalu **timed out** meskipun firewall lokal target sudah dibuka.
+- **Solusi:** tempatkan server Monitora dan perangkat/server target dalam **satu jaringan yang sama**, atau konfigurasikan **routing dua arah tanpa NAT** antar-subnet/VLAN pada router (atau gunakan VPN bila lintas lokasi).
+
+---
+
 ## BAGIAN 4: Menambahkan Perangkat ke Aplikasi Monitora (UI Walkthrough)
 
 Setelah agen di target terpasang, sekarang daftarkan perangkat ke web Monitora:

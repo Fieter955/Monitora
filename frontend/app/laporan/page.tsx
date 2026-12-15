@@ -1,6 +1,6 @@
 "use client";
 
-import {AppShell, PageHeader} from "@/components/app-shell";
+import {PageHeader} from "@/components/app-shell";
 import {Icon} from "@/components/icons";
 import {
   Notice,
@@ -17,7 +17,7 @@ import {cn} from "@/lib/cn";
 export default function ReportsPage() {
   const today = new Intl.DateTimeFormat("id-ID", {dateStyle: "long"}).format(new Date());
   return (
-    <AppShell>
+    <>
       <PageHeader
         eyebrow="Dokumentasi"
         title="Laporan"
@@ -86,6 +86,6 @@ export default function ReportsPage() {
           </dl>
         </div>
       </section>
-    </AppShell>
+    </>
   );
 }

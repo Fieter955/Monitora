@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import {FormEvent, useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {AppShell, PageHeader} from "@/components/app-shell";
+import {PageHeader} from "@/components/app-shell";
 import {DeviceHealthDrawer} from "@/components/device-health-drawer";
 import {Icon} from "@/components/icons";
 import {DeviceGlyph, FloorplanCanvas} from "@/components/peta/floorplan-canvas";
@@ -462,33 +462,31 @@ export default function ProblemLocatorPage() {
 
   if (user && user.role !== "admin") {
     return (
-      <AppShell>
-        <div className="grid gap-4 max-w-[640px]">
-          <header>
-            <p className={eyebrowClasses}>Operasional lapangan</p>
-            <h1 className="m-0 text-ink-900 font-semibold text-[clamp(24px,2.4vw,30px)] leading-[1.2] tracking-[-0.02em]">
-              Pencari Gangguan
-            </h1>
-          </header>
-          <Notice
-            tone="warning"
-            mark="!"
-            title="Denah fisik hanya tersedia untuk Administrator"
-            description="Informasi letak ruang dan infrastruktur jaringan dibatasi untuk tim administrator. Gunakan menu Website untuk memantau status layanan"
-          />
-          <div>
-            <Link className={buttonClasses({variant: "primary"})} href="/website">
-              <Icon name="globe" />
-              Buka Layanan Website
-            </Link>
-          </div>
+      <div className="grid gap-4 max-w-[640px]">
+        <header>
+          <p className={eyebrowClasses}>Operasional lapangan</p>
+          <h1 className="m-0 text-ink-900 font-semibold text-[clamp(24px,2.4vw,30px)] leading-[1.2] tracking-[-0.02em]">
+            Pencari Gangguan
+          </h1>
+        </header>
+        <Notice
+          tone="warning"
+          mark="!"
+          title="Denah fisik hanya tersedia untuk Administrator"
+          description="Informasi letak ruang dan infrastruktur jaringan dibatasi untuk tim administrator. Gunakan menu Website untuk memantau status layanan"
+        />
+        <div>
+          <Link className={buttonClasses({variant: "primary"})} href="/website">
+            <Icon name="globe" />
+            Buka Layanan Website
+          </Link>
         </div>
-      </AppShell>
+      </div>
     );
   }
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         eyebrow="Operasional lapangan"
         title="Pencari Gangguan"
@@ -1305,7 +1303,7 @@ export default function ProblemLocatorPage() {
           }}
         />
       )}
-    </AppShell>
+    </>
   );
 }
 

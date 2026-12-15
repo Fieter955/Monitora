@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import {useCallback, useEffect, useMemo, useState} from "react";
-import {AppShell, PageHeader} from "@/components/app-shell";
+import {PageHeader} from "@/components/app-shell";
 import {Icon} from "@/components/icons";
 import {EmptyState, MetricBar, StatusBadge} from "@/components/status";
 import {
@@ -77,7 +77,7 @@ export default function DashboardPage() {
     [];
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         eyebrow="Operasional hari ini"
         title={isAdmin ? "Ringkasan Infrastruktur" : "Ringkasan Layanan"}
@@ -225,7 +225,7 @@ export default function DashboardPage() {
             </div>
           )}
       </section>
-    </AppShell>
+    </>
   );
 }
 

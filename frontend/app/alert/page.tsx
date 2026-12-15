@@ -5,7 +5,7 @@ import {useRouter, useSearchParams} from "next/navigation";
 import {Suspense, useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {AlertGuideModal} from "@/components/alerts/alert-guide-modal";
 import {PlaybookCatalog} from "@/components/alerts/playbook-catalog";
-import {AppShell, PageHeader} from "@/components/app-shell";
+import {PageHeader} from "@/components/app-shell";
 import {Icon} from "@/components/icons";
 import {EmptyState, StatusBadge} from "@/components/status";
 import {
@@ -150,7 +150,7 @@ function AlertsContent() {
       : "";
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         eyebrow="Tindak lanjut"
         title="Alert"
@@ -448,18 +448,14 @@ function AlertsContent() {
         onClose={() => setGuideAlert(null)}
         onManagePlaybooks={() => setActiveTab("playbooks")}
       />
-    </AppShell>
+    </>
   );
 }
 
 export default function AlertsPage() {
   return (
     <Suspense
-      fallback={
-        <AppShell>
-          <div className="p-8 text-ink-600">Memuat halaman alert…</div>
-        </AppShell>
-      }
+      fallback={<div className="p-8 text-ink-600">Memuat halaman alert…</div>}
     >
       <AlertsContent />
     </Suspense>

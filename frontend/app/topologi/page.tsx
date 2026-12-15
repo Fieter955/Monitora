@@ -3,7 +3,7 @@
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import {FormEvent, useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {AppShell, PageHeader} from "@/components/app-shell";
+import {PageHeader} from "@/components/app-shell";
 import {DeviceHealthDrawer} from "@/components/device-health-drawer";
 import {Icon} from "@/components/icons";
 import {EmptyState} from "@/components/status";
@@ -190,7 +190,7 @@ function TopologyPageContent() {
   }
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         eyebrow="Pandangan logis"
         title="Jalur Koneksi"
@@ -659,7 +659,7 @@ function TopologyPageContent() {
           }}
         />
       )}
-    </AppShell>
+    </>
   );
 }
 

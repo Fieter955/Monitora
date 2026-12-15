@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import {useCallback, useEffect, useMemo, useState} from "react";
-import {AppShell, PageHeader} from "@/components/app-shell";
+import {PageHeader} from "@/components/app-shell";
 import {DeviceHealthDrawer} from "@/components/device-health-drawer";
 import {DeviceWizardDrawer, kindLabels} from "@/components/device-wizard-drawer";
 import {Icon} from "@/components/icons";
@@ -123,7 +123,7 @@ export default function DevicesPage() {
   const isAdmin = user?.role === "admin";
   if (user && !isAdmin) {
     return (
-      <AppShell>
+      <>
         <PageHeader
           eyebrow="Inventaris Fisik"
           title="Perangkat Jaringan & Server Fisik"
@@ -141,12 +141,12 @@ export default function DevicesPage() {
             Buka Layanan Website
           </Link>
         </div>
-      </AppShell>
+      </>
     );
   }
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         eyebrow="Inventaris Fisik"
         title="Perangkat"
@@ -333,7 +333,7 @@ export default function DevicesPage() {
           }}
         />
       )}
-    </AppShell>
+    </>
   );
 }
 

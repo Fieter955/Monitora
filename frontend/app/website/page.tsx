@@ -3,7 +3,7 @@
 import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {useCallback, useEffect, useMemo, useState} from "react";
-import {AppShell, PageHeader} from "@/components/app-shell";
+import {PageHeader} from "@/components/app-shell";
 import {Icon} from "@/components/icons";
 import {EmptyState, MetricBar} from "@/components/status";
 import {
@@ -152,7 +152,7 @@ export default function WebsitePage() {
   }
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         eyebrow="Layanan Aplikasi"
         title="Layanan Website"
@@ -441,6 +441,6 @@ export default function WebsitePage() {
           }}
         />
       )}
-    </AppShell>
+    </>
   );
 }

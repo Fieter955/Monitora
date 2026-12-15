@@ -2,7 +2,7 @@
 
 import {Suspense, useEffect, useMemo, useState} from "react";
 import {useRouter, useSearchParams} from "next/navigation";
-import {AppShell, PageHeader} from "@/components/app-shell";
+import {PageHeader} from "@/components/app-shell";
 import {UPlotChart} from "@/components/charts/uplot-chart";
 import {Icon} from "@/components/icons";
 import {EmptyState, MetricBar} from "@/components/status";
@@ -192,7 +192,7 @@ function TelemetryContent() {
   );
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         eyebrow="Grafik & tren historis"
         title={isAdmin ? "Telemetri Grafik & Jaringan" : "Grafik Performa Website"}
@@ -446,18 +446,14 @@ function TelemetryContent() {
           )}
         </div>
       )}
-    </AppShell>
+    </>
   );
 }
 
 export default function TelemetryPage() {
   return (
     <Suspense
-      fallback={
-        <AppShell>
-          <div className="p-8 text-ink-600">Memuat halaman telemetri…</div>
-        </AppShell>
-      }
+      fallback={<div className="p-8 text-ink-600">Memuat halaman telemetri…</div>}
     >
       <TelemetryContent />
     </Suspense>

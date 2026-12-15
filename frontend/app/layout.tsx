@@ -1,5 +1,6 @@
 import type {Metadata} from "next";
 import {IBM_Plex_Mono, IBM_Plex_Sans} from "next/font/google";
+import {AppShell} from "@/components/app-shell";
 import "./globals.css";
 
 const ibmPlexSans = IBM_Plex_Sans({
@@ -27,7 +28,9 @@ export const metadata: Metadata = {
 export default function RootLayout({children}: Readonly<{children: React.ReactNode}>) {
   return (
     <html lang="id" className={`${ibmPlexSans.variable} ${ibmPlexMono.variable}`}>
-      <body>{children}</body>
+      <body>
+        <AppShell>{children}</AppShell>
+      </body>
     </html>
   );
 }
