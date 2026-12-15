@@ -258,3 +258,84 @@ def test_split_and_merge_room_moves_devices_atomically(admin_client):
     dev_move_merged = admin_client.get(f"/api/v1/devices/{dev_move['id']}").json()
     assert dev_move_merged["room_id"] == room_a["id"]
     assert dev_move_merged["location"] == "Ruang Rapat B"
+
+
+def test_create_building_without_parent_auto_attaches_single_site(admin_client):
+    first = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Gedung A", "kind": "building", "parent_id": None},
+    )
+    assert first.status_code == 201
+    b1 = first.json()
+    assert b1["kind"] == "building"
+    assert b1["parent_id"] is not None
+
+    second = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Gedung B", "kind": "building"},
+    )
+    assert second.status_code == 201
+    b2 = second.json()
+    assert b2["parent_id"] == b1["parent_id"]
+
+    locations = admin_client.get("/api/v1/locations").json()
+    sites = [item for item in locations if item["kind"] == "site"]
+    assert len(sites) == 1
+    assert sites[0]["id"] == b1["parent_id"]
+
+
+def test_layout_allows_custom_kind_on_site_and_floor(admin_client):
+    building = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Gedung Serbaguna", "kind": "building"},
+    ).json()
+    floor = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Lantai 1", "kind": "floor", "parent_id": building["id"]},
+    ).json()
+
+    site_put = admin_client.put(
+        f"/api/v1/locations/{building['parent_id']}/layout",
+        json={
+            "canvas_width": 1600,
+            "canvas_height": 1000,
+            "grid_size": 2,
+            "elements": [
+                {
+                    "id": "custom-pos",
+                    "kind": "custom",
+                    "label": "Pos Satpam",
+                    "category": "#f97316",
+                    "x": 10,
+                    "y": 15,
+                    "width": 12,
+                    "height": 10,
+                }
+            ],
+        },
+    )
+    assert site_put.status_code == 200
+    assert site_put.json()["elements"][0]["kind"] == "custom"
+
+    floor_put = admin_client.put(
+        f"/api/v1/locations/{floor['id']}/layout",
+        json={
+            "canvas_width": 1600,
+            "canvas_height": 1000,
+            "grid_size": 2,
+            "elements": [
+                {
+                    "id": "custom-panel",
+                    "kind": "custom",
+                    "label": "Panel Listrik",
+                    "category": "#0284c7",
+                    "x": 20,
+                    "y": 25,
+                    "width": 8,
+                    "height": 8,
+                }
+            ],
+        },
+    )
+    assert floor_put.status_code == 200
+    assert floor_put.json()["elements"][0]["label"] == "Panel Listrik"

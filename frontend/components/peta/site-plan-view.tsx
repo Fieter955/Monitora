@@ -113,11 +113,11 @@ export function SitePlanView({
     return (
       <div className="p-4">
         <EmptyState
-          title="Belum ada gedung di site ini"
+          title="Belum ada gedung di peta"
           description={
             isAdmin
-              ? "Pilih Mode Edit untuk menambahkan gedung, jalan, parkir, dan gerbang secara visual."
-              : "Admin dapat menyusun tata letak gedung pada Site Plan."
+              ? "Pilih Mode Edit lalu seret komponen Gedung, Jalan, Parkir, atau Taman ke kanvas."
+              : "Admin belum menyusun tata letak gedung pada peta kompleks."
           }
         />
       </div>

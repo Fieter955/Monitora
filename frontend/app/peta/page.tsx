@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import {FormEvent, useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {PageHeader} from "@/components/app-shell";
 import {DeviceHealthDrawer} from "@/components/device-health-drawer";
 import {DeviceWizardDrawer} from "@/components/device-wizard-drawer";
@@ -26,11 +26,7 @@ import {
   drawerSubtitleClasses,
   drawerTitleClasses,
   eyebrowClasses,
-  fieldClasses,
-  fieldLabelClasses,
-  formErrorClasses,
   iconButtonClasses,
-  inputClasses,
   mutedClasses,
   panelClasses,
   segmentedItemClasses,
@@ -46,8 +42,6 @@ import {
   findAncestorByKind,
   findMapFloorLocation,
   getDeviceNeighbors,
-  locationDepth,
-  locationLabels,
   locationPathForId,
   orderLocations,
   resolveFloorMarkers,
@@ -70,14 +64,7 @@ import type {
   User,
 } from "@/lib/types";
 
-type InspectorTab = "detail" | "problems" | "locations";
-
-const statusDotClasses: Record<HealthStatus, string> = {
-  healthy: "bg-success",
-  warning: "bg-[#c37816]",
-  critical: "bg-danger",
-  unknown: "bg-ink-500",
-};
+type InspectorTab = "detail" | "problems";
 
 const neighborScopeLabels: Record<DeviceNeighbor["scope"], string> = {
   same_floor: "Lantai sama",
@@ -101,7 +88,6 @@ export default function ProblemLocatorPage() {
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("detail");
   const [placingIds, setPlacingIds] = useState<number[]>([]);
   const [placementGroup, setPlacementGroup] = useState("");
-  const [managing, setManaging] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [designMode, setDesignMode] = useState(false);
   const [designDirty, setDesignDirty] = useState(false);
@@ -476,27 +462,83 @@ export default function ProblemLocatorPage() {
   }
 
   async function createChildLocationFromBuilder(name: string): Promise<Location> {
-    if (!activeCanvasLocation) throw new Error("Lokasi peta belum dipilih");
-    const kind: LocationKind =
-      activeCanvasLocation.kind === "site" ? "building" : "room";
+    let parentId = activeCanvasLocation?.id ?? null;
+    let kind: LocationKind = "room";
+    if (!activeCanvasLocation || activeCanvasLocation.kind === "site") {
+      kind = "building";
+      if (!parentId) {
+        const rootSite = await api<Location>("/locations", {
+          method: "POST",
+          body: JSON.stringify({name: "Kompleks Utama", kind: "site", parent_id: null}),
+        });
+        parentId = rootSite.id;
+      }
+    }
     const created = await api<Location>("/locations", {
       method: "POST",
       body: JSON.stringify({
         name,
         kind,
-        parent_id: activeCanvasLocation.id,
+        parent_id: parentId,
       }),
     });
+    if (kind === "building") {
+      await api<Location>("/locations", {
+        method: "POST",
+        body: JSON.stringify({
+          name: "Lantai 1",
+          kind: "floor",
+          parent_id: created.id,
+          sort_order: 1,
+        }),
+      });
+    }
     await load();
     return created;
   }
 
-  async function renameChildLocationFromBuilder(locationId: number, name: string) {
-    await api<Location>(`/locations/${locationId}`, {
-      method: "PATCH",
-      body: JSON.stringify({name}),
+  async function createFloorForBuilding(buildingId: number, floorName: string) {
+    const existingCount = locations.filter(
+      (item) => item.kind === "floor" && item.parent_id === buildingId,
+    ).length;
+    const created = await api<Location>("/locations", {
+      method: "POST",
+      body: JSON.stringify({
+        name: floorName,
+        kind: "floor",
+        parent_id: buildingId,
+        sort_order: existingCount + 1,
+      }),
     });
     await load();
+    setMessage(`Lantai "${created.name}" ditambahkan.`);
+  }
+
+  async function handleEnterEditMode() {
+    setEditMode(true);
+    if (!activeCanvasLocation) {
+      try {
+        const existingSite = locations.find((loc) => loc.kind === "site");
+        if (existingSite) {
+          setSelectedLocation(existingSite.id);
+          setDesignMode(true);
+        } else {
+          const createdSite = await api<Location>("/locations", {
+            method: "POST",
+            body: JSON.stringify({name: "Kompleks Utama", kind: "site", parent_id: null}),
+          });
+          await load();
+          setSelectedLocation(createdSite.id);
+          setDesignMode(true);
+        }
+      } catch (err) {
+        setMessage(err instanceof ApiError ? err.message : "Gagal menyiapkan peta kompleks.");
+      }
+      return;
+    }
+    if (activeCanvasLocation.kind === "site") {
+      setDesignMode(true);
+    }
   }
 
   async function deleteChildLocationFromBuilder(location: Location) {
@@ -639,25 +681,13 @@ export default function ProblemLocatorPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setEditMode(true);
-                    if (activeCanvasLocation?.kind === "site") {
-                      setDesignMode(true);
-                    }
-                  }}
+                  onClick={() => void handleEnterEditMode()}
                   className={segmentedItemClasses(editMode)}
                 >
                   <Icon name="edit" />
                   Mode Edit
                 </button>
               </div>
-              <button
-                type="button"
-                className={buttonClasses()}
-                onClick={() => setManaging(true)}
-              >
-                Kelola lokasi
-              </button>
             </div>
           ) : undefined
         }
@@ -676,22 +706,6 @@ export default function ProblemLocatorPage() {
         />
 
         <div className="flex flex-wrap items-center gap-2 shrink-0 max-[900px]:w-full max-[900px]:justify-between">
-          <button
-            type="button"
-            onClick={() => {
-              setInspectorTab("locations");
-              setInspectorOpen(true);
-            }}
-            className={buttonClasses(undefined, "px-3 text-[13px] shrink-0")}
-          >
-            Jelajah lokasi
-            {unmappedDevices.length > 0 && (
-              <span className="px-1.5 rounded-full bg-blue-700 text-white text-[11px] font-medium tabular-nums leading-4">
-                {unmappedDevices.length}
-              </span>
-            )}
-          </button>
-
           <button
             type="button"
             onClick={() => {
@@ -741,7 +755,7 @@ export default function ProblemLocatorPage() {
           }}
           onSwitchLocation={(id) => selectLocation(id)}
           onCreateChildLocation={createChildLocationFromBuilder}
-          onRenameChildLocation={renameChildLocationFromBuilder}
+          onCreateFloorForBuilding={createFloorForBuilding}
           onDeleteChildLocation={deleteChildLocationFromBuilder}
           onSplitRoom={splitRoomFromBuilder}
           onMergeRooms={mergeRoomsFromBuilder}
@@ -954,6 +968,36 @@ export default function ProblemLocatorPage() {
             </div>
           )}
 
+          {editMode && hasFloorMap && unmappedDevices.length > 0 && placingIds.length === 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-amber-50 border-b border-amber-200 text-amber-900 text-[12px] shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                <strong className="font-semibold">
+                  {unmappedDevices.length} perangkat belum dipetakan:
+                </strong>
+                {unmappedDevices.slice(0, 6).map((dev) => (
+                  <button
+                    key={dev.id}
+                    type="button"
+                    onClick={() => togglePlacement(dev)}
+                    className="px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-950 text-[11px] font-medium cursor-pointer hover:bg-amber-100"
+                  >
+                    + {dev.name}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddingDevice(false);
+                  setDesignMode(true);
+                }}
+                className="px-2 py-0.5 rounded bg-amber-900 text-white text-[11px] font-semibold border-0 cursor-pointer hover:bg-amber-950"
+              >
+                Gambar Ruangan
+              </button>
+            </div>
+          )}
+
           <div className={isFullscreen ? "flex-1 min-h-0 overflow-y-auto" : undefined}>
             {activeCanvasLocation?.kind === "site" ? (
               <SitePlanView
@@ -984,7 +1028,17 @@ export default function ProblemLocatorPage() {
                 statusById={statusById}
                 isAdmin={user?.role === "admin"}
                 onSelectFloor={(id) => selectLocation(id)}
-                onManageLocations={() => setManaging(true)}
+                onCreateFirstFloor={async () => {
+                  await createFloorForBuilding(activeCanvasLocation.id, "Lantai 1");
+                }}
+                onOpenSiteEditor={() => {
+                  const site = locations.find((item) => item.kind === "site");
+                  if (site) {
+                    setSelectedLocation(site.id);
+                    setEditMode(true);
+                    setDesignMode(true);
+                  }
+                }}
               />
             ) : activeCanvasLocation ? (
               activeElements.length > 0 ? (
@@ -1045,11 +1099,21 @@ export default function ProblemLocatorPage() {
                 </div>
               )
             ) : (
-              <div className="p-6">
+              <div className="p-6 grid justify-items-center gap-3">
                 <EmptyState
-                  title="Belum ada lokasi terdaftar"
-                  description="Admin dapat menambahkan Site, Gedung, dan Lantai lewat tombol Kelola lokasi."
+                  title="Belum ada peta kompleks"
+                  description="Masuk ke Mode Edit lalu seret komponen Gedung dari panel kiri untuk mulai membangun peta."
                 />
+                {user?.role === "admin" && (
+                  <button
+                    type="button"
+                    className={buttonClasses({variant: "primary"})}
+                    onClick={() => void handleEnterEditMode()}
+                  >
+                    <Icon name="edit" />
+                    Mulai Buat Peta
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -1100,9 +1164,7 @@ export default function ProblemLocatorPage() {
                     ? `Detail ${selectedDevice.name}`
                     : activeMarker
                       ? "Daftar perangkat pada rak"
-                      : inspectorTab === "problems"
-                        ? `${problems.length} gangguan terdeteksi`
-                        : "Hierarki lokasi & penempatan"}
+                      : `${problems.length} gangguan terdeteksi`}
                 </p>
               </div>
               <button
@@ -1116,7 +1178,7 @@ export default function ProblemLocatorPage() {
             </header>
 
             <div
-              className={cn(segmentedTrackClasses, "grid grid-cols-3 p-1 mx-6 mt-4 shrink-0")}
+              className={cn(segmentedTrackClasses, "grid grid-cols-2 p-1 mx-6 mt-4 shrink-0")}
               role="tablist"
               aria-label="Tampilan panel inspektor"
             >
@@ -1143,26 +1205,6 @@ export default function ProblemLocatorPage() {
                 {problems.length > 0 && (
                   <span className="px-[5px] rounded-full bg-danger text-white text-[10px] font-semibold tabular-nums leading-[1.35]">
                     {problems.length}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={inspectorTab === "locations"}
-                onClick={() => setInspectorTab("locations")}
-                className={segmentedItemClasses(
-                  inspectorTab === "locations",
-                  "inline-flex items-center justify-center gap-1.5",
-                )}
-              >
-                <span>Lokasi</span>
-                {unmappedDevices.length > 0 && (
-                  <span
-                    className="px-[5px] rounded-full bg-blue-700 text-white text-[10px] font-semibold tabular-nums leading-[1.35]"
-                    title={`${unmappedDevices.length} perangkat belum dipetakan`}
-                  >
-                    {unmappedDevices.length}
                   </span>
                 )}
               </button>
@@ -1421,7 +1463,7 @@ export default function ProblemLocatorPage() {
                     </p>
                   </div>
                 )
-              ) : inspectorTab === "problems" ? (
+              ) : (
                 <div className="grid gap-2.5">
                   <p className="m-0 text-[11.5px] text-ink-500">
                     Kritis ditampilkan lebih dahulu. Klik item untuk fokus di peta.
@@ -1472,100 +1514,6 @@ export default function ProblemLocatorPage() {
                       })}
                     </div>
                   )}
-                </div>
-              ) : (
-                <div className="grid gap-4">
-                  {unmappedDevices.length > 0 && (
-                    <div className="pb-3 border-b border-line">
-                      <PlacementPanel
-                        devices={unmappedDevices}
-                        selectedIds={placingIds}
-                        group={placementGroup}
-                        isAdmin={user?.role === "admin"}
-                        onGroup={setPlacementGroup}
-                        onToggle={(device) => {
-                          togglePlacement(device);
-                          setInspectorOpen(false);
-                        }}
-                      />
-                    </div>
-                  )}
-
-                  <div>
-                    <h3 className="m-0 mb-2 font-bold text-[12.5px] text-ink-900">
-                      Jelajah lokasi
-                    </h3>
-                    <div className="grid gap-0.5">
-                      {orderedLocations.map((location) => {
-                        const health = computeLocationHealth(
-                          location.id,
-                          locations,
-                          devices,
-                          statusById,
-                        );
-                        const indentPx = Math.min(locationDepth(location, locations), 3) * 12 + 8;
-                        return (
-                          <button
-                            key={location.id}
-                            type="button"
-                            className={cn(
-                              "w-full flex items-center justify-between gap-2 pr-2 py-2 text-ink-700 border-0 rounded-[5px] text-left cursor-pointer hover:bg-blue-50",
-                              selectedLocation === location.id
-                                ? "text-navy-900 bg-blue-100"
-                                : "bg-transparent",
-                            )}
-                            style={{paddingLeft: `${indentPx}px`}}
-                            onClick={() => {
-                              selectLocation(location.id);
-                              setInspectorOpen(false);
-                            }}
-                          >
-                            <span className="flex items-center gap-2 min-w-0">
-                              <span
-                                className={cn(
-                                  "shrink-0 border-2",
-                                  location.kind === "site"
-                                    ? "size-2.5 rounded-full border-blue-700 bg-blue-700"
-                                    : location.kind === "room"
-                                      ? "size-2 rounded-[2px] border-ink-500"
-                                      : "size-2.5 rounded-[2px] border-blue-700",
-                                )}
-                              />
-                              <span className="min-w-0">
-                                <strong className="block font-bold text-[12.5px] truncate">
-                                  {location.name}
-                                </strong>
-                                <small className="block text-ink-500 text-[9.5px] uppercase tracking-[0.05em]">
-                                  {locationLabels[location.kind]}
-                                </small>
-                              </span>
-                            </span>
-                            {health.total > 0 && (
-                              <span className="flex items-center gap-1 shrink-0">
-                                <span
-                                  className={cn(
-                                    "size-2 rounded-full",
-                                    statusDotClasses[health.status],
-                                  )}
-                                  title={`${health.total} perangkat`}
-                                />
-                                {health.problemCount > 0 && (
-                                  <span
-                                    className={cn(
-                                      "px-[5px] rounded-full text-[10px] font-extrabold text-white",
-                                      health.critical > 0 ? "bg-danger" : "bg-[#c37816]",
-                                    )}
-                                  >
-                                    {health.problemCount}
-                                  </span>
-                                )}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
                 </div>
               )}
             </div>
@@ -1624,19 +1572,6 @@ export default function ProblemLocatorPage() {
           onConfirm={(opts) => void confirmRoomMove(opts)}
         />
       )}
-
-      {managing && (
-        <LocationManager
-          locations={locations}
-          devices={devices}
-          activeCanvasLocation={activeCanvasLocation}
-          onClose={() => setManaging(false)}
-          onSaved={async (text) => {
-            setMessage(text);
-            await load();
-          }}
-        />
-      )}
     </>
   );
 }
@@ -1650,7 +1585,8 @@ function BuildingFloorIndex({
   statusById,
   isAdmin,
   onSelectFloor,
-  onManageLocations,
+  onCreateFirstFloor,
+  onOpenSiteEditor,
 }: {
   building: Location;
   floors: Location[];
@@ -1660,7 +1596,8 @@ function BuildingFloorIndex({
   statusById: Map<number, HealthStatus>;
   isAdmin: boolean;
   onSelectFloor: (id: number) => void;
-  onManageLocations: () => void;
+  onCreateFirstFloor: () => Promise<void>;
+  onOpenSiteEditor: () => void;
 }) {
   const layoutIds = new Set(layouts.map((item) => item.location_id));
   if (floors.length === 0) {
@@ -1668,16 +1605,16 @@ function BuildingFloorIndex({
       <div className="p-6 grid justify-items-center gap-3">
         <EmptyState
           title={`Belum ada lantai di ${building.name}`}
-          description="Tambahkan lantai dan ruang melalui menu Kelola lokasi."
+          description="Tambahkan Lantai 1 agar Anda dapat langsung menggambar denah ruangan dan perangkat."
         />
         {isAdmin && (
           <button
             type="button"
             className={buttonClasses({variant: "primary", size: "sm"})}
-            onClick={onManageLocations}
+            onClick={() => void onCreateFirstFloor()}
           >
             <Icon name="plus" />
-            Tambah lantai &amp; ruangan
+            Buat Lantai 1
           </button>
         )}
       </div>
@@ -1693,9 +1630,9 @@ function BuildingFloorIndex({
           <button
             type="button"
             className={buttonClasses({size: "sm"})}
-            onClick={onManageLocations}
+            onClick={onOpenSiteEditor}
           >
-            Kelola lantai &amp; ruangan
+            Kelola lantai di Mode Edit
           </button>
         )}
       </div>
@@ -1723,479 +1660,5 @@ function BuildingFloorIndex({
         })}
       </div>
     </div>
-  );
-}
-
-function PlacementPanel({
-  devices,
-  selectedIds,
-  group,
-  isAdmin,
-  onGroup,
-  onToggle,
-}: {
-  devices: Device[];
-  selectedIds: number[];
-  group: string;
-  isAdmin: boolean;
-  onGroup: (value: string) => void;
-  onToggle: (device: Device) => void;
-}) {
-  return (
-    <div className="grid gap-2">
-      <div>
-        <h3 className="m-0 font-bold text-[12.5px] text-ink-900">Ruangan belum terpetakan</h3>
-        <p className="mt-1 mb-0 text-ink-500 text-[11px]">
-          {isAdmin
-            ? "Tambahkan bentuk ruangan via Desain Peta agar otomatis menempel, atau klik peta secara manual."
-            : "Perangkat akan otomatis tampil setelah ruangan digambar pada peta."}
-        </p>
-      </div>
-      {isAdmin && devices.length > 0 && (
-        <div className={fieldClasses}>
-          <label htmlFor="placement-group" className={fieldLabelClasses}>
-            Rak atau patokan bersama
-          </label>
-          <input
-            id="placement-group"
-            className={inputClasses}
-            value={group}
-            onChange={(event) => onGroup(event.target.value)}
-            placeholder="Contoh: Rack 01"
-          />
-        </div>
-      )}
-      <div className="grid gap-1">
-        {devices.map((device) => (
-          <button
-            key={device.id}
-            type="button"
-            className={cn(
-              "grid grid-cols-[auto_minmax(0,1fr)_auto] gap-[9px] items-center p-2 text-inherit border rounded-[5px] text-left cursor-pointer hover:bg-blue-50 hover:border-[#c5deec]",
-              selectedIds.includes(device.id)
-                ? "bg-blue-50 border-[#c5deec]"
-                : "bg-transparent border-transparent",
-            )}
-            onClick={() => onToggle(device)}
-            disabled={!isAdmin}
-          >
-            <DeviceGlyph kind={device.kind} />
-            <span className="min-w-0">
-              <strong className="block font-bold text-[12px] truncate">{device.name}</strong>
-              <small className="block text-ink-500 text-[10px] truncate">
-                {device.asset_tag || device.address}
-              </small>
-            </span>
-            <span>{selectedIds.includes(device.id) ? "✓" : "+"}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function LocationManager({
-  locations,
-  devices,
-  activeCanvasLocation,
-  onClose,
-  onSaved,
-}: {
-  locations: Location[];
-  devices: Device[];
-  activeCanvasLocation: Location | undefined;
-  onClose: () => void;
-  onSaved: (text: string) => Promise<void>;
-}) {
-  const activeBuilding = useMemo(
-    () =>
-      activeCanvasLocation
-        ? activeCanvasLocation.kind === "building"
-          ? activeCanvasLocation
-          : findAncestorByKind(activeCanvasLocation.id, "building", locations)
-        : undefined,
-    [activeCanvasLocation, locations],
-  );
-
-  const initialKind: LocationKind =
-    activeCanvasLocation?.kind === "floor"
-      ? "room"
-      : activeCanvasLocation?.kind === "building"
-        ? "floor"
-        : locations.length
-          ? "building"
-          : "site";
-
-  const expected: Partial<Record<LocationKind, LocationKind>> = {
-    building: "site",
-    floor: "building",
-    room: "floor",
-  };
-
-  function defaultParentForKind(targetKind: LocationKind): number | null {
-    const parentKind = expected[targetKind];
-    if (!parentKind) return null;
-    if (activeCanvasLocation?.kind === parentKind) return activeCanvasLocation.id;
-    if (targetKind === "floor" && activeBuilding) return activeBuilding.id;
-    if (targetKind === "building") {
-      return (
-        findAncestorByKind(activeCanvasLocation?.id ?? null, "site", locations)?.id ??
-        locations.find((item) => item.kind === "site")?.id ??
-        null
-      );
-    }
-    return locations.find((item) => item.kind === parentKind)?.id ?? null;
-  }
-
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<LocationKind>(initialKind);
-  const [parentId, setParentId] = useState<number | null>(() => defaultParentForKind(initialKind));
-  const [scope, setScope] = useState<"building" | "all">(activeBuilding ? "building" : "all");
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editParentId, setEditParentId] = useState<number | null>(null);
-  const [editSortOrder, setEditSortOrder] = useState<string>("0");
-  const [savingEdit, setSavingEdit] = useState(false);
-  const [error, setError] = useState("");
-
-  const parents = locations.filter((item) => item.kind === expected[kind]);
-
-  const deviceCountByRoom = useMemo(() => {
-    const counts = new Map<number, number>();
-    for (const dev of devices) {
-      if (dev.room_id != null) {
-        counts.set(dev.room_id, (counts.get(dev.room_id) ?? 0) + 1);
-      }
-    }
-    return counts;
-  }, [devices]);
-
-  const visibleLocations = useMemo(() => {
-    const ordered = orderLocations(locations);
-    if (scope === "all" || !activeBuilding) return ordered;
-    const buildingScopeIds = descendantsOf(activeBuilding.id, locations);
-    return ordered.filter((loc) => buildingScopeIds.has(loc.id));
-  }, [activeBuilding, locations, scope]);
-
-  async function add(event: FormEvent) {
-    event.preventDefault();
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    setError("");
-    try {
-      await api<Location>("/locations", {
-        method: "POST",
-        body: JSON.stringify({
-          name: trimmed,
-          kind,
-          parent_id: kind === "site" ? null : parentId,
-        }),
-      });
-      setName("");
-      await onSaved(`${trimmed} berhasil ditambahkan.`);
-    } catch (reason) {
-      setError(reason instanceof ApiError ? reason.message : "Lokasi tidak dapat disimpan");
-    }
-  }
-
-  function startEdit(location: Location) {
-    setError("");
-    setEditingId(location.id);
-    setEditName(location.name);
-    setEditParentId(location.parent_id);
-    setEditSortOrder(String(location.sort_order));
-  }
-
-  async function saveEdit(event: FormEvent, location: Location) {
-    event.preventDefault();
-    const trimmed = editName.trim();
-    if (!trimmed) {
-      setError("Nama lokasi tidak boleh kosong");
-      return;
-    }
-    const parsedOrder = Number.parseInt(editSortOrder, 10);
-    const nextOrder = Number.isFinite(parsedOrder) ? parsedOrder : location.sort_order;
-    setError("");
-    setSavingEdit(true);
-    try {
-      const payload: Record<string, unknown> = {
-        name: trimmed,
-        sort_order: nextOrder,
-      };
-      if (location.kind !== "site") {
-        payload.parent_id = editParentId;
-      }
-      await api<Location>(`/locations/${location.id}`, {
-        method: "PATCH",
-        body: JSON.stringify(payload),
-      });
-      setEditingId(null);
-      await onSaved(`${trimmed} berhasil diperbarui.`);
-    } catch (reason) {
-      setError(reason instanceof ApiError ? reason.message : "Lokasi tidak dapat diubah");
-    } finally {
-      setSavingEdit(false);
-    }
-  }
-
-  async function remove(location: Location) {
-    if (!window.confirm(`Hapus ${location.name}?`)) return;
-    setError("");
-    try {
-      await api(`/locations/${location.id}`, {method: "DELETE"});
-      if (editingId === location.id) setEditingId(null);
-      await onSaved(`${location.name} berhasil dihapus.`);
-    } catch (reason) {
-      setError(reason instanceof ApiError ? reason.message : "Lokasi tidak dapat dihapus");
-    }
-  }
-
-  return (
-    <>
-      <DrawerScrim label="Tutup pengaturan lokasi" onClick={onClose} />
-      <section
-        className={drawerClasses()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="manager-title"
-      >
-        <header className={drawerHeaderClasses()}>
-          <div>
-            <h2 id="manager-title" className={drawerTitleClasses()}>
-              Kelola hierarki lokasi
-            </h2>
-            <p className={drawerSubtitleClasses()}>
-              Tambah, ubah nama, pindah lantai induk, atau hapus ruangan dan lantai.
-            </p>
-          </div>
-          <button className={iconButtonClasses()} onClick={onClose} aria-label="Tutup">
-            <Icon name="close" />
-          </button>
-        </header>
-        <div className={drawerBodyClasses()}>
-          {error && (
-            <div className={formErrorClasses} role="alert">
-              {error}
-            </div>
-          )}
-          <form onSubmit={add} className="grid gap-3.5 pb-6">
-            <h3 className="m-0 text-[15px] font-semibold text-ink-900">Tambah lokasi baru</h3>
-            <div className="grid grid-cols-2 max-[620px]:grid-cols-1 gap-3">
-              <div className={fieldClasses}>
-                <label htmlFor="location-kind" className={fieldLabelClasses}>
-                  Jenis
-                </label>
-                <select
-                  id="location-kind"
-                  className={inputClasses}
-                  value={kind}
-                  onChange={(event) => {
-                    const nextKind = event.target.value as LocationKind;
-                    setKind(nextKind);
-                    setParentId(defaultParentForKind(nextKind));
-                  }}
-                >
-                  <option value="site">Site</option>
-                  <option value="building">Gedung</option>
-                  <option value="floor">Lantai</option>
-                  <option value="room">Ruang</option>
-                </select>
-              </div>
-              {kind !== "site" && (
-                <div className={fieldClasses}>
-                  <label htmlFor="location-parent" className={fieldLabelClasses}>
-                    Induk
-                  </label>
-                  <select
-                    id="location-parent"
-                    className={inputClasses}
-                    required
-                    value={parentId ?? ""}
-                    onChange={(event) => setParentId(Number(event.target.value))}
-                  >
-                    <option value="">Pilih induk</option>
-                    {parents.map((item) => (
-                      <option value={item.id} key={item.id}>
-                        {item.kind === "site"
-                          ? item.name
-                          : locationPathForId(item.id, locations).join(" → ")}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
-            <div className="flex items-end gap-2">
-              <div className={cn(fieldClasses, "flex-1")}>
-                <label htmlFor="location-name" className={fieldLabelClasses}>
-                  Nama {locationLabels[kind].toLowerCase()}
-                </label>
-                <input
-                  id="location-name"
-                  className={inputClasses}
-                  required
-                  value={name}
-                  placeholder={kind === "room" ? "Mis. Ruang NOC" : undefined}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </div>
-              <button className={buttonClasses({variant: "primary"})}>Tambah</button>
-            </div>
-          </form>
-
-          <section className="pt-5 border-t border-line">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <h3 className="m-0 text-[15px] font-semibold text-ink-900">Lokasi terdaftar</h3>
-              {activeBuilding && (
-                <div className={segmentedTrackClasses} role="group" aria-label="Cakupan daftar lokasi">
-                  <button
-                    type="button"
-                    onClick={() => setScope("building")}
-                    className={segmentedItemClasses(scope === "building")}
-                  >
-                    {activeBuilding.name}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setScope("all")}
-                    className={segmentedItemClasses(scope === "all")}
-                  >
-                    Semua
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="grid">
-              {visibleLocations.map((location) => {
-                const depth =
-                  scope === "building" && activeBuilding
-                    ? Math.max(0, locationDepth(location, locations) - locationDepth(activeBuilding, locations))
-                    : locationDepth(location, locations);
-                const isEditing = editingId === location.id;
-                const roomDevices = location.kind === "room" ? (deviceCountByRoom.get(location.id) ?? 0) : 0;
-                const editParentKind = expected[location.kind as LocationKind];
-                const editParents = editParentKind
-                  ? locations.filter((item) => item.kind === editParentKind)
-                  : [];
-
-                return (
-                  <div key={location.id} className="border-b border-line last:border-b-0">
-                    <div
-                      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-2"
-                      style={{paddingLeft: `${depth * 14}px`}}
-                    >
-                      <div className="min-w-0">
-                        <strong className="block font-medium text-[13px] text-ink-900 truncate">
-                          {location.name}
-                        </strong>
-                        <small className="block text-ink-500 text-[11px] leading-4">
-                          {locationLabels[location.kind]}
-                          {roomDevices > 0 ? ` · ${roomDevices} perangkat` : ""}
-                        </small>
-                      </div>
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          className={iconButtonClasses("size-8")}
-                          aria-label={`Ubah ${location.name}`}
-                          onClick={() => (isEditing ? setEditingId(null) : startEdit(location))}
-                        >
-                          <Icon name={isEditing ? "close" : "edit"} />
-                        </button>
-                        <button
-                          type="button"
-                          className={iconButtonClasses("size-8")}
-                          aria-label={`Hapus ${location.name}`}
-                          onClick={() => void remove(location)}
-                        >
-                          <Icon name="trash" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {isEditing && (
-                      <form
-                        onSubmit={(e) => void saveEdit(e, location)}
-                        className="mb-2.5 p-3 bg-surface-subtle border border-line rounded-lg grid gap-2.5"
-                        style={{marginLeft: `${depth * 14}px`}}
-                      >
-                        <div className={fieldClasses}>
-                          <label htmlFor={`edit-name-${location.id}`} className={fieldLabelClasses}>
-                            Nama
-                          </label>
-                          <input
-                            id={`edit-name-${location.id}`}
-                            className={cn(inputClasses, "h-8 bg-surface text-[13px]")}
-                            required
-                            value={editName}
-                            onChange={(e) => setEditName(e.target.value)}
-                          />
-                        </div>
-                        <div className="grid grid-cols-[1fr_84px] gap-2">
-                          {location.kind !== "site" ? (
-                            <div className={fieldClasses}>
-                              <label htmlFor={`edit-parent-${location.id}`} className={fieldLabelClasses}>
-                                Induk
-                              </label>
-                              <select
-                                id={`edit-parent-${location.id}`}
-                                className={cn(inputClasses, "h-8 bg-surface text-[13px]")}
-                                required
-                                value={editParentId ?? ""}
-                                onChange={(e) => setEditParentId(Number(e.target.value))}
-                              >
-                                {editParents.map((item) => (
-                                  <option key={item.id} value={item.id}>
-                                    {item.kind === "site"
-                                      ? item.name
-                                      : locationPathForId(item.id, locations).join(" → ")}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          ) : (
-                            <div />
-                          )}
-                          <div className={fieldClasses}>
-                            <label htmlFor={`edit-order-${location.id}`} className={fieldLabelClasses}>
-                              Urutan
-                            </label>
-                            <input
-                              id={`edit-order-${location.id}`}
-                              type="number"
-                              className={cn(inputClasses, "h-8 bg-surface text-[13px] tabular-nums")}
-                              value={editSortOrder}
-                              onChange={(e) => setEditSortOrder(e.target.value)}
-                            />
-                          </div>
-                        </div>
-                        <div className="flex justify-end gap-2 pt-1">
-                          <button
-                            type="button"
-                            className={buttonClasses({size: "sm"})}
-                            onClick={() => setEditingId(null)}
-                            disabled={savingEdit}
-                          >
-                            Batal
-                          </button>
-                          <button
-                            type="submit"
-                            className={buttonClasses({variant: "primary", size: "sm"})}
-                            disabled={savingEdit}
-                          >
-                            {savingEdit ? "Menyimpan…" : "Simpan"}
-                          </button>
-                        </div>
-                      </form>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        </div>
-      </section>
-    </>
   );
 }

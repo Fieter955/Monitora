@@ -37,10 +37,8 @@ export function LocationSwitcher({
 }) {
   const ordered = orderLocations(locations);
   const sites = ordered.filter((item) => item.kind === "site");
-  const activeSite = findAncestorByKind(selectedLocation, "site", locations) ?? sites[0];
-  const buildings = activeSite
-    ? ordered.filter((item) => item.kind === "building" && item.parent_id === activeSite.id)
-    : ordered.filter((item) => item.kind === "building");
+  const rootSite = findAncestorByKind(selectedLocation, "site", locations) ?? sites[0];
+  const buildings = ordered.filter((item) => item.kind === "building");
   const activeBuilding = findAncestorByKind(selectedLocation, "building", locations);
   const floors = activeBuilding
     ? ordered.filter((item) => item.kind === "floor" && item.parent_id === activeBuilding.id)
@@ -61,32 +59,32 @@ export function LocationSwitcher({
       className={cn("flex flex-wrap items-center gap-2 min-w-0", className)}
       aria-label="Navigasi cepat gedung dan lantai"
     >
-      {sites.map((site) => {
-        const health = computeLocationHealth(site.id, locations, devices, statusById);
-        const isSelected = selectedLocation === site.id;
-        return (
-          <button
-            key={site.id}
-            type="button"
-            onClick={() => onSelectLocation(site.id)}
-            title={
-              health.problemCount > 0 ? `${health.problemCount} gangguan terdeteksi` : undefined
-            }
+      {rootSite && (
+        <button
+          key={rootSite.id}
+          type="button"
+          onClick={() => onSelectLocation(rootSite.id)}
+          title={(() => {
+            const health = computeLocationHealth(rootSite.id, locations, devices, statusById);
+            return health.problemCount > 0 ? `${health.problemCount} gangguan terdeteksi` : undefined;
+          })()}
+          className={cn(
+            "inline-flex items-center gap-2 h-9 px-3 rounded-lg border text-[13px] font-medium cursor-pointer transition-colors duration-150 shrink-0",
+            selectedLocation === rootSite.id
+              ? "bg-navy-950 text-white border-navy-950"
+              : "bg-surface text-ink-700 border-line-strong hover:bg-surface-subtle hover:text-ink-900",
+          )}
+        >
+          <span
             className={cn(
-              "inline-flex items-center gap-2 h-9 px-3 rounded-lg border text-[13px] font-medium cursor-pointer transition-colors duration-150 shrink-0",
-              isSelected
-                ? "bg-navy-950 text-white border-navy-950"
-                : "bg-surface text-ink-700 border-line-strong hover:bg-surface-subtle hover:text-ink-900",
+              "size-2 rounded-full shrink-0",
+              statusDotClasses[computeLocationHealth(rootSite.id, locations, devices, statusById).status],
             )}
-          >
-            <span
-              className={cn("size-2 rounded-full shrink-0", statusDotClasses[health.status])}
-              aria-hidden="true"
-            />
-            <span>{sites.length > 1 ? `Site: ${site.name}` : "Site Plan"}</span>
-          </button>
-        );
-      })}
+            aria-hidden="true"
+          />
+          <span>Peta Kompleks</span>
+        </button>
+      )}
 
       {buildings.length > 0 && (
         <select

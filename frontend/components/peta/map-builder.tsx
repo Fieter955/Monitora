@@ -1,6 +1,6 @@
 "use client";
 
-import {FormEvent, useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {Icon} from "@/components/icons";
 import {
   DEVICE_KIND_SHORT_TITLE,
@@ -28,7 +28,14 @@ import {
   type IntraFloorEdge,
   type SiteBackboneEdge,
 } from "@/lib/location-map";
-import type {Device, Location, MapElement, MapElementKind, MapLayout} from "@/lib/types";
+import type {
+  Device,
+  Location,
+  MapElement,
+  MapElementKind,
+  MapLayout,
+  MapShapeVariant,
+} from "@/lib/types";
 
 type ResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 
@@ -50,11 +57,73 @@ function minSizeForKind(kind: MapElementKind): {w: number; h: number} {
   return {w: 2.5, h: 2.5};
 }
 
+const ROTATE_SHAPE_CW: Record<MapShapeVariant, MapShapeVariant> = {
+  rect: "rect",
+  l_top_left: "l_top_right",
+  l_top_right: "l_bottom_right",
+  l_bottom_right: "l_bottom_left",
+  l_bottom_left: "l_top_left",
+};
+
+function rotateElement90(el: MapElement): MapElement {
+  const nextRot = ((el.rotation + 90) % 360) as 0 | 90 | 180 | 270;
+  if (el.kind === "stairs" || el.kind === "door" || el.kind === "gate") {
+    return {...el, rotation: nextRot};
+  }
+  const cx = el.x + el.width / 2;
+  const cy = el.y + el.height / 2;
+  const minDim = minSizeForKind(el.kind);
+  const nextW = clamp(el.height, minDim.w, 100);
+  const nextH = clamp(el.width, minDim.h, 100);
+  return {
+    ...el,
+    width: Number(nextW.toFixed(1)),
+    height: Number(nextH.toFixed(1)),
+    x: Number(clamp(cx - nextW / 2, 0, 100 - nextW).toFixed(1)),
+    y: Number(clamp(cy - nextH / 2, 0, 100 - nextH).toFixed(1)),
+    shape: ROTATE_SHAPE_CW[el.shape] ?? el.shape,
+    rotation: nextRot,
+  };
+}
+
+function boxesIntersect(
+  a: {x: number; y: number; width: number; height: number},
+  b: {x: number; y: number; width: number; height: number},
+): boolean {
+  return (
+    a.x < b.x + b.width &&
+    a.x + a.width > b.x &&
+    a.y < b.y + b.height &&
+    a.y + a.height > b.y
+  );
+}
+
+function nextAutoChildName(prefix: string, existingNames: string[]): string {
+  const used = new Set(existingNames.map((n) => n.trim().toLowerCase()));
+  let idx = 1;
+  while (used.has(`${prefix} ${idx}`.toLowerCase())) {
+    idx += 1;
+  }
+  return `${prefix} ${idx}`;
+}
+
+function loadCustomPresets(storageKey: string): StudioPalettePreset[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
- * Studio Desain Peta layar penuh untuk Admin / pegawai kantor:
- * mendukung Zoom/Pan, magnet tepi antar-ruangan, sekat triplek & dinding permanen,
- * bayangan posisi perangkat, edit nama klik-ganda, template & salin lantai,
- * serta aksi renovasi otomatis Sekat (Bagi) dan Gabung (Bobol) ruangan.
+ * Studio Desain Peta:
+ * mendukung multi-select (block elemen drag / Shift+Klik / Ctrl+A),
+ * geser & salin bersamaan (Ctrl+C / Shift+C / Ctrl+V / Ctrl+Z / Ctrl+Y),
+ * rotasi untuk semua komponen, elemen kustom baru, serta sidebar kiri/kanan lipat.
  */
 export function MapBuilder({
   targetLocation,
@@ -72,7 +141,7 @@ export function MapBuilder({
   onCancel,
   onSwitchLocation,
   onCreateChildLocation,
-  onRenameChildLocation,
+  onCreateFloorForBuilding,
   onDeleteChildLocation,
   onSplitRoom,
   onMergeRooms,
@@ -93,7 +162,7 @@ export function MapBuilder({
   onCancel: () => void;
   onSwitchLocation: (locationId: number) => void;
   onCreateChildLocation: (name: string) => Promise<Location>;
-  onRenameChildLocation: (locationId: number, name: string) => Promise<void>;
+  onCreateFloorForBuilding: (buildingId: number, floorName: string) => Promise<void>;
   onDeleteChildLocation: (location: Location) => Promise<void>;
   onSplitRoom: (params: {
     roomId: number;
@@ -118,14 +187,22 @@ export function MapBuilder({
 }) {
   const isSite = targetLocation.kind === "site";
   const childKind = isSite ? "building" : "room";
+  const customStorageKey = `monitora:map-custom-presets:${isSite ? "site" : "floor"}`;
 
   const [history, setHistory] = useState<MapElement[][]>([initialElements]);
   const [historyIndex, setHistoryIndex] = useState(0);
-  const [selectedId, setSelectedId] = useState<string | null>(
-    () =>
+  const [selectedIds, setSelectedIds] = useState<string[]>(() => {
+    const first =
       initialElements.find((el) => el.kind === "room" || el.kind === "building")?.id ??
-      initialElements[0]?.id ??
-      null,
+      initialElements[0]?.id;
+    return first ? [first] : [];
+  });
+  const [clipboard, setClipboard] = useState<MapElement[]>([]);
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
+
+  const [customPresets, setCustomPresets] = useState<StudioPalettePreset[]>(() =>
+    loadCustomPresets(customStorageKey),
   );
   const [gridSize, setGridSize] = useState<number>(initialGridSize);
   const [snapEnabled, setSnapEnabled] = useState(true);
@@ -134,12 +211,18 @@ export function MapBuilder({
   const [pan, setPan] = useState({x: 0, y: 0});
   const [spacePressed, setSpacePressed] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
+  const [marquee, setMarquee] = useState<{
+    startX: number;
+    startY: number;
+    curX: number;
+    curY: number;
+  } | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [bindingNew, setBindingNew] = useState(false);
   const [error, setError] = useState("");
-  const [newChildName, setNewChildName] = useState("");
   const [creatingChild, setCreatingChild] = useState(false);
+  const [copyToast, setCopyToast] = useState("");
 
   const [alignGuides, setAlignGuides] = useState<{x: number | null; y: number | null}>({
     x: null,
@@ -164,7 +247,12 @@ export function MapBuilder({
   const stageRef = useRef<HTMLDivElement>(null);
 
   const elements = liveElements ?? history[historyIndex];
-  const selectedElement = elements.find((el) => el.id === selectedId) ?? null;
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedElements = useMemo(
+    () => elements.filter((el) => selectedIdSet.has(el.id)),
+    [elements, selectedIdSet],
+  );
+  const selectedElement = selectedElements.length === 1 ? selectedElements[0] : null;
   const activeDraft =
     selectedElement &&
     draft &&
@@ -178,14 +266,26 @@ export function MapBuilder({
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
+  useEffect(() => {
+    if (!copyToast) return;
+    const t = window.setTimeout(() => setCopyToast(""), 1800);
+    return () => window.clearTimeout(t);
+  }, [copyToast]);
+
   const designableLocations = useMemo(() => {
     return locations
       .filter((loc) => loc.kind === "site" || loc.kind === "floor")
       .map((loc) => {
-        const parent = loc.parent_id != null ? locations.find((p) => p.id === loc.parent_id) : undefined;
+        const parent =
+          loc.parent_id != null ? locations.find((p) => p.id === loc.parent_id) : undefined;
         return {
           id: loc.id,
-          label: loc.kind === "site" ? `Site: ${loc.name}` : parent ? `${parent.name} · ${loc.name}` : loc.name,
+          label:
+            loc.kind === "site"
+              ? "Peta Kompleks (Gedung)"
+              : parent
+                ? `${parent.name} · ${loc.name}`
+                : loc.name,
         };
       });
   }, [locations]);
@@ -219,6 +319,27 @@ export function MapBuilder({
       ),
     [elements, selectedElement],
   );
+
+  // Hitung bounding box grup saat >= 1 elemen terpilih
+  const selectionBounds = useMemo(() => {
+    if (selectedElements.length === 0) return null;
+    let minX = 100;
+    let minY = 100;
+    let maxX = 0;
+    let maxY = 0;
+    for (const el of selectedElements) {
+      minX = Math.min(minX, el.x);
+      minY = Math.min(minY, el.y);
+      maxX = Math.max(maxX, el.x + el.width);
+      maxY = Math.max(maxY, el.y + el.height);
+    }
+    return {
+      x: minX,
+      y: minY,
+      width: Math.max(1, maxX - minX),
+      height: Math.max(1, maxY - minY),
+    };
+  }, [selectedElements]);
 
   const commitElements = useCallback(
     (next: MapElement[]) => {
@@ -293,9 +414,9 @@ export function MapBuilder({
 
   const updateSelected = useCallback(
     (patch: Partial<MapElement>) => {
-      if (!selectedId) return;
+      if (!selectedElement) return;
       const next = elements.map((el) => {
-        if (el.id !== selectedId) return el;
+        if (el.id !== selectedElement.id) return el;
         const merged = {...el, ...patch};
         const minDim = minSizeForKind(merged.kind);
         merged.width = clamp(merged.width, minDim.w, 100);
@@ -306,31 +427,60 @@ export function MapBuilder({
       });
       commitElements(next);
     },
-    [selectedId, elements, commitElements],
+    [selectedElement, elements, commitElements],
   );
 
+  const rotateSelected = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    const next = elements.map((el) => (selectedIdSet.has(el.id) ? rotateElement90(el) : el));
+    commitElements(next);
+  }, [selectedIds.length, elements, selectedIdSet, commitElements]);
+
   const deleteSelected = useCallback(() => {
-    if (!selectedId) return;
-    const remaining = elements.filter((el) => el.id !== selectedId);
+    if (selectedIds.length === 0) return;
+    const remaining = elements.filter((el) => !selectedIdSet.has(el.id));
     commitElements(remaining);
-    setSelectedId(remaining[0]?.id ?? null);
-  }, [selectedId, elements, commitElements]);
+    setSelectedIds(remaining[0] ? [remaining[0].id] : []);
+  }, [selectedIds.length, elements, selectedIdSet, commitElements]);
+
+  const copySelected = useCallback(() => {
+    if (selectedElements.length === 0) return;
+    setClipboard(selectedElements.map((el) => ({...el})));
+    setCopyToast(`${selectedElements.length} elemen disalin`);
+  }, [selectedElements]);
+
+  const pasteClipboard = useCallback(() => {
+    if (clipboard.length === 0) return;
+    const maxOffsetX = Math.min(4, ...clipboard.map((el) => 100 - (el.x + el.width)));
+    const maxOffsetY = Math.min(4, ...clipboard.map((el) => 100 - (el.y + el.height)));
+    const dx = maxOffsetX >= 1 ? maxOffsetX : -Math.min(4, ...clipboard.map((el) => el.x));
+    const dy = maxOffsetY >= 1 ? maxOffsetY : -Math.min(4, ...clipboard.map((el) => el.y));
+    const clones = clipboard.map((el) => ({
+      ...el,
+      id: nextElementId(el.kind),
+      location_id: null,
+      label: el.location_id ? `${el.label} (salinan)` : el.label,
+      x: Number(clamp(el.x + dx, 0, 100 - el.width).toFixed(1)),
+      y: Number(clamp(el.y + dy, 0, 100 - el.height).toFixed(1)),
+    }));
+    commitElements([...elements, ...clones]);
+    setClipboard(clones);
+    setSelectedIds(clones.map((item) => item.id));
+  }, [clipboard, elements, commitElements]);
 
   const duplicateSelected = useCallback(() => {
-    if (!selectedElement) return;
-    const copy: MapElement = {
-      ...selectedElement,
-      id: nextElementId(selectedElement.kind),
+    if (selectedElements.length === 0) return;
+    const clones = selectedElements.map((el) => ({
+      ...el,
+      id: nextElementId(el.kind),
       location_id: null,
-      label: selectedElement.location_id
-        ? `${selectedElement.label} (salinan)`
-        : selectedElement.label,
-      x: clamp(selectedElement.x + 4, 0, 100 - selectedElement.width),
-      y: clamp(selectedElement.y + 4, 0, 100 - selectedElement.height),
-    };
-    commitElements([...elements, copy]);
-    setSelectedId(copy.id);
-  }, [selectedElement, elements, commitElements]);
+      label: el.location_id ? `${el.label} (salinan)` : el.label,
+      x: Number(clamp(el.x + 4, 0, 100 - el.width).toFixed(1)),
+      y: Number(clamp(el.y + 4, 0, 100 - el.height).toFixed(1)),
+    }));
+    commitElements([...elements, ...clones]);
+    setSelectedIds(clones.map((item) => item.id));
+  }, [selectedElements, elements, commitElements]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -346,39 +496,73 @@ export function MapBuilder({
         return;
       }
 
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+      if (inInput) return;
+
+      const mod = event.ctrlKey || event.metaKey;
+      const lowerKey = event.key.toLowerCase();
+
+      if (mod && lowerKey === "z") {
         event.preventDefault();
         if (event.shiftKey) redo();
         else undo();
         return;
       }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
+      if (mod && lowerKey === "y") {
         event.preventDefault();
         redo();
         return;
       }
-      if (inInput || !selectedElement) return;
+      if (mod && lowerKey === "a") {
+        event.preventDefault();
+        setSelectedIds(elements.map((el) => el.id));
+        return;
+      }
+      if ((mod && lowerKey === "c") || (event.shiftKey && !mod && lowerKey === "c")) {
+        if (selectedElements.length > 0) {
+          event.preventDefault();
+          copySelected();
+        }
+        return;
+      }
+      if (mod && lowerKey === "v") {
+        if (clipboard.length > 0) {
+          event.preventDefault();
+          pasteClipboard();
+        }
+        return;
+      }
+
+      if (selectedIds.length === 0) return;
 
       if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         deleteSelected();
-      } else if (event.key.toLowerCase() === "r") {
+      } else if (lowerKey === "r") {
         event.preventDefault();
-        if (selectedElement.kind === "partition" || selectedElement.kind === "wall") {
-          updateSelected({width: selectedElement.height, height: selectedElement.width});
-        } else {
-          const nextRot = ((selectedElement.rotation + 90) % 360) as 0 | 90 | 180 | 270;
-          updateSelected({rotation: nextRot});
-        }
+        rotateSelected();
       } else if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
         event.preventDefault();
         const step = event.altKey ? 0.5 : snapEnabled ? gridSize : 1;
-        const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
-        const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
-        updateSelected({
-          x: selectedElement.x + dx,
-          y: selectedElement.y + dy,
-        });
+        const reqDx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+        const reqDy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+
+        const minDx = Math.max(...selectedElements.map((el) => -el.x));
+        const maxDx = Math.min(...selectedElements.map((el) => 100 - el.width - el.x));
+        const minDy = Math.max(...selectedElements.map((el) => -el.y));
+        const maxDy = Math.min(...selectedElements.map((el) => 100 - el.height - el.y));
+        const dx = clamp(reqDx, minDx, maxDx);
+        const dy = clamp(reqDy, minDy, maxDy);
+
+        const next = elements.map((el) =>
+          selectedIdSet.has(el.id)
+            ? {
+                ...el,
+                x: Number((el.x + dx).toFixed(1)),
+                y: Number((el.y + dy).toFixed(1)),
+              }
+            : el,
+        );
+        commitElements(next);
       }
     };
     const onKeyUp = (event: KeyboardEvent) => {
@@ -390,7 +574,22 @@ export function MapBuilder({
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [selectedElement, undo, redo, deleteSelected, updateSelected, snapEnabled, gridSize]);
+  }, [
+    elements,
+    selectedIds.length,
+    selectedElements,
+    selectedIdSet,
+    clipboard.length,
+    undo,
+    redo,
+    copySelected,
+    pasteClipboard,
+    deleteSelected,
+    rotateSelected,
+    commitElements,
+    snapEnabled,
+    gridSize,
+  ]);
 
   function addPresetAt(preset: StudioPalettePreset, pos?: {x: number; y: number}) {
     const spot = pos
@@ -414,13 +613,13 @@ export function MapBuilder({
       rotation: 0,
     };
     commitElements([...elements, created]);
-    setSelectedId(created.id);
+    setSelectedIds([created.id]);
   }
 
   function addChildLocationElement(loc: Location, pos?: {x: number; y: number}) {
     if (boundLocationIds.has(loc.id)) {
       const existing = elements.find((el) => el.location_id === loc.id);
-      if (existing) setSelectedId(existing.id);
+      if (existing) setSelectedIds([existing.id]);
       return;
     }
     const width = isSite ? 28 : 26;
@@ -446,23 +645,57 @@ export function MapBuilder({
       rotation: 0,
     };
     commitElements([...elements, created]);
-    setSelectedId(created.id);
+    setSelectedIds([created.id]);
   }
 
-  async function handleQuickCreateChild(event: FormEvent) {
-    event.preventDefault();
-    const trimmed = newChildName.trim();
-    if (!trimmed) return;
+  async function createAndPlaceLocation(pos?: {x: number; y: number}) {
     setError("");
     setCreatingChild(true);
     try {
-      const createdLoc = await onCreateChildLocation(trimmed);
-      setNewChildName("");
-      addChildLocationElement(createdLoc);
+      const prefix = isSite ? "Gedung" : "Ruangan";
+      const existingNames = [
+        ...childLocations.map((l) => l.name),
+        ...elements.filter((el) => el.kind === childKind).map((el) => el.label),
+      ];
+      const nextName = nextAutoChildName(prefix, existingNames);
+      const createdLoc = await onCreateChildLocation(nextName);
+      addChildLocationElement(createdLoc, pos);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Gagal membuat lokasi baru");
     } finally {
       setCreatingChild(false);
+    }
+  }
+
+  function handleCreateCustomPreset(name: string, color: string) {
+    const newPreset: StudioPalettePreset = {
+      kind: "custom",
+      label: name,
+      defaultLabel: name,
+      width: isSite ? 18 : 16,
+      height: isSite ? 14 : 12,
+      category: color,
+      group: "custom",
+    };
+    const next = [
+      ...customPresets.filter((item) => item.label.toLowerCase() !== name.toLowerCase()),
+      newPreset,
+    ];
+    setCustomPresets(next);
+    try {
+      window.localStorage.setItem(customStorageKey, JSON.stringify(next));
+    } catch {
+      // abaikan error kuota storage
+    }
+  }
+
+  function handleDeleteCustomPreset(label: string) {
+    const next = customPresets.filter((item) => item.label !== label);
+    setCustomPresets(next);
+    try {
+      window.localStorage.setItem(customStorageKey, JSON.stringify(next));
+    } catch {
+      // abaikan error kuota storage
     }
   }
 
@@ -489,38 +722,117 @@ export function MapBuilder({
     window.addEventListener("pointerup", onUp);
   }
 
+  function startMarqueeSelection(event: React.PointerEvent<HTMLDivElement>) {
+    if (spacePressed || event.button !== 0) return;
+    const stage = stageRef.current;
+    if (!stage) return;
+    commitInlineRename();
+
+    const rect = stage.getBoundingClientRect();
+    const startX = clamp(((event.clientX - rect.left) / rect.width) * 100, 0, 100);
+    const startY = clamp(((event.clientY - rect.top) / rect.height) * 100, 0, 100);
+    const additive = event.shiftKey;
+    const baseSelection = additive ? selectedIds : [];
+    let moved = false;
+
+    setMarquee({startX, startY, curX: startX, curY: startY});
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const curX = clamp(((moveEvent.clientX - rect.left) / rect.width) * 100, 0, 100);
+      const curY = clamp(((moveEvent.clientY - rect.top) / rect.height) * 100, 0, 100);
+      if (Math.hypot(curX - startX, curY - startY) > 0.8) {
+        moved = true;
+      }
+      setMarquee({startX, startY, curX, curY});
+    };
+
+    const onPointerUp = (upEvent: PointerEvent) => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      const endX = clamp(((upEvent.clientX - rect.left) / rect.width) * 100, 0, 100);
+      const endY = clamp(((upEvent.clientY - rect.top) / rect.height) * 100, 0, 100);
+      setMarquee(null);
+
+      if (!moved) {
+        if (!additive) setSelectedIds([]);
+        return;
+      }
+
+      const box = {
+        x: Math.min(startX, endX),
+        y: Math.min(startY, endY),
+        width: Math.abs(endX - startX),
+        height: Math.abs(endY - startY),
+      };
+      const hitIds = elements
+        .filter((el) => boxesIntersect(el, box))
+        .map((el) => el.id);
+      if (additive) {
+        setSelectedIds(Array.from(new Set([...baseSelection, ...hitIds])));
+      } else {
+        setSelectedIds(hitIds);
+      }
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+  }
+
   function startMoveElement(event: React.PointerEvent<SVGGElement>, element: MapElement) {
     if (spacePressed || event.button !== 0) return;
     event.stopPropagation();
     const stage = stageRef.current;
     if (!stage) return;
-    setSelectedId(element.id);
+
+    let activeIds: string[];
+    if (event.shiftKey) {
+      activeIds = selectedIdSet.has(element.id)
+        ? selectedIds.filter((id) => id !== element.id)
+        : [...selectedIds, element.id];
+      setSelectedIds(activeIds);
+      if (!selectedIdSet.has(element.id)) return;
+    } else if (selectedIdSet.has(element.id)) {
+      activeIds = selectedIds;
+    } else {
+      activeIds = [element.id];
+      setSelectedIds(activeIds);
+    }
+
+    const movingSet = new Set(activeIds);
+    const movingItems = elements.filter((el) => movingSet.has(el.id));
+    if (movingItems.length === 0) return;
 
     const rect = stage.getBoundingClientRect();
     const startClientX = event.clientX;
     const startClientY = event.clientY;
-    const startX = element.x;
-    const startY = element.y;
+    const anchorStartX = element.x;
+    const anchorStartY = element.y;
     const baseSnapshot = elements;
     let latest = baseSnapshot;
-    const others = baseSnapshot.filter((item) => item.id !== element.id);
+    const others = baseSnapshot.filter((item) => !movingSet.has(item.id));
+
+    const minDx = Math.max(...movingItems.map((el) => -el.x));
+    const maxDx = Math.min(...movingItems.map((el) => 100 - el.width - el.x));
+    const minDy = Math.max(...movingItems.map((el) => -el.y));
+    const maxDy = Math.min(...movingItems.map((el) => 100 - el.height - el.y));
 
     const onPointerMove = (moveEvent: PointerEvent) => {
       const dxPct = ((moveEvent.clientX - startClientX) / rect.width) * 100;
       const dyPct = ((moveEvent.clientY - startClientY) / rect.height) * 100;
       const free = moveEvent.altKey || !snapEnabled;
-      let nextX = clamp(snapValue(startX + dxPct, gridSize, free), 0, 100 - element.width);
-      let nextY = clamp(snapValue(startY + dyPct, gridSize, free), 0, 100 - element.height);
 
-      // Magnet tepi & tengah antar-elemen (kiri-kanan, kanan-kiri, atas-bawah, tengah)
+      let targetAnchorX = snapValue(anchorStartX + dxPct, gridSize, free);
+      let targetAnchorY = snapValue(anchorStartY + dyPct, gridSize, free);
+
+      // Magnet tepi & tengah terhadap elemen di luar blok
       let guideX: number | null = null;
       let guideY: number | null = null;
-      if (!moveEvent.altKey) {
+      if (!moveEvent.altKey && snapEnabled) {
         const tol = 1.1;
-        const myRight = nextX + element.width;
-        const myBottom = nextY + element.height;
-        const myCenterX = nextX + element.width / 2;
-        const myCenterY = nextY + element.height / 2;
+        const myRight = targetAnchorX + element.width;
+        const myBottom = targetAnchorY + element.height;
+        const myCenterX = targetAnchorX + element.width / 2;
+        const myCenterY = targetAnchorY + element.height / 2;
 
         for (const other of others) {
           const otherRight = other.x + other.width;
@@ -528,45 +840,54 @@ export function MapBuilder({
           const otherCenterX = other.x + other.width / 2;
           const otherCenterY = other.y + other.height / 2;
 
-          if (Math.abs(nextX - other.x) < tol) {
-            nextX = other.x;
+          if (Math.abs(targetAnchorX - other.x) < tol) {
+            targetAnchorX = other.x;
             guideX = other.x;
-          } else if (Math.abs(nextX - otherRight) < tol) {
-            nextX = clamp(otherRight, 0, 100 - element.width);
+          } else if (Math.abs(targetAnchorX - otherRight) < tol) {
+            targetAnchorX = otherRight;
             guideX = otherRight;
           } else if (Math.abs(myRight - other.x) < tol) {
-            nextX = clamp(other.x - element.width, 0, 100 - element.width);
+            targetAnchorX = other.x - element.width;
             guideX = other.x;
           } else if (Math.abs(myRight - otherRight) < tol) {
-            nextX = clamp(otherRight - element.width, 0, 100 - element.width);
+            targetAnchorX = otherRight - element.width;
             guideX = otherRight;
           } else if (Math.abs(myCenterX - otherCenterX) < tol) {
-            nextX = clamp(otherCenterX - element.width / 2, 0, 100 - element.width);
+            targetAnchorX = otherCenterX - element.width / 2;
             guideX = otherCenterX;
           }
 
-          if (Math.abs(nextY - other.y) < tol) {
-            nextY = other.y;
+          if (Math.abs(targetAnchorY - other.y) < tol) {
+            targetAnchorY = other.y;
             guideY = other.y;
-          } else if (Math.abs(nextY - otherBottom) < tol) {
-            nextY = clamp(otherBottom, 0, 100 - element.height);
+          } else if (Math.abs(targetAnchorY - otherBottom) < tol) {
+            targetAnchorY = otherBottom;
             guideY = otherBottom;
           } else if (Math.abs(myBottom - other.y) < tol) {
-            nextY = clamp(other.y - element.height, 0, 100 - element.height);
+            targetAnchorY = other.y - element.height;
             guideY = other.y;
           } else if (Math.abs(myBottom - otherBottom) < tol) {
-            nextY = clamp(otherBottom - element.height, 0, 100 - element.height);
+            targetAnchorY = otherBottom - element.height;
             guideY = otherBottom;
           } else if (Math.abs(myCenterY - otherCenterY) < tol) {
-            nextY = clamp(otherCenterY - element.height / 2, 0, 100 - element.height);
+            targetAnchorY = otherCenterY - element.height / 2;
             guideY = otherCenterY;
           }
         }
       }
       setAlignGuides({x: guideX, y: guideY});
 
+      const appliedDx = clamp(targetAnchorX - anchorStartX, minDx, maxDx);
+      const appliedDy = clamp(targetAnchorY - anchorStartY, minDy, maxDy);
+
       latest = baseSnapshot.map((item) =>
-        item.id === element.id ? {...item, x: nextX, y: nextY} : item,
+        movingSet.has(item.id)
+          ? {
+              ...item,
+              x: Number((item.x + appliedDx).toFixed(1)),
+              y: Number((item.y + appliedDy).toFixed(1)),
+            }
+          : item,
       );
       setLiveElements(latest);
     };
@@ -576,7 +897,7 @@ export function MapBuilder({
       window.removeEventListener("pointerup", onPointerUp);
       setAlignGuides({x: null, y: null});
       const moved = latest.find((item) => item.id === element.id);
-      if (moved && (moved.x !== startX || moved.y !== startY)) {
+      if (moved && (moved.x !== anchorStartX || moved.y !== anchorStartY)) {
         commitElements(latest);
       } else {
         setLiveElements(null);
@@ -684,6 +1005,25 @@ export function MapBuilder({
     }
   }
 
+  async function handleDeleteBoundLocation(loc: Location) {
+    if (
+      !window.confirm(
+        `Hapus data "${loc.name}" dari sistem? Pastikan tidak ada perangkat atau lantai di dalamnya.`,
+      )
+    ) {
+      return;
+    }
+    setError("");
+    try {
+      await onDeleteChildLocation(loc);
+      const next = elements.filter((el) => el.location_id !== loc.id);
+      commitElements(next);
+      setSelectedIds(next[0] ? [next[0].id] : []);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Lokasi tidak dapat dihapus");
+    }
+  }
+
   async function handleSave() {
     setError("");
     setSaving(true);
@@ -709,7 +1049,7 @@ export function MapBuilder({
   }
 
   function startInlineRename(element: MapElement) {
-    setSelectedId(element.id);
+    setSelectedIds([element.id]);
     setInlineEditId(element.id);
     setInlineEditText(element.label);
   }
@@ -748,20 +1088,20 @@ export function MapBuilder({
             type="button"
             className={buttonClasses({size: "sm"}, "h-8 px-2.5 text-[12px]")}
             onClick={() => {
-              if (dirty && !window.confirm("Keluar dari Studio dan batalkan perubahan yang belum disimpan?")) {
+              if (dirty && !window.confirm("Keluar dari Mode Edit dan batalkan perubahan yang belum disimpan?")) {
                 return;
               }
               onCancel();
             }}
             disabled={saving}
           >
-            Batal
+            Selesai / Mode Lihat
           </button>
 
           <div className="h-5 w-px bg-line max-[640px]:hidden" aria-hidden="true" />
 
           <select
-            aria-label="Pindah lokasi desain peta"
+            aria-label="Pindah lokasi peta"
             value={targetLocation.id}
             onChange={(e) => onSwitchLocation(Number(e.target.value))}
             className={cn(inputClasses, "h-8 w-auto max-w-[260px] text-[12.5px] font-semibold px-2.5")}
@@ -775,6 +1115,7 @@ export function MapBuilder({
 
           <span className="text-[11.5px] text-ink-500 whitespace-nowrap">
             {elements.length} elemen{dirty ? " · belum disimpan" : ""}
+            {copyToast ? ` · ${copyToast}` : ""}
           </span>
         </div>
 
@@ -803,25 +1144,35 @@ export function MapBuilder({
             </button>
           </div>
 
-          <label className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ink-700 bg-surface-subtle border border-line rounded-lg px-2.5 h-8 cursor-pointer">
-            <input
-              type="checkbox"
-              className="accent-blue-700"
-              checked={snapEnabled}
-              onChange={(event) => setSnapEnabled(event.target.checked)}
-            />
-            <span>Magnet Rapi</span>
+          <button
+            type="button"
+            aria-pressed={snapEnabled}
+            onClick={() => setSnapEnabled((v) => !v)}
+            title="Ratakan komponen ke garis grid & tepi komponen lain (tahan Alt untuk geser bebas)"
+            className={buttonClasses(
+              {size: "sm"},
+              cn(
+                "h-8 px-2.5 text-[12px]",
+                snapEnabled && "bg-blue-50 border-blue-300 text-navy-900",
+              ),
+            )}
+          >
+            Ratakan Grid
+          </button>
+
+          {snapEnabled && (
             <select
-              aria-label="Presisi grid"
+              aria-label="Ukuran kotak grid"
               value={gridSize}
               onChange={(event) => setGridSize(Number(event.target.value))}
-              className="bg-transparent border-0 text-[11.5px] font-semibold text-navy-900 cursor-pointer"
+              title="Jarak lompatan garis grid"
+              className={cn(inputClasses, "h-8 w-auto text-[11.5px] font-medium px-2")}
             >
-              <option value={1}>Halus</option>
-              <option value={2}>Standar</option>
-              <option value={4}>Lebar</option>
+              <option value={1}>Grid 1%</option>
+              <option value={2}>Grid 2%</option>
+              <option value={4}>Grid 4%</option>
             </select>
-          </label>
+          )}
 
           {onToggleLanConnections && (
             <button
@@ -860,7 +1211,7 @@ export function MapBuilder({
                   showDeviceOverlay && "bg-blue-50 border-blue-300 text-navy-900",
                 ),
               )}
-              title="Tampilkan bayangan posisi perangkat agar sekat tidak menabrak perangkat"
+              title="Tampilkan posisi perangkat agar sekat tidak menabrak perangkat"
             >
               <Icon name={showDeviceOverlay ? "eye" : "eye-off"} className="size-3.5" />
               <span className="max-[860px]:hidden">Perangkat</span>
@@ -873,7 +1224,7 @@ export function MapBuilder({
             className={buttonClasses({size: "sm"}, "h-8 px-2.5 text-[12px]")}
           >
             <Icon name="template" className="size-3.5" />
-            <span className="max-[860px]:hidden">Template / Salin</span>
+            <span className="max-[860px]:hidden">Template</span>
           </button>
 
           <div className="inline-flex items-center border border-line-strong rounded-lg bg-surface overflow-hidden">
@@ -928,25 +1279,22 @@ export function MapBuilder({
         </div>
       )}
 
-      {/* Workspace 3-Kolom */}
-      <div className="flex-1 min-h-0 flex max-[1080px]:flex-col overflow-hidden">
-        <StudioLeftPanel
-          isSite={isSite}
-          elements={elements}
-          childLocations={childLocations}
-          unplacedChildren={unplacedChildren}
-          devices={devices}
-          selectedId={selectedId}
-          newChildName={newChildName}
-          creatingChild={creatingChild}
-          onNewChildNameChange={setNewChildName}
-          onQuickCreateChild={(e) => void handleQuickCreateChild(e)}
-          onAddPreset={(preset) => addPresetAt(preset)}
-          onAddChildLocation={(loc) => addChildLocationElement(loc)}
-          onSelectElement={(id) => setSelectedId(id)}
-          onRenameChildLocation={onRenameChildLocation}
-          onDeleteChildLocation={onDeleteChildLocation}
-        />
+      {/* Workspace dengan Sidebar Kiri & Kanan yang Dapat Ditutup */}
+      <div className="flex-1 min-h-0 flex max-[1080px]:flex-col overflow-hidden relative">
+        {leftOpen && (
+          <StudioLeftPanel
+            isSite={isSite}
+            unplacedChildren={unplacedChildren}
+            customPresets={customPresets}
+            creatingChild={creatingChild}
+            onDropNewLocationComponent={() => void createAndPlaceLocation()}
+            onAddChildLocation={(loc) => addChildLocationElement(loc)}
+            onAddPreset={(preset) => addPresetAt(preset)}
+            onCreateCustomPreset={handleCreateCustomPreset}
+            onDeleteCustomPreset={handleDeleteCustomPreset}
+            onCollapse={() => setLeftOpen(false)}
+          />
+        )}
 
         {/* Kanvas Tengah */}
         <main
@@ -963,20 +1311,42 @@ export function MapBuilder({
               setZoom((z) => clamp(Number((z + delta).toFixed(2)), 0.6, 2.2));
             }
           }}
-          onClick={() => {
-            setSelectedId(null);
-            commitInlineRename();
-          }}
         >
+          {/* Tombol buka kembali Sidebar Kiri/Kanan ketika tertutup */}
+          {!leftOpen && (
+            <button
+              type="button"
+              onClick={() => setLeftOpen(true)}
+              className="absolute left-3 top-3 z-[30] inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-surface/95 border border-line-strong shadow-md text-[12px] font-semibold text-ink-800 hover:bg-blue-50 cursor-pointer"
+              title="Buka panel Komponen Peta"
+            >
+              <span>» Komponen</span>
+            </button>
+          )}
+          {!rightOpen && (
+            <button
+              type="button"
+              onClick={() => setRightOpen(true)}
+              className="absolute right-3 top-3 z-[30] inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-surface/95 border border-line-strong shadow-md text-[12px] font-semibold text-ink-800 hover:bg-blue-50 cursor-pointer"
+              title="Buka panel Pengaturan Elemen"
+            >
+              <span>Pengaturan «</span>
+            </button>
+          )}
+
           <div
             style={{
               transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
               transformOrigin: "center center",
             }}
-            className="w-full max-w-[1120px] transition-transform duration-75"
+            className={cn(
+              "w-full transition-transform duration-75",
+              leftOpen && rightOpen ? "max-w-[1160px]" : "max-w-[1440px]",
+            )}
           >
             <div
               ref={stageRef}
+              onPointerDown={startMarqueeSelection}
               onDragOver={(event) => event.preventDefault()}
               onDrop={(event) => {
                 event.preventDefault();
@@ -985,6 +1355,11 @@ export function MapBuilder({
                   x: ((event.clientX - rect.left) / rect.width) * 100,
                   y: ((event.clientY - rect.top) / rect.height) * 100,
                 };
+                const newLocKind = event.dataTransfer.getData("text/map-new-location");
+                if (newLocKind) {
+                  void createAndPlaceLocation(pos);
+                  return;
+                }
                 const presetRaw = event.dataTransfer.getData("text/map-preset");
                 if (presetRaw) {
                   try {
@@ -1011,11 +1386,10 @@ export function MapBuilder({
                 <MapElementsSvg
                   elements={elements}
                   interactive
-                  selectedElementId={selectedId}
+                  selectedElementIds={selectedIds}
                   showGrid={snapEnabled}
                   gridSize={gridSize}
                   onElementPointerDown={startMoveElement}
-                  onElementClick={(el) => setSelectedId(el.id)}
                   onElementDoubleClick={startInlineRename}
                 />
               </div>
@@ -1087,6 +1461,19 @@ export function MapBuilder({
                 </div>
               )}
 
+              {/* Kotak Marquee Block Selection */}
+              {marquee && (
+                <div
+                  className="absolute border-2 border-blue-600 bg-blue-500/15 pointer-events-none z-[15]"
+                  style={{
+                    left: `${Math.min(marquee.startX, marquee.curX)}%`,
+                    top: `${Math.min(marquee.startY, marquee.curY)}%`,
+                    width: `${Math.abs(marquee.curX - marquee.startX)}%`,
+                    height: `${Math.abs(marquee.curY - marquee.startY)}%`,
+                  }}
+                />
+              )}
+
               {/* Garis Panduan Magnet */}
               {alignGuides.x != null && (
                 <div
@@ -1101,7 +1488,7 @@ export function MapBuilder({
                 />
               )}
 
-              {/* Kotak Seleksi + Resize Handles + Floating Toolbar */}
+              {/* Kotak Seleksi Tunggal + Resize Handles + Floating Toolbar */}
               {selectedElement && !inlineTarget && (
                 <div
                   className="absolute border-2 border-blue-700 pointer-events-none z-[5]"
@@ -1127,6 +1514,7 @@ export function MapBuilder({
 
                   {/* Floating Quick Toolbar */}
                   <div
+                    onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => e.stopPropagation()}
                     className={cn(
                       "pointer-events-auto absolute left-1/2 -translate-x-1/2 flex items-center gap-0.5 px-1 py-0.5 rounded-lg bg-surface border border-line-strong shadow-lg whitespace-nowrap z-[10]",
@@ -1156,37 +1544,20 @@ export function MapBuilder({
                         </button>
                       </>
                     )}
-                    {(selectedElement.kind === "partition" ||
-                      selectedElement.kind === "wall" ||
-                      selectedElement.kind === "door" ||
-                      selectedElement.kind === "stairs" ||
-                      selectedElement.kind === "gate") && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (selectedElement.kind === "partition" || selectedElement.kind === "wall") {
-                            updateSelected({
-                              width: selectedElement.height,
-                              height: selectedElement.width,
-                            });
-                          } else {
-                            updateSelected({
-                              rotation: ((selectedElement.rotation + 90) % 360) as 0 | 90 | 180 | 270,
-                            });
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-ink-800 hover:bg-blue-50 bg-transparent border-0 cursor-pointer"
-                        title="Putar / Ubah Arah (R)"
-                      >
-                        <Icon name="rotate" className="size-3.5" />
-                        Putar
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={rotateSelected}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-ink-800 hover:bg-blue-50 bg-transparent border-0 cursor-pointer"
+                      title="Putar 90° (R)"
+                    >
+                      <Icon name="rotate" className="size-3.5" />
+                      Putar
+                    </button>
                     <button
                       type="button"
                       onClick={duplicateSelected}
                       className="p-1 rounded-md text-ink-700 hover:bg-surface-subtle bg-transparent border-0 cursor-pointer"
-                      title="Duplikasi"
+                      title="Duplikasi (atau Ctrl+C lalu Ctrl+V)"
                       aria-label="Duplikasi elemen"
                     >
                       <Icon name="copy" className="size-3.5" />
@@ -1204,9 +1575,63 @@ export function MapBuilder({
                 </div>
               )}
 
+              {/* Kotak Seleksi Blok (> 1 elemen) + Floating Toolbar Grup */}
+              {selectedElements.length > 1 && selectionBounds && (
+                <div
+                  className="absolute border-2 border-dashed border-blue-700 bg-blue-500/5 pointer-events-none z-[5]"
+                  style={{
+                    left: `${selectionBounds.x}%`,
+                    top: `${selectionBounds.y}%`,
+                    width: `${selectionBounds.width}%`,
+                    height: `${selectionBounds.height}%`,
+                  }}
+                >
+                  <div
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => e.stopPropagation()}
+                    className={cn(
+                      "pointer-events-auto absolute left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-0.5 rounded-lg bg-surface border border-line-strong shadow-lg whitespace-nowrap z-[10]",
+                      selectionBounds.y < 12 ? "top-full mt-2" : "bottom-full mb-2",
+                    )}
+                  >
+                    <span className="text-[11px] font-bold text-blue-700 px-1">
+                      {selectedElements.length} blok
+                    </span>
+                    <button
+                      type="button"
+                      onClick={rotateSelected}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-ink-800 hover:bg-blue-50 bg-transparent border-0 cursor-pointer"
+                      title="Putar blok 90° (R)"
+                    >
+                      <Icon name="rotate" className="size-3.5" />
+                      Putar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={copySelected}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-ink-800 hover:bg-blue-50 bg-transparent border-0 cursor-pointer"
+                      title="Salin blok (Ctrl+C / Shift+C)"
+                    >
+                      <Icon name="copy" className="size-3.5" />
+                      Salin
+                    </button>
+                    <button
+                      type="button"
+                      onClick={deleteSelected}
+                      className="p-1 rounded-md text-danger hover:bg-danger-bg bg-transparent border-0 cursor-pointer"
+                      title="Hapus blok (Delete)"
+                      aria-label="Hapus blok elemen"
+                    >
+                      <Icon name="trash" className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Inline Rename Input (Klik Ganda) */}
               {inlineTarget && (
                 <div
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => e.stopPropagation()}
                   style={{
                     left: `${inlineTarget.x + 1}%`,
@@ -1238,19 +1663,27 @@ export function MapBuilder({
                 <div className="absolute inset-0 grid place-items-center p-6 pointer-events-none">
                   <div className="pointer-events-auto max-w-[420px] p-5 rounded-xl bg-surface/95 border border-line-strong shadow-lg text-center grid gap-3">
                     <strong className="text-[15px] font-semibold text-ink-900">
-                      Kanvas {targetLocation.name} masih kosong
+                      Kanvas {isSite ? "Peta Kompleks" : targetLocation.name} masih kosong
                     </strong>
                     <p className="m-0 text-[12.5px] text-ink-600 leading-relaxed">
-                      Tambahkan {isSite ? "gedung" : "ruangan"} pertama dari panel kiri, atau mulai cepat menggunakan template siap pakai.
+                      Seret komponen <strong>{isSite ? "Gedung" : "Ruangan"}</strong> dari panel kiri ke kanvas, atau mulai cepat menggunakan template.
                     </p>
                     <div className="flex flex-wrap justify-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setTemplateModalOpen(true)}
+                        onClick={() => void createAndPlaceLocation()}
                         className={buttonClasses({variant: "primary", size: "sm"})}
                       >
+                        <Icon name="plus" className="size-3.5" />
+                        Tambah {isSite ? "Gedung" : "Ruangan"} Pertama
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTemplateModalOpen(true)}
+                        className={buttonClasses({size: "sm"})}
+                      >
                         <Icon name="template" className="size-3.5" />
-                        Pilih Template / Salin Denah
+                        Pilih Template
                       </button>
                     </div>
                   </div>
@@ -1260,55 +1693,65 @@ export function MapBuilder({
           </div>
         </main>
 
-        <StudioRightPanel
-          isSite={isSite}
-          selectedElement={selectedElement}
-          childLocations={childLocations}
-          boundLocationIds={boundLocationIds}
-          canMerge={otherBoundRooms.length > 0}
-          draftLabel={selectedElement ? (activeDraft?.label ?? selectedElement.label) : ""}
-          draftWidth={
-            selectedElement ? (activeDraft?.width ?? String(Math.round(selectedElement.width))) : ""
-          }
-          draftHeight={
-            selectedElement ? (activeDraft?.height ?? String(Math.round(selectedElement.height))) : ""
-          }
-          bindingNew={bindingNew}
-          onLabelChange={(value) => {
-            if (!selectedElement) return;
-            setDraft({
-              elementId: selectedElement.id,
-              revision: historyIndex,
-              ...activeDraft,
-              label: value,
-            });
-          }}
-          onWidthChange={(value) => {
-            if (!selectedElement) return;
-            setDraft({
-              elementId: selectedElement.id,
-              revision: historyIndex,
-              ...activeDraft,
-              width: value,
-            });
-          }}
-          onHeightChange={(value) => {
-            if (!selectedElement) return;
-            setDraft({
-              elementId: selectedElement.id,
-              revision: historyIndex,
-              ...activeDraft,
-              height: value,
-            });
-          }}
-          onFlushDraft={flushDraft}
-          onUpdateSelected={updateSelected}
-          onBindNewLocation={() => void handleBindNewLocation()}
-          onOpenSplit={() => setSplitModalOpen(true)}
-          onOpenMerge={() => setMergeModalOpen(true)}
-          onDuplicate={duplicateSelected}
-          onDelete={deleteSelected}
-        />
+        {rightOpen && (
+          <StudioRightPanel
+            isSite={isSite}
+            selectedElement={selectedElement}
+            selectedElements={selectedElements}
+            locations={locations}
+            childLocations={childLocations}
+            boundLocationIds={boundLocationIds}
+            canMerge={otherBoundRooms.length > 0}
+            draftLabel={selectedElement ? (activeDraft?.label ?? selectedElement.label) : ""}
+            draftWidth={
+              selectedElement ? (activeDraft?.width ?? String(Math.round(selectedElement.width))) : ""
+            }
+            draftHeight={
+              selectedElement ? (activeDraft?.height ?? String(Math.round(selectedElement.height))) : ""
+            }
+            bindingNew={bindingNew}
+            onLabelChange={(value) => {
+              if (!selectedElement) return;
+              setDraft({
+                elementId: selectedElement.id,
+                revision: historyIndex,
+                ...activeDraft,
+                label: value,
+              });
+            }}
+            onWidthChange={(value) => {
+              if (!selectedElement) return;
+              setDraft({
+                elementId: selectedElement.id,
+                revision: historyIndex,
+                ...activeDraft,
+                width: value,
+              });
+            }}
+            onHeightChange={(value) => {
+              if (!selectedElement) return;
+              setDraft({
+                elementId: selectedElement.id,
+                revision: historyIndex,
+                ...activeDraft,
+                height: value,
+              });
+            }}
+            onFlushDraft={flushDraft}
+            onUpdateSelected={updateSelected}
+            onRotateSelected={rotateSelected}
+            onBindNewLocation={() => void handleBindNewLocation()}
+            onCreateFloorForBuilding={onCreateFloorForBuilding}
+            onSwitchLocation={onSwitchLocation}
+            onDeleteBoundLocation={handleDeleteBoundLocation}
+            onOpenSplit={() => setSplitModalOpen(true)}
+            onOpenMerge={() => setMergeModalOpen(true)}
+            onCopySelected={copySelected}
+            onDuplicateSelected={duplicateSelected}
+            onDeleteSelected={deleteSelected}
+            onCollapse={() => setRightOpen(false)}
+          />
+        )}
       </div>
 
       {/* Modals */}
@@ -1400,7 +1843,7 @@ export function MapBuilder({
           onClose={() => setTemplateModalOpen(false)}
           onApplyElements={(nextElements) => {
             commitElements(nextElements);
-            setSelectedId(nextElements[0]?.id ?? null);
+            setSelectedIds(nextElements[0] ? [nextElements[0].id] : []);
           }}
         />
       )}

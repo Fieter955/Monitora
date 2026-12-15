@@ -17,6 +17,16 @@ const roomCategoryStyles: Record<string, {fill: string; stroke: string; badge: s
   default: {fill: "#f9fbfc", stroke: "#9fb0bd", badge: "#3b4a58"},
 };
 
+const customCategoryStyles: Record<string, {fill: string; stroke: string; text: string}> = {
+  blue: {fill: "#eff6ff", stroke: "#3b82f6", text: "#1e3a8a"},
+  emerald: {fill: "#ecfdf5", stroke: "#10b981", text: "#064e3b"},
+  amber: {fill: "#fffbeb", stroke: "#f59e0b", text: "#78350f"},
+  rose: {fill: "#fff1f2", stroke: "#f43f5e", text: "#881337"},
+  violet: {fill: "#f5f3ff", stroke: "#8b5cf6", text: "#4c1d95"},
+  slate: {fill: "#f1f5f9", stroke: "#64748b", text: "#1e293b"},
+  default: {fill: "#f8fafc", stroke: "#64748b", text: "#1e293b"},
+};
+
 const statusStrokeColors: Record<HealthStatus, string> = {
   healthy: "#18794e",
   warning: "#c37816",
@@ -41,6 +51,7 @@ export function MapElementsSvg({
   elements,
   interactive = false,
   selectedElementId = null,
+  selectedElementIds,
   highlightedRoomLocationId = null,
   locationHealthById,
   showGrid = false,
@@ -52,12 +63,13 @@ export function MapElementsSvg({
   elements: MapElement[];
   interactive?: boolean;
   selectedElementId?: string | null;
+  selectedElementIds?: string[];
   highlightedRoomLocationId?: number | null;
   locationHealthById?: Map<number, LocationHealthSummary>;
   showGrid?: boolean;
   gridSize?: number;
   onElementPointerDown?: (event: React.PointerEvent<SVGGElement>, element: MapElement) => void;
-  onElementClick?: (element: MapElement) => void;
+  onElementClick?: (element: MapElement, event: React.MouseEvent<SVGGElement>) => void;
   onElementDoubleClick?: (element: MapElement) => void;
 }) {
   // Urutkan render agar area besar/latar berada di bawah elemen detail (sekat, dinding, tangga, pintu, rak, label)
@@ -68,15 +80,17 @@ export function MapElementsSvg({
     corridor: 3,
     building: 4,
     room: 5,
-    toilet: 6,
-    stairs: 7,
-    gate: 8,
-    wall: 9,
-    partition: 10,
-    rack: 11,
-    door: 12,
-    label: 13,
+    custom: 6,
+    toilet: 7,
+    stairs: 8,
+    gate: 9,
+    wall: 10,
+    partition: 11,
+    rack: 12,
+    door: 13,
+    label: 14,
   };
+  const selectedSet = new Set(selectedElementIds ?? (selectedElementId ? [selectedElementId] : []));
   const sorted = [...elements].sort(
     (a, b) => (orderWeight[a.kind] ?? 99) - (orderWeight[b.kind] ?? 99),
   );
@@ -125,7 +139,7 @@ export function MapElementsSvg({
         const h = el.height * SCALE_Y;
         const cx = x + w / 2;
         const cy = y + h / 2;
-        const isSelected = selectedElementId === el.id;
+        const isSelected = selectedSet.has(el.id);
         const isDropHighlighted =
           highlightedRoomLocationId != null &&
           el.kind === "room" &&
@@ -147,7 +161,7 @@ export function MapElementsSvg({
           onClick: onElementClick
             ? (event: React.MouseEvent<SVGGElement>) => {
                 event.stopPropagation();
-                onElementClick(el);
+                onElementClick(el, event);
               }
             : undefined,
           onDoubleClick: onElementDoubleClick
@@ -631,6 +645,34 @@ export function MapElementsSvg({
                 stroke={isSelected ? "#1874bc" : "#1e293b"}
                 strokeWidth={isSelected ? 2.8 : 1.2}
               />
+            </g>
+          );
+        }
+
+        if (el.kind === "custom") {
+          const style = customCategoryStyles[el.category] ?? customCategoryStyles.default;
+          return (
+            <g key={el.id} {...commonProps}>
+              <rect
+                x={x}
+                y={y}
+                width={w}
+                height={h}
+                rx={6}
+                fill={style.fill}
+                stroke={isSelected ? "#1261a0" : style.stroke}
+                strokeWidth={isSelected ? 3.2 : 2}
+              />
+              <text
+                x={cx}
+                y={cy + 5}
+                textAnchor="middle"
+                fill={style.text}
+                fontSize={w < 160 ? "13" : "15"}
+                fontWeight="700"
+              >
+                {el.label || "Elemen Baru"}
+              </text>
             </g>
           );
         }

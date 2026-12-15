@@ -22,6 +22,7 @@ class MapElementKind(StrEnum):
     PARKING = "parking"
     GATE = "gate"
     GREEN_ZONE = "green_zone"
+    CUSTOM = "custom"
 
 
 class MapShapeVariant(StrEnum):

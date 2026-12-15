@@ -137,7 +137,8 @@ export type MapElementKind =
   | "road"
   | "parking"
   | "gate"
-  | "green_zone";
+  | "green_zone"
+  | "custom";
 
 export type MapShapeVariant =
   | "rect"

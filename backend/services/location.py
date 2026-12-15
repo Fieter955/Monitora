@@ -18,7 +18,7 @@ PARENT_KIND = {
     LocationKind.FLOOR.value: LocationKind.BUILDING.value,
     LocationKind.ROOM.value: LocationKind.FLOOR.value,
 }
-SITE_ELEMENT_KINDS = {"building", "road", "parking", "gate", "green_zone", "label"}
+SITE_ELEMENT_KINDS = {"building", "road", "parking", "gate", "green_zone", "label", "custom"}
 FLOOR_ELEMENT_KINDS = {
     "room",
     "corridor",
@@ -29,6 +29,7 @@ FLOOR_ELEMENT_KINDS = {
     "partition",
     "wall",
     "label",
+    "custom",
 }
 
 
@@ -52,6 +53,18 @@ def validate_parent(kind: str, parent_id: int | None, db: Session) -> None:
         raise UnprocessableEntityError(f"Induk {kind} harus berjenis {expected}")
 
 
+def ensure_default_site(db: Session) -> Location:
+    """Pastikan selalu ada satu node akar kompleks agar gedung bisa dibuat tanpa multi-site."""
+    site = db.scalar(
+        select(Location).where(Location.kind == LocationKind.SITE.value).order_by(Location.id)
+    )
+    if site is None:
+        site = Location(name="Kompleks Utama", kind=LocationKind.SITE.value, sort_order=1)
+        db.add(site)
+        db.flush()
+    return site
+
+
 def list_locations(db: Session) -> list[Location]:
     return list(
         db.scalars(select(Location).order_by(Location.sort_order, Location.name, Location.id))
@@ -59,8 +72,11 @@ def list_locations(db: Session) -> list[Location]:
 
 
 def create_location(payload: LocationCreate, db: Session) -> Location:
-    validate_parent(payload.kind.value, payload.parent_id, db)
-    location = Location(**payload.model_dump(mode="json"))
+    data = payload.model_dump(mode="json")
+    if payload.kind == LocationKind.BUILDING and data.get("parent_id") is None:
+        data["parent_id"] = ensure_default_site(db).id
+    validate_parent(payload.kind.value, data.get("parent_id"), db)
+    location = Location(**data)
     db.add(location)
     try:
         db.commit()
