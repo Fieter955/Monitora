@@ -24,6 +24,7 @@ import {
   computeSplitRoomElements,
   findFreeSpotOnCanvas,
   markerLabel,
+  pointInMapElement,
   type FloorMarker,
   type IntraFloorEdge,
   type SiteBackboneEdge,
@@ -31,8 +32,10 @@ import {
 import type {
   Device,
   Location,
+  LocationSubtype,
   MapElement,
   MapElementKind,
+  MapElementPreset,
   MapLayout,
   MapShapeVariant,
 } from "@/lib/types";
@@ -138,6 +141,9 @@ export function MapBuilder({
   showLanConnections = false,
   onToggleLanConnections,
   onDirtyChange,
+  presets = [],
+  onCreatePreset,
+  onDeletePreset,
   onCancel,
   onSwitchLocation,
   onCreateChildLocation,
@@ -159,9 +165,23 @@ export function MapBuilder({
   showLanConnections?: boolean;
   onToggleLanConnections?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
+  presets?: MapElementPreset[];
+  onCreatePreset?: (payload: {
+    scope: "site" | "floor";
+    label: string;
+    color: string;
+    width: number;
+    height: number;
+    image_data_url: string | null;
+  }) => Promise<MapElementPreset>;
+  onDeletePreset?: (presetId: number) => Promise<void>;
   onCancel: () => void;
   onSwitchLocation: (locationId: number) => void;
-  onCreateChildLocation: (name: string) => Promise<Location>;
+  onCreateChildLocation: (
+    name: string,
+    subtype?: LocationSubtype,
+    parentBuildingId?: number,
+  ) => Promise<Location>;
   onCreateFloorForBuilding: (buildingId: number, floorName: string) => Promise<void>;
   onDeleteChildLocation: (location: Location) => Promise<void>;
   onSplitRoom: (params: {
@@ -201,9 +221,59 @@ export function MapBuilder({
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
 
-  const [customPresets, setCustomPresets] = useState<StudioPalettePreset[]>(() =>
-    loadCustomPresets(customStorageKey),
+  const scopeKey = isSite ? "site" : "floor";
+  const presetsById = useMemo(() => new Map(presets.map((p) => [p.id, p])), [presets]);
+  const customPresets = useMemo<StudioPalettePreset[]>(
+    () =>
+      presets
+        .filter((p) => p.scope === scopeKey)
+        .map((p) => ({
+          kind: "custom",
+          label: p.label,
+          defaultLabel: p.label,
+          width: p.width,
+          height: p.height,
+          category: p.color,
+          group: "custom",
+          presetId: p.id,
+          imageDataUrl:
+            p.image_mime && p.image_data
+              ? `data:${p.image_mime};base64,${p.image_data}`
+              : null,
+        })),
+    [presets, scopeKey],
   );
+  const [creatingCustomPreset, setCreatingCustomPreset] = useState(false);
+  const [customPresetError, setCustomPresetError] = useState("");
+  const migratedStorageRef = useRef(false);
+
+  useEffect(() => {
+    if (migratedStorageRef.current || !onCreatePreset) return;
+    migratedStorageRef.current = true;
+    const legacy = loadCustomPresets(customStorageKey);
+    if (legacy.length === 0) return;
+    void (async () => {
+      for (const item of legacy) {
+        try {
+          await onCreatePreset({
+            scope: scopeKey,
+            label: item.label,
+            color: item.category || "blue",
+            width: item.width || (isSite ? 18 : 16),
+            height: item.height || (isSite ? 14 : 12),
+            image_data_url: null,
+          });
+        } catch {
+          // abaikan jika sudah ada di server
+        }
+      }
+      try {
+        window.localStorage.removeItem(customStorageKey);
+      } catch {
+        // abaikan
+      }
+    })();
+  }, [customStorageKey, isSite, onCreatePreset, scopeKey]);
   const [gridSize, setGridSize] = useState<number>(initialGridSize);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [showDeviceOverlay, setShowDeviceOverlay] = useState(!isSite);
@@ -606,6 +676,7 @@ export function MapBuilder({
       category: preset.category,
       shape: "rect",
       location_id: null,
+      preset_id: preset.presetId ?? null,
       x: spot.x,
       y: spot.y,
       width: preset.width,
@@ -616,14 +687,45 @@ export function MapBuilder({
     setSelectedIds([created.id]);
   }
 
-  function addChildLocationElement(loc: Location, pos?: {x: number; y: number}) {
+  function addChildLocationElement(
+    loc: Location,
+    pos?: {x: number; y: number},
+    overrideKind?: MapElementKind,
+  ) {
     if (boundLocationIds.has(loc.id)) {
       const existing = elements.find((el) => el.location_id === loc.id);
       if (existing) setSelectedIds([existing.id]);
       return;
     }
-    const width = isSite ? 28 : 26;
-    const height = isSite ? 32 : 28;
+    const kind: MapElementKind =
+      overrideKind ??
+      (loc.subtype === "mess"
+        ? "mess"
+        : loc.subtype === "guard_post"
+          ? "guard_post"
+          : loc.subtype === "rooftop"
+            ? "rooftop"
+            : childKind);
+    const width =
+      kind === "guard_post"
+        ? 12
+        : kind === "mess"
+          ? 18
+          : kind === "rooftop"
+            ? 20
+            : isSite
+              ? 28
+              : 26;
+    const height =
+      kind === "guard_post"
+        ? 10
+        : kind === "mess"
+          ? 14
+          : kind === "rooftop"
+            ? 16
+            : isSite
+              ? 32
+              : 28;
     const spot = pos
       ? {
           x: clamp(snapValue(pos.x - width / 2, gridSize, !snapEnabled), 0, 100 - width),
@@ -632,8 +734,8 @@ export function MapBuilder({
       : findFreeSpotOnCanvas(width, height, elements, snapEnabled ? gridSize : 1);
     const isServer = loc.name.toLocaleLowerCase("id").includes("server");
     const created: MapElement = {
-      id: nextElementId(childKind),
-      kind: childKind,
+      id: nextElementId(kind),
+      kind,
       label: loc.name,
       category: isServer ? "server" : "office",
       shape: "rect",
@@ -648,17 +750,65 @@ export function MapBuilder({
     setSelectedIds([created.id]);
   }
 
-  async function createAndPlaceLocation(pos?: {x: number; y: number}) {
+  async function createAndPlaceLocation(
+    pos?: {x: number; y: number},
+    subtype: LocationSubtype = "",
+  ) {
     setError("");
+    if (subtype === "rooftop") {
+      const buildingEls = elements.filter(
+        (el) => el.kind === "building" && el.location_id != null,
+      );
+      const targetBuildingEl = pos
+        ? buildingEls.find((el) => pointInMapElement(pos.x, pos.y, el))
+        : buildingEls[0];
+      if (!targetBuildingEl || targetBuildingEl.location_id == null) {
+        setError("Letakkan Dak Beton di atas gedung.");
+        return;
+      }
+      setCreatingChild(true);
+      try {
+        const existingRooftops = locations.filter(
+          (l) => l.parent_id === targetBuildingEl.location_id && l.subtype === "rooftop",
+        );
+        const nextName =
+          existingRooftops.length === 0
+            ? "Dak Atap"
+            : nextAutoChildName("Dak Atap", existingRooftops.map((l) => l.name));
+        const createdLoc = await onCreateChildLocation(
+          nextName,
+          "rooftop",
+          targetBuildingEl.location_id,
+        );
+        const dropPos = pos ?? {
+          x: targetBuildingEl.x + targetBuildingEl.width / 2,
+          y: targetBuildingEl.y + targetBuildingEl.height / 2,
+        };
+        addChildLocationElement(createdLoc, dropPos, "rooftop");
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : "Gagal membuat dak beton");
+      } finally {
+        setCreatingChild(false);
+      }
+      return;
+    }
+
     setCreatingChild(true);
     try {
-      const prefix = isSite ? "Gedung" : "Ruangan";
+      const prefix =
+        subtype === "mess"
+          ? "Mess"
+          : subtype === "guard_post"
+            ? "Pos Satpam"
+            : isSite
+              ? "Gedung"
+              : "Ruangan";
       const existingNames = [
         ...childLocations.map((l) => l.name),
         ...elements.filter((el) => el.kind === childKind).map((el) => el.label),
       ];
       const nextName = nextAutoChildName(prefix, existingNames);
-      const createdLoc = await onCreateChildLocation(nextName);
+      const createdLoc = await onCreateChildLocation(nextName, subtype);
       addChildLocationElement(createdLoc, pos);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Gagal membuat lokasi baru");
@@ -667,36 +817,42 @@ export function MapBuilder({
     }
   }
 
-  function handleCreateCustomPreset(name: string, color: string) {
-    const newPreset: StudioPalettePreset = {
-      kind: "custom",
-      label: name,
-      defaultLabel: name,
-      width: isSite ? 18 : 16,
-      height: isSite ? 14 : 12,
-      category: color,
-      group: "custom",
-    };
-    const next = [
-      ...customPresets.filter((item) => item.label.toLowerCase() !== name.toLowerCase()),
-      newPreset,
-    ];
-    setCustomPresets(next);
+  async function handleCreateCustomPreset({
+    name,
+    color,
+    imageDataUrl,
+  }: {
+    name: string;
+    color: string;
+    imageDataUrl: string | null;
+  }): Promise<boolean> {
+    if (!onCreatePreset) return false;
+    setCustomPresetError("");
+    setCreatingCustomPreset(true);
     try {
-      window.localStorage.setItem(customStorageKey, JSON.stringify(next));
-    } catch {
-      // abaikan error kuota storage
+      await onCreatePreset({
+        scope: scopeKey,
+        label: name,
+        color,
+        width: isSite ? 18 : 16,
+        height: isSite ? 14 : 12,
+        image_data_url: imageDataUrl,
+      });
+      return true;
+    } catch (reason) {
+      setCustomPresetError(
+        reason instanceof Error ? reason.message : "Gagal menyimpan elemen kustom",
+      );
+      return false;
+    } finally {
+      setCreatingCustomPreset(false);
     }
   }
 
-  function handleDeleteCustomPreset(label: string) {
-    const next = customPresets.filter((item) => item.label !== label);
-    setCustomPresets(next);
-    try {
-      window.localStorage.setItem(customStorageKey, JSON.stringify(next));
-    } catch {
-      // abaikan error kuota storage
-    }
+  function handleDeleteCustomPreset(preset: StudioPalettePreset) {
+    if (!onDeletePreset || preset.presetId == null) return;
+    if (!window.confirm(`Hapus elemen "${preset.label}" dari palet?`)) return;
+    void onDeletePreset(preset.presetId);
   }
 
   function startPanCanvas(event: React.PointerEvent<HTMLDivElement>) {
@@ -1287,7 +1443,9 @@ export function MapBuilder({
             unplacedChildren={unplacedChildren}
             customPresets={customPresets}
             creatingChild={creatingChild}
-            onDropNewLocationComponent={() => void createAndPlaceLocation()}
+            creatingCustomPreset={creatingCustomPreset}
+            customPresetError={customPresetError}
+            onDropNewLocationComponent={(subtype) => void createAndPlaceLocation(undefined, subtype)}
             onAddChildLocation={(loc) => addChildLocationElement(loc)}
             onAddPreset={(preset) => addPresetAt(preset)}
             onCreateCustomPreset={handleCreateCustomPreset}
@@ -1357,7 +1515,11 @@ export function MapBuilder({
                 };
                 const newLocKind = event.dataTransfer.getData("text/map-new-location");
                 if (newLocKind) {
-                  void createAndPlaceLocation(pos);
+                  const subtype: LocationSubtype =
+                    newLocKind === "mess" || newLocKind === "guard_post" || newLocKind === "rooftop"
+                      ? newLocKind
+                      : "";
+                  void createAndPlaceLocation(pos, subtype);
                   return;
                 }
                 const presetRaw = event.dataTransfer.getData("text/map-preset");
@@ -1387,6 +1549,7 @@ export function MapBuilder({
                   elements={elements}
                   interactive
                   selectedElementIds={selectedIds}
+                  presetsById={presetsById}
                   showGrid={snapEnabled}
                   gridSize={gridSize}
                   onElementPointerDown={startMoveElement}
@@ -1403,25 +1566,36 @@ export function MapBuilder({
                   className="absolute inset-0 w-full h-full pointer-events-none z-[2]"
                 >
                   {!isSite &&
-                    intraEdges.map((edge) => (
-                      <line
-                        key={edge.id}
-                        x1={edge.x1}
-                        y1={edge.y1}
-                        x2={edge.x2}
-                        y2={edge.y2}
-                        stroke="#dc2626"
-                        strokeWidth={0.45}
-                        strokeDasharray={!edge.active ? "1.2 0.8" : undefined}
-                      />
-                    ))}
+                    intraEdges.map((edge) => {
+                      const isFiber = edge.media === "fiber";
+                      return (
+                        <line
+                          key={edge.id}
+                          x1={edge.x1}
+                          y1={edge.y1}
+                          x2={edge.x2}
+                          y2={edge.y2}
+                          stroke={isFiber ? "#f59e0b" : "#dc2626"}
+                          strokeWidth={isFiber ? 0.75 : 0.45}
+                          strokeDasharray={!edge.active ? "1.2 0.8" : undefined}
+                        />
+                      );
+                    })}
                   {isSite &&
                     siteBackboneEdges.map((edge) => {
                       const elA = elements.find(
-                        (el) => el.kind === "building" && el.location_id === edge.buildingAId,
+                        (el) =>
+                          (el.kind === "building" ||
+                            el.kind === "mess" ||
+                            el.kind === "guard_post") &&
+                          el.location_id === edge.buildingAId,
                       );
                       const elB = elements.find(
-                        (el) => el.kind === "building" && el.location_id === edge.buildingBId,
+                        (el) =>
+                          (el.kind === "building" ||
+                            el.kind === "mess" ||
+                            el.kind === "guard_post") &&
+                          el.location_id === edge.buildingBId,
                       );
                       if (!elA || !elB) return null;
                       return (
@@ -1431,8 +1605,8 @@ export function MapBuilder({
                           y1={elA.y + elA.height / 2}
                           x2={elB.x + elB.width / 2}
                           y2={elB.y + elB.height / 2}
-                          stroke="#dc2626"
-                          strokeWidth={0.55}
+                          stroke={edge.hasFiber ? "#f59e0b" : "#dc2626"}
+                          strokeWidth={edge.hasFiber ? 0.85 : 0.55}
                           strokeDasharray={edge.activeCount === 0 ? "1.2 0.8" : undefined}
                         />
                       );

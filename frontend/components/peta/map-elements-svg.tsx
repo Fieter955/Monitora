@@ -1,7 +1,7 @@
 "use client";
 
 import {getShapeBoxes, getShapeSvgPath, type HealthStatus, type LocationHealthSummary} from "@/lib/location-map";
-import type {MapElement} from "@/lib/types";
+import type {MapElement, MapElementPreset} from "@/lib/types";
 
 const LOGICAL_W = 1600;
 const LOGICAL_H = 1000;
@@ -54,6 +54,7 @@ export function MapElementsSvg({
   selectedElementIds,
   highlightedRoomLocationId = null,
   locationHealthById,
+  presetsById,
   showGrid = false,
   gridSize = 2,
   onElementPointerDown,
@@ -66,6 +67,7 @@ export function MapElementsSvg({
   selectedElementIds?: string[];
   highlightedRoomLocationId?: number | null;
   locationHealthById?: Map<number, LocationHealthSummary>;
+  presetsById?: Map<number, MapElementPreset>;
   showGrid?: boolean;
   gridSize?: number;
   onElementPointerDown?: (event: React.PointerEvent<SVGGElement>, element: MapElement) => void;
@@ -79,16 +81,19 @@ export function MapElementsSvg({
     parking: 2,
     corridor: 3,
     building: 4,
-    room: 5,
-    custom: 6,
-    toilet: 7,
-    stairs: 8,
-    gate: 9,
-    wall: 10,
-    partition: 11,
-    rack: 12,
-    door: 13,
-    label: 14,
+    mess: 4,
+    guard_post: 4,
+    rooftop: 5,
+    room: 6,
+    custom: 7,
+    toilet: 8,
+    stairs: 9,
+    gate: 10,
+    wall: 11,
+    partition: 12,
+    rack: 13,
+    door: 14,
+    label: 15,
   };
   const selectedSet = new Set(selectedElementIds ?? (selectedElementId ? [selectedElementId] : []));
   const sorted = [...elements].sort(
@@ -127,6 +132,17 @@ export function MapElementsSvg({
         >
           <circle cx="4" cy="4" r="1.1" fill="#c3cfd8" />
         </pattern>
+        <pattern
+          id="rooftop-concrete"
+          width="20"
+          height="20"
+          patternUnits="userSpaceOnUse"
+        >
+          <rect width="20" height="20" fill="#d8dee4" />
+          <circle cx="4" cy="5" r="1" fill="#94a3b8" opacity="0.55" />
+          <circle cx="14" cy="12" r="1.2" fill="#64748b" opacity="0.4" />
+          <circle cx="9" cy="17" r="0.9" fill="#94a3b8" opacity="0.5" />
+        </pattern>
       </defs>
 
       <rect x={0} y={0} width={LOGICAL_W} height={LOGICAL_H} fill="#f4f7f9" />
@@ -149,7 +165,11 @@ export function MapElementsSvg({
 
         const cursorClass = interactive
           ? "cursor-move"
-          : el.kind === "building" || el.kind === "room"
+          : el.kind === "building" ||
+              el.kind === "mess" ||
+              el.kind === "guard_post" ||
+              el.kind === "rooftop" ||
+              el.kind === "room"
             ? "cursor-pointer"
             : "cursor-default";
 
@@ -227,42 +247,269 @@ export function MapElementsSvg({
         }
 
         if (el.kind === "building") {
-          const style = roomCategoryStyles[el.category] ?? roomCategoryStyles.office;
           const path = getShapeSvgPath(el, SCALE_X, SCALE_Y);
           const anchor = labelAnchorPoint(el);
+          const boxes = getShapeBoxes(el);
+          const largest = [...boxes].sort((a, b) => b.width * b.height - a.width * a.height)[0];
+          const lx = largest.x * SCALE_X;
+          const ly = largest.y * SCALE_Y;
+          const lw = largest.width * SCALE_X;
+          const lh = largest.height * SCALE_Y;
           const borderColor = isSelected
             ? "#1261a0"
             : health && health.total > 0
               ? statusStrokeColors[health.status]
-              : "#4b6275";
+              : "#475f73";
           return (
             <g key={el.id} {...commonProps}>
-              <path d={path} fill="rgba(8,36,61,0.08)" transform="translate(5 6)" />
+              <path d={path} fill="rgba(8,36,61,0.10)" transform="translate(6 7)" />
               <path
                 d={path}
-                fill={style.fill}
+                fill="#e7eef5"
                 stroke={borderColor}
                 strokeWidth={isSelected ? 4 : 3}
               />
+              {boxes.map((box, idx) => {
+                const bx = box.x * SCALE_X;
+                const by = box.y * SCALE_Y;
+                const bw = box.width * SCALE_X;
+                const bh = box.height * SCALE_Y;
+                const horiz = bw >= bh;
+                const inset = Math.min(bw, bh) * 0.28;
+                const rx1 = horiz ? bx + inset : bx + bw / 2;
+                const ry1 = horiz ? by + bh / 2 : by + inset;
+                const rx2 = horiz ? bx + bw - inset : bx + bw / 2;
+                const ry2 = horiz ? by + bh / 2 : by + bh - inset;
+                return (
+                  <g key={idx} pointerEvents="none">
+                    <line x1={bx + 4} y1={by + 4} x2={rx1} y2={ry1} stroke="#9fb3c4" strokeWidth="1.6" />
+                    <line x1={bx + bw - 4} y1={by + 4} x2={horiz ? rx2 : rx1} y2={horiz ? ry2 : ry1} stroke="#9fb3c4" strokeWidth="1.6" />
+                    <line x1={bx + 4} y1={by + bh - 4} x2={horiz ? rx1 : rx2} y2={horiz ? ry1 : ry2} stroke="#9fb3c4" strokeWidth="1.6" />
+                    <line x1={bx + bw - 4} y1={by + bh - 4} x2={rx2} y2={ry2} stroke="#9fb3c4" strokeWidth="1.6" />
+                    <line x1={rx1} y1={ry1} x2={rx2} y2={ry2} stroke="#647c90" strokeWidth="3" strokeLinecap="round" />
+                  </g>
+                );
+              })}
+              {/* Jendela kecil di sisi atas/bawah & pintu masuk */}
+              <g pointerEvents="none">
+                {[0.25, 0.5, 0.75].map((ratio) => (
+                  <rect
+                    key={ratio}
+                    x={lx + lw * ratio - 10}
+                    y={ly + 3}
+                    width="20"
+                    height="4"
+                    rx="1"
+                    fill="#93b4d0"
+                  />
+                ))}
+                <rect
+                  x={lx + lw / 2 - 14}
+                  y={ly + lh - 7}
+                  width="28"
+                  height="7"
+                  rx="1.5"
+                  fill="#475f73"
+                />
+              </g>
+              <rect
+                x={anchor.x + 12}
+                y={anchor.y + 12}
+                width={Math.min(lw - 24, Math.max(130, (el.label || "Gedung").length * 11 + 26))}
+                height={health ? 50 : 30}
+                rx="6"
+                fill="rgba(255,255,255,0.9)"
+                stroke="#d6e0e9"
+                strokeWidth="1"
+              />
               <text
-                x={anchor.x + 18}
+                x={anchor.x + 20}
                 y={anchor.y + 32}
                 fill="#0b304f"
-                fontSize="20"
+                fontSize="18"
                 fontWeight="800"
               >
                 {el.label || "Gedung"}
               </text>
               {health && (
                 <text
-                  x={anchor.x + 18}
-                  y={anchor.y + 56}
+                  x={anchor.x + 20}
+                  y={anchor.y + 53}
                   fill={health.problemCount > 0 ? "#b42318" : "#526371"}
-                  fontSize="14"
+                  fontSize="13"
                   fontWeight="600"
                 >
                   {health.total} perangkat
                   {health.problemCount > 0 ? ` · ${health.problemCount} gangguan` : " · Normal"}
+                </text>
+              )}
+            </g>
+          );
+        }
+
+        if (el.kind === "mess") {
+          const borderColor = isSelected
+            ? "#1261a0"
+            : health && health.total > 0
+              ? statusStrokeColors[health.status]
+              : "#a85634";
+          const horiz = w >= h;
+          return (
+            <g key={el.id} {...commonProps}>
+              <rect x={x + 5} y={y + 6} width={w} height={h} rx={6} fill="rgba(8,36,61,0.10)" />
+              <rect
+                x={x}
+                y={y}
+                width={w}
+                height={h}
+                rx={6}
+                fill="#f6e3d5"
+                stroke={borderColor}
+                strokeWidth={isSelected ? 4 : 2.8}
+              />
+              {horiz ? (
+                <>
+                  <line x1={x + 10} y1={cy} x2={x + w - 10} y2={cy} stroke="#b5613e" strokeWidth="3" strokeLinecap="round" />
+                  <line x1={x + 4} y1={y + h * 0.25} x2={x + w - 4} y2={y + h * 0.25} stroke="#dfb49b" strokeWidth="1.2" />
+                  <line x1={x + 4} y1={y + h * 0.75} x2={x + w - 4} y2={y + h * 0.75} stroke="#dfb49b" strokeWidth="1.2" />
+                </>
+              ) : (
+                <>
+                  <line x1={cx} y1={y + 10} x2={cx} y2={y + h - 10} stroke="#b5613e" strokeWidth="3" strokeLinecap="round" />
+                  <line x1={x + w * 0.25} y1={y + 4} x2={x + w * 0.25} y2={y + h - 4} stroke="#dfb49b" strokeWidth="1.2" />
+                  <line x1={x + w * 0.75} y1={y + 4} x2={x + w * 0.75} y2={y + h - 4} stroke="#dfb49b" strokeWidth="1.2" />
+                </>
+              )}
+              <rect x={cx - 14} y={y + h - 7} width="28" height="7" rx="1.5" fill="#8f4324" />
+              <rect
+                x={x + 10}
+                y={y + 10}
+                width={Math.min(w - 20, Math.max(110, (el.label || "Mess").length * 10 + 22))}
+                height={health ? 44 : 26}
+                rx="5"
+                fill="rgba(255,255,255,0.92)"
+                stroke="#e6c8b7"
+                strokeWidth="1"
+              />
+              <text x={x + 18} y={y + 28} fill="#5c2814" fontSize="15" fontWeight="800">
+                {el.label || "Mess"}
+              </text>
+              {health && (
+                <text
+                  x={x + 18}
+                  y={y + 46}
+                  fill={health.problemCount > 0 ? "#b42318" : "#6b4c3d"}
+                  fontSize="12"
+                  fontWeight="600"
+                >
+                  {health.total} perangkat
+                  {health.problemCount > 0 ? ` · ${health.problemCount} gangguan` : " · Normal"}
+                </text>
+              )}
+            </g>
+          );
+        }
+
+        if (el.kind === "guard_post") {
+          const borderColor = isSelected
+            ? "#1261a0"
+            : health && health.total > 0
+              ? statusStrokeColors[health.status]
+              : "#b45309";
+          return (
+            <g key={el.id} {...commonProps}>
+              <rect x={x + 4} y={y + 5} width={w} height={h} rx={5} fill="rgba(8,36,61,0.10)" />
+              <rect
+                x={x}
+                y={y}
+                width={w}
+                height={h}
+                rx={5}
+                fill="#fef3c7"
+                stroke={borderColor}
+                strokeWidth={isSelected ? 4 : 2.8}
+              />
+              <rect
+                x={x + 8}
+                y={y + 8}
+                width={Math.max(12, w - 16)}
+                height={Math.max(12, h - 16)}
+                rx={3}
+                fill="#fde68a"
+                stroke="#d97706"
+                strokeWidth="1.5"
+              />
+              <text x={cx} y={cy + (health ? -2 : 5)} textAnchor="middle" fill="#78350f" fontSize="14" fontWeight="800">
+                {el.label || "Pos Satpam"}
+              </text>
+              {health && (
+                <text
+                  x={cx}
+                  y={cy + 16}
+                  textAnchor="middle"
+                  fill={health.problemCount > 0 ? "#b42318" : "#92400e"}
+                  fontSize="11.5"
+                  fontWeight="600"
+                >
+                  {health.total} perangkat
+                  {health.problemCount > 0 ? ` · ${health.problemCount} gangguan` : ""}
+                </text>
+              )}
+            </g>
+          );
+        }
+
+        if (el.kind === "rooftop") {
+          const borderColor = isSelected
+            ? "#1261a0"
+            : health && health.total > 0
+              ? statusStrokeColors[health.status]
+              : "#64748b";
+          return (
+            <g key={el.id} {...commonProps}>
+              <rect
+                x={x}
+                y={y}
+                width={w}
+                height={h}
+                rx={4}
+                fill="url(#rooftop-concrete)"
+                fillOpacity={0.9}
+                stroke={borderColor}
+                strokeWidth={isSelected ? 4 : 2.5}
+              />
+              <rect
+                x={x + 6}
+                y={y + 6}
+                width={Math.max(8, w - 12)}
+                height={Math.max(8, h - 12)}
+                rx={2}
+                fill="none"
+                stroke="#94a3b8"
+                strokeWidth="1.5"
+                strokeDasharray="6 4"
+              />
+              <rect
+                x={x + 10}
+                y={y + 10}
+                width={Math.min(w - 20, Math.max(96, (el.label || "Dak Atap").length * 9 + 20))}
+                height={health ? 38 : 22}
+                rx="4"
+                fill="rgba(255,255,255,0.88)"
+              />
+              <text x={x + 16} y={y + 25} fill="#334155" fontSize="13" fontWeight="800">
+                {el.label || "Dak Atap"}
+              </text>
+              {health && (
+                <text
+                  x={x + 16}
+                  y={y + 41}
+                  fill={health.problemCount > 0 ? "#b42318" : "#475569"}
+                  fontSize="11"
+                  fontWeight="600"
+                >
+                  {health.total} perangkat
+                  {health.problemCount > 0 ? ` · ${health.problemCount} gangguan` : ""}
                 </text>
               )}
             </g>
@@ -651,6 +898,50 @@ export function MapElementsSvg({
 
         if (el.kind === "custom") {
           const style = customCategoryStyles[el.category] ?? customCategoryStyles.default;
+          const preset = el.preset_id != null ? presetsById?.get(el.preset_id) : undefined;
+          if (preset?.image_mime && preset?.image_data) {
+            const dataUrl = `data:${preset.image_mime};base64,${preset.image_data}`;
+            return (
+              <g key={el.id} {...commonProps}>
+                <image
+                  href={dataUrl}
+                  x={x}
+                  y={y}
+                  width={w}
+                  height={h}
+                  preserveAspectRatio="xMidYMid meet"
+                />
+                {isSelected && (
+                  <rect
+                    x={x - 2}
+                    y={y - 2}
+                    width={w + 4}
+                    height={h + 4}
+                    rx={6}
+                    fill="none"
+                    stroke="#1261a0"
+                    strokeWidth={3}
+                    strokeDasharray="6 3"
+                  />
+                )}
+                {el.label && (
+                  <text
+                    x={cx}
+                    y={y + h + 18}
+                    textAnchor="middle"
+                    fill="#1e293b"
+                    stroke="#ffffff"
+                    strokeWidth="4"
+                    paintOrder="stroke"
+                    fontSize={w < 160 ? "13" : "14.5"}
+                    fontWeight="700"
+                  >
+                    {el.label}
+                  </text>
+                )}
+              </g>
+            );
+          }
           return (
             <g key={el.id} {...commonProps}>
               <rect

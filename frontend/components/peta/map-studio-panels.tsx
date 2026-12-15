@@ -1,6 +1,6 @@
 "use client";
 
-import {FormEvent, useState} from "react";
+import {type ChangeEvent, FormEvent, useRef, useState} from "react";
 import {Icon} from "@/components/icons";
 import {
   buttonClasses,
@@ -20,6 +20,8 @@ export interface StudioPalettePreset {
   height: number;
   category: string;
   group: "structure" | "facility" | "custom";
+  presetId?: number;
+  imageDataUrl?: string | null;
 }
 
 export const FLOOR_STUDIO_PALETTE: StudioPalettePreset[] = [
@@ -66,19 +68,66 @@ const CATEGORY_SWATCHES = [
   {value: "public", label: "Area Umum", bg: "#f4f6f8", border: "#aebac4"},
 ];
 
-function PresetMiniIcon({kind, category}: {kind: MapElementKind; category?: string}) {
+function PresetMiniIcon({
+  kind,
+  category,
+  imageDataUrl,
+}: {
+  kind: MapElementKind;
+  category?: string;
+  imageDataUrl?: string | null;
+}) {
+  if (imageDataUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={imageDataUrl}
+        alt=""
+        className="w-8 h-5 object-contain shrink-0 rounded bg-white/80"
+      />
+    );
+  }
   const customSwatch = CUSTOM_COLOR_OPTIONS.find((item) => item.value === category) ?? CUSTOM_COLOR_OPTIONS[0];
   return (
     <svg viewBox="0 0 36 24" className="w-8 h-5 shrink-0" aria-hidden="true">
-      {(kind === "building" || kind === "room") && (
+      {kind === "building" && (
+        <>
+          <rect x="4" y="3" width="28" height="18" rx="2.5" fill="#e7eef5" stroke="#475f73" strokeWidth="1.5" />
+          <line x1="4" y1="3" x2="11" y2="12" stroke="#9fb3c4" strokeWidth="1" />
+          <line x1="32" y1="3" x2="25" y2="12" stroke="#9fb3c4" strokeWidth="1" />
+          <line x1="4" y1="21" x2="11" y2="12" stroke="#9fb3c4" strokeWidth="1" />
+          <line x1="32" y1="21" x2="25" y2="12" stroke="#9fb3c4" strokeWidth="1" />
+          <line x1="11" y1="12" x2="25" y2="12" stroke="#647c90" strokeWidth="1.8" />
+        </>
+      )}
+      {kind === "mess" && (
+        <>
+          <rect x="4" y="3" width="28" height="18" rx="2.5" fill="#f6e3d5" stroke="#a85634" strokeWidth="1.5" />
+          <line x1="7" y1="12" x2="29" y2="12" stroke="#b5613e" strokeWidth="1.8" />
+          <rect x="15" y="18" width="6" height="3" fill="#8f4324" />
+        </>
+      )}
+      {kind === "guard_post" && (
+        <>
+          <rect x="6" y="3" width="24" height="18" rx="2" fill="#fef3c7" stroke="#b45309" strokeWidth="1.5" />
+          <rect x="10" y="7" width="16" height="10" rx="1" fill="#fde68a" stroke="#d97706" strokeWidth="1.1" />
+        </>
+      )}
+      {kind === "rooftop" && (
+        <>
+          <rect x="4" y="3" width="28" height="18" rx="2" fill="#d8dee4" stroke="#64748b" strokeWidth="1.5" />
+          <rect x="7" y="6" width="22" height="12" rx="1" fill="none" stroke="#94a3b8" strokeWidth="1" strokeDasharray="3 2" />
+        </>
+      )}
+      {kind === "room" && (
         <rect
           x="4"
           y="3"
           width="28"
           height="18"
           rx="2.5"
-          fill={kind === "building" ? "#eef6fd" : "#ffffff"}
-          stroke={kind === "building" ? "#1261a0" : "#5b9bd5"}
+          fill="#ffffff"
+          stroke="#5b9bd5"
           strokeWidth="1.6"
         />
       )}
@@ -171,6 +220,8 @@ export function StudioLeftPanel({
   unplacedChildren,
   customPresets,
   creatingChild,
+  creatingCustomPreset = false,
+  customPresetError = "",
   onDropNewLocationComponent,
   onAddChildLocation,
   onAddPreset,
@@ -182,25 +233,64 @@ export function StudioLeftPanel({
   unplacedChildren: Location[];
   customPresets: StudioPalettePreset[];
   creatingChild: boolean;
-  onDropNewLocationComponent: () => void;
+  creatingCustomPreset?: boolean;
+  customPresetError?: string;
+  onDropNewLocationComponent: (subtype?: "" | "mess" | "guard_post" | "rooftop") => void;
   onAddChildLocation: (loc: Location) => void;
   onAddPreset: (preset: StudioPalettePreset) => void;
-  onCreateCustomPreset: (name: string, color: string) => void;
-  onDeleteCustomPreset: (label: string) => void;
+  onCreateCustomPreset: (payload: {
+    name: string;
+    color: string;
+    imageDataUrl: string | null;
+  }) => Promise<boolean> | boolean;
+  onDeleteCustomPreset: (preset: StudioPalettePreset) => void;
   onCollapse: () => void;
 }) {
   const [customName, setCustomName] = useState("");
   const [customColor, setCustomColor] = useState<string>("blue");
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  const [imageFileName, setImageFileName] = useState<string>("");
+  const [localUploadError, setLocalUploadError] = useState<string>("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const palette = isSite ? SITE_STUDIO_PALETTE : FLOOR_STUDIO_PALETTE;
   const primaryLabel = isSite ? "Gedung" : "Ruangan";
 
-  function submitCustomElement(event: FormEvent) {
+  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+    setLocalUploadError("");
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.size > 300 * 1024) {
+      setLocalUploadError("Ukuran gambar maksimal 300 KB.");
+      event.target.value = "";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setImageDataUrl(reader.result);
+        setImageFileName(file.name);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function submitCustomElement(event: FormEvent) {
     event.preventDefault();
     const trimmed = customName.trim();
     if (!trimmed) return;
-    onCreateCustomPreset(trimmed, customColor);
-    setCustomName("");
+    const ok = await onCreateCustomPreset({
+      name: trimmed,
+      color: customColor,
+      imageDataUrl,
+    });
+    if (ok) {
+      setCustomName("");
+      setImageDataUrl(null);
+      setImageFileName("");
+      setLocalUploadError("");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
   }
 
   return (
@@ -223,26 +313,59 @@ export function StudioLeftPanel({
           <span className="text-[11.5px] font-semibold text-ink-700">
             {isSite ? "Bangunan Utama" : "Ruangan"}
           </span>
-          <button
-            type="button"
-            draggable={!creatingChild}
-            disabled={creatingChild}
-            onDragStart={(event) => {
-              event.dataTransfer.setData("text/map-new-location", isSite ? "building" : "room");
-            }}
-            onClick={onDropNewLocationComponent}
-            className="p-2.5 rounded-lg border-2 border-dashed border-blue-400 bg-blue-50/70 hover:bg-blue-100/70 text-left cursor-grab active:cursor-grabbing transition-colors flex items-center gap-2.5 disabled:opacity-60"
-          >
-            <PresetMiniIcon kind={isSite ? "building" : "room"} />
-            <div className="min-w-0">
-              <strong className="block text-[12.5px] font-bold text-navy-900">
-                {creatingChild ? "Menambahkan…" : primaryLabel}
-              </strong>
-              <small className="block text-[10.5px] text-ink-600 leading-tight">
-                Klik atau seret ke peta untuk buat {primaryLabel.toLowerCase()} baru
-              </small>
+          {isSite ? (
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  {subtype: "" as const, kind: "building" as const, label: "Gedung", hint: "Multi lantai"},
+                  {subtype: "mess" as const, kind: "mess" as const, label: "Mess / Rumah", hint: "Hunian + WiFi"},
+                  {subtype: "guard_post" as const, kind: "guard_post" as const, label: "Pos Satpam", hint: "CCTV & WiFi"},
+                  {subtype: "rooftop" as const, kind: "rooftop" as const, label: "Dak Beton", hint: "Taruh di gedung"},
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.kind}
+                  type="button"
+                  draggable={!creatingChild}
+                  disabled={creatingChild}
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData("text/map-new-location", item.subtype || "building");
+                  }}
+                  onClick={() => onDropNewLocationComponent(item.subtype)}
+                  className="p-2 rounded-lg border border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-100/70 text-left cursor-grab active:cursor-grabbing transition-colors grid gap-1 justify-items-start disabled:opacity-60"
+                >
+                  <PresetMiniIcon kind={item.kind} />
+                  <strong className="block text-[11.5px] font-bold text-navy-900 leading-tight">
+                    {creatingChild ? "Menambah…" : item.label}
+                  </strong>
+                  <small className="block text-[10px] text-ink-500 leading-tight">
+                    {item.hint}
+                  </small>
+                </button>
+              ))}
             </div>
-          </button>
+          ) : (
+            <button
+              type="button"
+              draggable={!creatingChild}
+              disabled={creatingChild}
+              onDragStart={(event) => {
+                event.dataTransfer.setData("text/map-new-location", "room");
+              }}
+              onClick={() => onDropNewLocationComponent("")}
+              className="p-2.5 rounded-lg border-2 border-dashed border-blue-400 bg-blue-50/70 hover:bg-blue-100/70 text-left cursor-grab active:cursor-grabbing transition-colors flex items-center gap-2.5 disabled:opacity-60"
+            >
+              <PresetMiniIcon kind="room" />
+              <div className="min-w-0">
+                <strong className="block text-[12.5px] font-bold text-navy-900">
+                  {creatingChild ? "Menambahkan…" : primaryLabel}
+                </strong>
+                <small className="block text-[10.5px] text-ink-600 leading-tight">
+                  Klik atau seret ke peta untuk buat {primaryLabel.toLowerCase()} baru
+                </small>
+              </div>
+            </button>
+          )}
 
           {unplacedChildren.length > 0 && (
             <div className="grid gap-1 pt-1">
@@ -293,6 +416,37 @@ export function StudioLeftPanel({
                 </span>
               </button>
             ))}
+            {customPresets.map((preset) => (
+              <div key={`custom-${preset.presetId ?? preset.label}`} className="relative group">
+                <button
+                  type="button"
+                  draggable
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData("text/map-preset", JSON.stringify(preset));
+                  }}
+                  onClick={() => onAddPreset(preset)}
+                  className="w-full p-2 rounded-lg border border-line bg-surface hover:bg-blue-50/70 hover:border-blue-300 text-left cursor-grab active:cursor-grabbing transition-colors grid gap-1.5 justify-items-start"
+                >
+                  <PresetMiniIcon
+                    kind="custom"
+                    category={preset.category}
+                    imageDataUrl={preset.imageDataUrl}
+                  />
+                  <span className="text-[11.5px] font-semibold text-ink-800 leading-tight truncate w-full">
+                    {preset.label}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteCustomPreset(preset)}
+                  title={`Hapus elemen ${preset.label}`}
+                  aria-label={`Hapus elemen ${preset.label}`}
+                  className="opacity-0 group-hover:opacity-100 absolute top-1 right-1 size-4 rounded bg-surface/95 border border-line text-[10px] text-ink-600 hover:text-danger grid place-items-center cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
           </div>
         </div>
 
@@ -302,7 +456,7 @@ export function StudioLeftPanel({
               Buat Elemen Baru
             </span>
             <p className="m-0 mt-0.5 text-[11px] text-ink-500">
-              Tambahkan elemen khusus Anda sendiri ke palet komponen.
+              Simpan ke {isSite ? "Elemen Kompleks" : "palet komponen"} (bisa unggah PNG/SVG).
             </p>
           </div>
 
@@ -312,9 +466,46 @@ export function StudioLeftPanel({
               className={cn(inputClasses, "h-8 bg-surface text-[12px] px-2.5")}
               value={customName}
               onChange={(e) => setCustomName(e.target.value)}
-              placeholder={isSite ? "Mis. Pos Satpam / Genset" : "Mis. Meja Resepsionis"}
+              placeholder={isSite ? "Mis. Tower / Genset" : "Mis. Meja Resepsionis"}
               aria-label="Nama elemen baru"
             />
+            <div className="grid gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-line bg-surface hover:bg-surface-muted text-[11px] font-medium text-ink-700 cursor-pointer">
+                  <span>{imageDataUrl ? "Ganti Gambar/SVG" : "Unggah Gambar/SVG"}</span>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml"
+                    onChange={handleFileChange}
+                    className="sr-only"
+                  />
+                </label>
+                {imageDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImageDataUrl(null);
+                      setImageFileName("");
+                      if (fileInputRef.current) fileInputRef.current.value = "";
+                    }}
+                    className="text-[10.5px] text-danger hover:underline cursor-pointer"
+                  >
+                    Hapus
+                  </button>
+                )}
+              </div>
+              {imageDataUrl && (
+                <div className="flex items-center gap-2 px-2 py-1 rounded bg-surface border border-line">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={imageDataUrl} alt="Pratinjau" className="size-7 object-contain rounded" />
+                  <span className="text-[10.5px] text-ink-600 truncate">{imageFileName || "Gambar siap"}</span>
+                </div>
+              )}
+              {(localUploadError || customPresetError) && (
+                <p className="m-0 text-[10.5px] text-danger">{localUploadError || customPresetError}</p>
+              )}
+            </div>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1" role="group" aria-label="Pilih warna elemen">
                 {CUSTOM_COLOR_OPTIONS.map((swatch) => (
@@ -334,45 +525,13 @@ export function StudioLeftPanel({
               </div>
               <button
                 type="submit"
-                disabled={!customName.trim()}
+                disabled={!customName.trim() || creatingCustomPreset}
                 className={buttonClasses({variant: "primary", size: "sm"}, "h-7 px-2.5 text-[11.5px] shrink-0")}
               >
-                + Buat
+                {creatingCustomPreset ? "Menyimpan…" : "+ Simpan"}
               </button>
             </div>
           </form>
-
-          {customPresets.length > 0 && (
-            <div className="grid grid-cols-2 gap-1.5">
-              {customPresets.map((preset) => (
-                <div key={preset.label} className="relative group">
-                  <button
-                    type="button"
-                    draggable
-                    onDragStart={(event) => {
-                      event.dataTransfer.setData("text/map-preset", JSON.stringify(preset));
-                    }}
-                    onClick={() => onAddPreset(preset)}
-                    className="w-full p-2 rounded-lg border border-line bg-surface hover:bg-blue-50/70 hover:border-blue-300 text-left cursor-grab active:cursor-grabbing transition-colors grid gap-1.5 justify-items-start"
-                  >
-                    <PresetMiniIcon kind="custom" category={preset.category} />
-                    <span className="text-[11.5px] font-semibold text-ink-800 leading-tight truncate w-full">
-                      {preset.label}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteCustomPreset(preset.label)}
-                    title={`Hapus preset ${preset.label}`}
-                    aria-label={`Hapus preset ${preset.label}`}
-                    className="opacity-0 group-hover:opacity-100 absolute top-1 right-1 size-4 rounded bg-surface/90 border border-line text-[10px] text-ink-600 hover:text-danger grid place-items-center cursor-pointer"
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       </div>
     </aside>

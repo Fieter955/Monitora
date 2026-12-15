@@ -87,6 +87,7 @@ class Device(Base):
     )
     port_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     uplink_type: Mapped[str] = mapped_column(String(16), default="")
+    uplink_media: Mapped[str] = mapped_column(String(12), default="lan")
     uplink_device_id: Mapped[int | None] = mapped_column(
         ForeignKey("devices.id", ondelete="SET NULL"), nullable=True, index=True
     )

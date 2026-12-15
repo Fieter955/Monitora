@@ -537,6 +537,7 @@ def _build_topology_edges(device_ids: set[int], db: Session) -> list[TopologyEdg
                 source_port=local_port.name if local_port else "",
                 target_port=remote_port.name if remote_port else link.remote_port_name,
                 target_name=link.remote_name,
+                media=link.media or "lan",
                 active=link.active,
                 utilization_percent=utilization,
             )

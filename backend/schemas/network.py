@@ -118,6 +118,7 @@ class TopologyEdge(BaseModel):
     source_port: str
     target_port: str
     target_name: str
+    media: str = "lan"
     active: bool
     utilization_percent: float | None
 

@@ -64,6 +64,7 @@ export interface IntraFloorEdge {
   sourcePort: string;
   targetPort: string;
   origin: string;
+  media: "lan" | "fiber";
   active: boolean;
   utilizationPercent: number | null;
   status: HealthStatus;
@@ -78,6 +79,7 @@ export interface CrossLocationLink {
   targetLocationId: number | null;
   sourcePort: string;
   targetPort: string;
+  media: "lan" | "fiber";
   active: boolean;
   utilizationPercent: number | null;
   status: HealthStatus;
@@ -89,6 +91,7 @@ export interface SiteBackboneLinkItem {
   targetDevice: Device;
   sourcePort: string;
   targetPort: string;
+  media: "lan" | "fiber";
   active: boolean;
   utilizationPercent: number | null;
   status: HealthStatus;
@@ -102,6 +105,7 @@ export interface SiteBackboneEdge {
   status: HealthStatus;
   maxUtilization: number | null;
   activeCount: number;
+  hasFiber: boolean;
 }
 
 export interface BoxRect {
@@ -646,7 +650,12 @@ export function synthesizeDefaultLayout(
           : startY + row * (cellH + gapY);
       return {
         id: `auto-bld-${building.id}`,
-        kind: "building",
+        kind:
+          building.subtype === "mess"
+            ? "mess"
+            : building.subtype === "guard_post"
+              ? "guard_post"
+              : "building",
         label: building.name,
         category: "office",
         shape: "rect",
@@ -1005,6 +1014,7 @@ export function classifyFloorEdges(
         sourcePort: edge.source_port,
         targetPort: edge.target_port,
         origin: edge.origin,
+        media: edge.media === "fiber" ? "fiber" : "lan",
         active: edge.active,
         utilizationPercent: edge.utilization_percent,
         status: edgeStatus,
@@ -1072,6 +1082,7 @@ export function classifyFloorEdges(
       targetLocationId,
       sourcePort: localPort,
       targetPort: remotePort,
+      media: edge.media === "fiber" ? "fiber" : "lan",
       active: edge.active,
       utilizationPercent: edge.utilization_percent,
       status: edgeStatus,
@@ -1142,6 +1153,7 @@ export function computeSiteBackboneEdges(
       targetDevice,
       sourcePort: edge.source_port,
       targetPort: edge.target_port,
+      media: edge.media === "fiber" ? "fiber" : "lan",
       active: edge.active,
       utilizationPercent: edge.utilization_percent,
       status: linkStatus,
@@ -1161,6 +1173,7 @@ export function computeSiteBackboneEdges(
       status: worstHealth(item.links.map((link) => link.status)),
       maxUtilization: utils.length ? Math.max(...utils) : null,
       activeCount: item.links.filter((link) => link.active).length,
+      hasFiber: item.links.some((link) => link.media === "fiber"),
     };
   });
 }

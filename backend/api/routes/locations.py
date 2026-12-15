@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from api.deps import get_current_user, get_db, require_admin
-from models.location import Location, MapLayout
+from models.location import Location, MapElementPreset, MapLayout
 from models.user import User
 from schemas.location import (
     LocationCreate,
@@ -11,6 +11,9 @@ from schemas.location import (
     LocationUpdate,
     MapLayoutRead,
     MapLayoutUpsert,
+    MapPresetCreate,
+    MapPresetRead,
+    MapPresetScope,
     RoomMergeRequest,
     RoomMergeResponse,
     RoomSplitRequest,
@@ -45,6 +48,15 @@ from services.location_renovation import (
 )
 from services.location_renovation import (
     split_room as split_room_svc,
+)
+from services.map_preset import (
+    create_preset as create_preset_svc,
+)
+from services.map_preset import (
+    delete_preset as delete_preset_svc,
+)
+from services.map_preset import (
+    list_presets as list_presets_svc,
 )
 
 router = APIRouter(prefix="/locations", tags=["locations"])
@@ -86,6 +98,34 @@ def delete_location(
     _: User = Depends(require_admin),
 ) -> Response:
     delete_location_svc(location_id, db)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/map-presets", response_model=list[MapPresetRead])
+def list_map_presets(
+    scope: MapPresetScope | None = Query(default=None),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> list[MapElementPreset]:
+    return list_presets_svc(scope, db)
+
+
+@router.post("/map-presets", response_model=MapPresetRead, status_code=status.HTTP_201_CREATED)
+def create_map_preset(
+    payload: MapPresetCreate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> MapElementPreset:
+    return create_preset_svc(payload, db)
+
+
+@router.delete("/map-presets/{preset_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_map_preset(
+    preset_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> Response:
+    delete_preset_svc(preset_id, db)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

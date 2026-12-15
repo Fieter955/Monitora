@@ -15,7 +15,7 @@ import {
   type IntraFloorEdge,
   type LocationHealthSummary,
 } from "@/lib/location-map";
-import type {Device, Location, MapElement} from "@/lib/types";
+import type {Device, Location, MapElement, MapElementPreset} from "@/lib/types";
 
 export const DEVICE_KIND_SHORT_TITLE: Record<Device["kind"], string> = {
   hypervisor: "Server Fisik",
@@ -38,6 +38,8 @@ export const DEVICE_KIND_SHORT_TITLE: Record<Device["kind"], string> = {
 export function FloorplanCanvas({
   elements,
   locations,
+  floorLocation,
+  presetsById,
   devices,
   markers,
   intraEdges,
@@ -65,6 +67,8 @@ export function FloorplanCanvas({
 }: {
   elements: MapElement[];
   locations: Location[];
+  floorLocation?: Location;
+  presetsById?: Map<number, MapElementPreset>;
   devices: Device[];
   markers: FloorMarker[];
   intraEdges: IntraFloorEdge[];
@@ -186,8 +190,20 @@ export function FloorplanCanvas({
                   )}
                   aria-hidden="true"
                 />
-                Jaringan LAN
+                Jaringan
               </button>
+            )}
+            {showConnections && (
+              <span className="inline-flex items-center gap-2.5 text-[11px] font-semibold text-ink-600">
+                <span className="inline-flex items-center gap-1">
+                  <span className="inline-block w-3.5 h-[2px] bg-[#dc2626] rounded" />
+                  LAN
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="inline-block w-3.5 h-[3.5px] bg-[#f59e0b] rounded" />
+                  Fiber Optik
+                </span>
+              </span>
             )}
             <span className="text-ink-500 text-[11px]">
               {intraEdges.length} kabel intra-lantai · {crossCount} koneksi lintas lantai/gedung
@@ -262,7 +278,7 @@ export function FloorplanCanvas({
             if (addingDevice && onAddDeviceAt) {
               const position = canvasPosition(event);
               const roomEl = findContainingRoomElement(position.x, position.y, elements);
-              onAddDeviceAt(position.x, position.y, roomEl?.location_id ?? null);
+              onAddDeviceAt(position.x, position.y, roomEl?.location_id ?? floorLocation?.id ?? null);
             }
           }}
           onDragOver={(event) => {
@@ -292,23 +308,24 @@ export function FloorplanCanvas({
             const device = devices.find((item) => item.id === id);
             const roomEl = findContainingRoomElement(position.x, position.y, elements);
             const rackEl = findContainingRackElement(position.x, position.y, elements);
+            const targetLoc =
+              roomEl?.location_id != null
+                ? locations.find((item) => item.id === roomEl.location_id)
+                : floorLocation;
             if (
               device &&
-              roomEl?.location_id != null &&
-              roomEl.location_id !== device.room_id &&
+              targetLoc &&
+              targetLoc.id !== device.room_id &&
               onRequestMoveDeviceRoom
             ) {
-              const targetRoom = locations.find((item) => item.id === roomEl.location_id);
-              if (targetRoom) {
-                onRequestMoveDeviceRoom(
-                  device,
-                  targetRoom,
-                  position.x,
-                  position.y,
-                  rackEl?.label ?? "",
-                );
-                return;
-              }
+              onRequestMoveDeviceRoom(
+                device,
+                targetLoc,
+                position.x,
+                position.y,
+                rackEl?.label ?? "",
+              );
+              return;
             }
             if (onMoveDevice) {
               onMoveDevice(id, position.x, position.y, rackEl?.label);
@@ -326,6 +343,7 @@ export function FloorplanCanvas({
               elements={elements}
               highlightedRoomLocationId={dragOverRoomLocationId}
               locationHealthById={locationHealthById}
+              presetsById={presetsById}
             />
           </div>
 
@@ -357,6 +375,8 @@ export function FloorplanCanvas({
                   (edge.sourceDeviceId === selectedDeviceId ||
                     edge.targetDeviceId === selectedDeviceId);
                 const portLabel = [edge.sourcePort, edge.targetPort].filter(Boolean).join(" ↔ ");
+                const isFiber = edge.media === "fiber";
+                const strokeColor = isFiber ? "#f59e0b" : "#dc2626";
 
                 return (
                   <g key={edge.id}>
@@ -365,19 +385,22 @@ export function FloorplanCanvas({
                       y1={y1 + ny}
                       x2={x2 + nx}
                       y2={y2 + ny}
-                      stroke="#dc2626"
-                      strokeWidth={isHighlighted ? 3.8 : 2.6}
+                      stroke={strokeColor}
+                      strokeWidth={isFiber ? (isHighlighted ? 5.2 : 3.8) : isHighlighted ? 3.8 : 2.4}
                       strokeDasharray={!edge.active ? "6 4" : undefined}
                       strokeOpacity={isHighlighted ? 1 : 0.88}
                       strokeLinecap="round"
                     />
-                    <circle cx={x1 + nx} cy={y1 + ny} r={3} fill="#dc2626" />
-                    <circle cx={x2 + nx} cy={y2 + ny} r={3} fill="#dc2626" />
+                    <circle cx={x1 + nx} cy={y1 + ny} r={3} fill={strokeColor} />
+                    <circle cx={x2 + nx} cy={y2 + ny} r={3} fill={strokeColor} />
                     {portLabel && (
                       <text
                         x={lx}
                         y={ly - 6}
-                        className="fill-[#991b1b] text-[10px] font-extrabold [text-anchor:middle] [paint-order:stroke] stroke-white stroke-[4px]"
+                        className={cn(
+                          "text-[10px] font-extrabold [text-anchor:middle] [paint-order:stroke] stroke-white stroke-[4px]",
+                          isFiber ? "fill-[#92400e]" : "fill-[#991b1b]",
+                        )}
                       >
                         {portLabel}
                       </text>

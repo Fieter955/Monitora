@@ -7,6 +7,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -31,6 +32,7 @@ class Location(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(160), index=True)
     kind: Mapped[str] = mapped_column(String(20))
+    subtype: Mapped[str] = mapped_column(String(20), default="")
     parent_id: Mapped[int | None] = mapped_column(
         ForeignKey("locations.id", ondelete="CASCADE"), nullable=True, index=True
     )
@@ -70,3 +72,20 @@ class MapLayout(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
+
+
+class MapElementPreset(Base):
+    """Preset elemen peta kustom yang tersimpan di database untuk dipakai lintas admin."""
+
+    __tablename__ = "map_element_presets"
+    __table_args__ = (UniqueConstraint("scope", "label", name="uq_map_preset_scope_label"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    scope: Mapped[str] = mapped_column(String(10), index=True)
+    label: Mapped[str] = mapped_column(String(80))
+    color: Mapped[str] = mapped_column(String(20), default="blue")
+    width: Mapped[float] = mapped_column(Float, default=16.0)
+    height: Mapped[float] = mapped_column(Float, default=12.0)
+    image_mime: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    image_data: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

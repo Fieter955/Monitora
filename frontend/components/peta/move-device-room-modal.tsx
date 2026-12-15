@@ -57,7 +57,7 @@ export function MoveDeviceRoomModal({
     pending.device.room_id != null
       ? locationPathForId(pending.device.room_id, locations).join(" → ")
       : "Belum dipetakan";
-  const targetPath = locationPathForId(pending.targetRoom.id, locations).join(" → ");
+  const targetPath = `${locationPathForId(pending.targetRoom.id, locations).join(" → ")}${pending.targetRoom.kind === "floor" ? " (Area Umum)" : ""}`;
 
   function submit(event: FormEvent) {
     event.preventDefault();

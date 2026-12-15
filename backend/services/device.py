@@ -116,8 +116,8 @@ def list_devices(db: Session, *, is_admin: bool = True) -> list[Device] | list[D
 
 def bulk_place_devices(payload: BulkPlacementUpdate, db: Session) -> list[Device]:
     room = db.get(Location, payload.room_id)
-    if room is None or room.kind != LocationKind.ROOM.value:
-        raise UnprocessableEntityError("Lokasi penempatan harus berupa ruang")
+    if room is None or room.kind not in {LocationKind.ROOM.value, LocationKind.FLOOR.value}:
+        raise UnprocessableEntityError("Lokasi penempatan harus berupa ruang atau lantai")
     if len(set(payload.device_ids)) != len(payload.device_ids):
         raise UnprocessableEntityError("Daftar perangkat memuat ID duplikat")
     devices = list(
@@ -170,8 +170,8 @@ def validate_references(values: dict, db: Session, current: Device | None = None
     room_id = values.get("room_id")
     if room_id is not None:
         room = db.get(Location, room_id)
-        if room is None or room.kind != LocationKind.ROOM.value:
-            raise UnprocessableEntityError("Lokasi perangkat harus berupa ruang")
+        if room is None or room.kind not in {LocationKind.ROOM.value, LocationKind.FLOOR.value}:
+            raise UnprocessableEntityError("Lokasi perangkat harus berupa ruang atau lantai")
     profile_id = values.get("credential_profile_id")
     if profile_id is not None and db.get(CredentialProfile, profile_id) is None:
         raise UnprocessableEntityError("Profil kredensial tidak ditemukan")
@@ -374,6 +374,7 @@ def sync_uplink_network_link(device: Device, db: Session) -> None:
         and device.uplink_device_id is not None
     ):
         remote_port_name = f"Port {device.uplink_port_number}" if device.uplink_port_number else ""
+        media = device.uplink_media or "lan"
         if existing is None:
             db.add(
                 NetworkLink(
@@ -382,6 +383,7 @@ def sync_uplink_network_link(device: Device, db: Session) -> None:
                     local_device_id=device.id,
                     remote_device_id=device.uplink_device_id,
                     remote_port_name=remote_port_name,
+                    media=media,
                     active=True,
                     last_seen_at=utcnow(),
                 )
@@ -390,6 +392,7 @@ def sync_uplink_network_link(device: Device, db: Session) -> None:
             existing.local_device_id = device.id
             existing.remote_device_id = device.uplink_device_id
             existing.remote_port_name = remote_port_name
+            existing.media = media
             existing.active = True
             existing.last_seen_at = utcnow()
     elif existing is not None:

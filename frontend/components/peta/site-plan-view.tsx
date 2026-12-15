@@ -11,7 +11,7 @@ import {
   type HealthStatus,
   type LocationHealthSummary,
 } from "@/lib/location-map";
-import type {Device, Location, MapElement, TopologyEdge} from "@/lib/types";
+import type {Device, Location, MapElement, MapElementPreset, TopologyEdge} from "@/lib/types";
 
 const statusDotClasses: Record<HealthStatus, string> = {
   healthy: "bg-success",
@@ -36,6 +36,7 @@ export function SitePlanView({
   statusById,
   isAdmin,
   showConnections = false,
+  presetsById,
   onSelectLocation,
 }: {
   site: Location;
@@ -47,6 +48,7 @@ export function SitePlanView({
   statusById: Map<number, HealthStatus>;
   isAdmin: boolean;
   showConnections?: boolean;
+  presetsById?: Map<number, MapElementPreset>;
   onSelectLocation: (id: number) => void;
 }) {
   const [stageSize, setStageSize] = useState({width: 0, height: 0});
@@ -65,13 +67,21 @@ export function SitePlanView({
     for (const building of buildings) {
       map.set(building.id, computeLocationHealth(building.id, locations, devices, statusById));
     }
+    for (const loc of locations) {
+      if (loc.kind === "floor" && loc.subtype === "rooftop") {
+        map.set(loc.id, computeLocationHealth(loc.id, locations, devices, statusById));
+      }
+    }
     return map;
   }, [buildings, locations, devices, statusById]);
 
   const buildingCenterById = useMemo(() => {
     const map = new Map<number, {x: number; y: number}>();
     for (const el of elements) {
-      if (el.kind === "building" && el.location_id != null) {
+      if (
+        (el.kind === "building" || el.kind === "mess" || el.kind === "guard_post") &&
+        el.location_id != null
+      ) {
         map.set(el.location_id, {
           x: el.x + el.width / 2,
           y: el.y + el.height / 2,
@@ -125,7 +135,9 @@ export function SitePlanView({
   }
 
   const buildingElements = elements.filter(
-    (el) => el.kind === "building" && el.location_id != null,
+    (el) =>
+      (el.kind === "building" || el.kind === "mess" || el.kind === "guard_post") &&
+      el.location_id != null,
   );
 
   return (
@@ -150,8 +162,16 @@ export function SitePlanView({
             <MapElementsSvg
               elements={elements}
               locationHealthById={locationHealthById}
+              presetsById={presetsById}
               onElementClick={(el) => {
-                if (el.kind === "building" && el.location_id != null) {
+                if (el.kind === "rooftop" && el.location_id != null) {
+                  onSelectLocation(el.location_id);
+                  return;
+                }
+                if (
+                  (el.kind === "building" || el.kind === "mess" || el.kind === "guard_post") &&
+                  el.location_id != null
+                ) {
                   const target = buildings.find((item) => item.id === el.location_id);
                   if (target) openBuilding(target);
                 }
@@ -177,10 +197,12 @@ export function SitePlanView({
                 const y2 = (posB.y / 100) * stageSize.height;
                 const mx = (x1 + x2) / 2;
                 const my = (y1 + y2) / 2;
+                const mediaLabel = edge.hasFiber ? "Fiber/LAN" : "LAN";
                 const label =
                   edge.maxUtilization != null
-                    ? `${edge.links.length} kabel LAN · ${edge.maxUtilization}%`
-                    : `${edge.links.length} kabel LAN antar-gedung`;
+                    ? `${edge.links.length} jalur ${mediaLabel} · ${edge.maxUtilization}%`
+                    : `${edge.links.length} jalur ${mediaLabel} antar-gedung`;
+                const strokeColor = edge.hasFiber ? "#f59e0b" : "#dc2626";
 
                 return (
                   <g key={edge.key}>
@@ -189,17 +211,20 @@ export function SitePlanView({
                       y1={y1}
                       x2={x2}
                       y2={y2}
-                      stroke="#dc2626"
-                      strokeWidth={3.5}
+                      stroke={strokeColor}
+                      strokeWidth={edge.hasFiber ? 5 : 3.5}
                       strokeDasharray={edge.activeCount === 0 ? "6 5" : undefined}
                       strokeLinecap="round"
                     />
-                    <circle cx={x1} cy={y1} r={4} fill="#dc2626" />
-                    <circle cx={x2} cy={y2} r={4} fill="#dc2626" />
+                    <circle cx={x1} cy={y1} r={4} fill={strokeColor} />
+                    <circle cx={x2} cy={y2} r={4} fill={strokeColor} />
                     <text
                       x={mx}
                       y={my - 8}
-                      className="fill-[#991b1b] text-[11px] font-extrabold [text-anchor:middle] [paint-order:stroke] stroke-white stroke-[5px]"
+                      className={cn(
+                        "text-[11px] font-extrabold [text-anchor:middle] [paint-order:stroke] stroke-white stroke-[5px]",
+                        edge.hasFiber ? "fill-[#92400e]" : "fill-[#991b1b]",
+                      )}
                     >
                       {label}
                     </text>

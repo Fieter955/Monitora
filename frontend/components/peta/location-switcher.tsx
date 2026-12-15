@@ -100,9 +100,16 @@ export function LocationSwitcher({
           {!activeBuilding && <option value="">Pilih gedung…</option>}
           {buildings.map((building) => {
             const health = computeLocationHealth(building.id, locations, devices, statusById);
+            const subtypeTag =
+              building.subtype === "mess"
+                ? " · Mess"
+                : building.subtype === "guard_post"
+                  ? " · Pos Satpam"
+                  : "";
             return (
               <option key={building.id} value={building.id}>
                 {building.name}
+                {subtypeTag}
                 {health.problemCount > 0 ? ` (${health.problemCount} gangguan)` : ""}
               </option>
             );

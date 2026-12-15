@@ -18,6 +18,9 @@ class MapElementKind(StrEnum):
     WALL = "wall"
     LABEL = "label"
     BUILDING = "building"
+    MESS = "mess"
+    GUARD_POST = "guard_post"
+    ROOFTOP = "rooftop"
     ROAD = "road"
     PARKING = "parking"
     GATE = "gate"
@@ -33,9 +36,13 @@ class MapShapeVariant(StrEnum):
     L_BOTTOM_RIGHT = "l_bottom_right"
 
 
+LocationSubtype = Literal["", "mess", "guard_post", "rooftop"]
+
+
 class LocationBase(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     kind: LocationKind
+    subtype: LocationSubtype = ""
     parent_id: int | None = None
     sort_order: int = 0
     address: str = Field(default="", max_length=255)
@@ -53,6 +60,7 @@ class LocationUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=1, max_length=160)
+    subtype: LocationSubtype | None = None
     parent_id: int | None = None
     sort_order: int | None = None
     address: str | None = Field(default=None, max_length=255)
@@ -79,6 +87,7 @@ class MapElementItem(BaseModel):
     category: str = Field(default="default", max_length=40)
     shape: MapShapeVariant = MapShapeVariant.RECT
     location_id: int | None = None
+    preset_id: int | None = Field(default=None, ge=1)
     x: float = Field(ge=0, le=99.5)
     y: float = Field(ge=0, le=99.5)
     width: float = Field(ge=0.5, le=100)
@@ -141,6 +150,34 @@ class RoomSplitResponse(BaseModel):
     original_room: LocationRead
     new_room: LocationRead
     moved_device_count: int
+
+
+MapPresetScope = Literal["site", "floor"]
+
+
+class MapPresetCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scope: MapPresetScope
+    label: str = Field(min_length=1, max_length=80)
+    color: str = Field(default="blue", min_length=1, max_length=20)
+    width: float = Field(default=16.0, ge=2, le=80)
+    height: float = Field(default=12.0, ge=2, le=80)
+    image_data_url: str | None = Field(default=None, max_length=500_000)
+
+
+class MapPresetRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    scope: str
+    label: str
+    color: str
+    width: float
+    height: float
+    image_mime: str | None = None
+    image_data: str | None = None
+    created_at: datetime
 
 
 class RoomMergeRequest(BaseModel):

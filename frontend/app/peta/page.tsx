@@ -55,7 +55,9 @@ import type {
   Device,
   Location,
   LocationKind,
+  LocationSubtype,
   MapElement,
+  MapElementPreset,
   MapLayout,
   ProblemLocator,
   RoomMergeResult,
@@ -76,6 +78,7 @@ const neighborScopeLabels: Record<DeviceNeighbor["scope"], string> = {
 export default function ProblemLocatorPage() {
   const [locations, setLocations] = useState<Location[]>([]);
   const [layouts, setLayouts] = useState<MapLayout[]>([]);
+  const [presets, setPresets] = useState<MapElementPreset[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
   const [topology, setTopology] = useState<Topology | null>(null);
   const [problems, setProblems] = useState<ProblemLocator[]>([]);
@@ -109,10 +112,11 @@ export default function ProblemLocatorPage() {
   const initializedUrlRef = useRef(false);
 
   const load = useCallback(async () => {
-    const [locationData, layoutData, deviceData, topologyData, problemData, me] =
+    const [locationData, layoutData, presetData, deviceData, topologyData, problemData, me] =
       await Promise.all([
         api<Location[]>("/locations"),
         api<MapLayout[]>("/locations/layouts"),
+        api<MapElementPreset[]>("/locations/map-presets"),
         api<Device[]>("/devices"),
         api<Topology>("/topology"),
         api<ProblemLocator[]>("/operations/problems"),
@@ -120,6 +124,7 @@ export default function ProblemLocatorPage() {
       ]);
     setLocations(locationData);
     setLayouts(layoutData);
+    setPresets(presetData);
     setDevices(deviceData);
     setTopology(topologyData);
     setProblems(problemData);
@@ -169,6 +174,11 @@ export default function ProblemLocatorPage() {
       document.body.classList.remove("overflow-hidden");
     };
   }, [isFullscreen, designMode]);
+
+  const presetsById = useMemo(
+    () => new Map<number, MapElementPreset>(presets.map((p) => [p.id, p])),
+    [presets],
+  );
 
   const orderedLocations = useMemo(() => orderLocations(locations), [locations]);
   const statusById = useMemo(
@@ -461,7 +471,50 @@ export default function ProblemLocatorPage() {
     await load();
   }
 
-  async function createChildLocationFromBuilder(name: string): Promise<Location> {
+  async function createPresetFromBuilder(payload: {
+    scope: "site" | "floor";
+    label: string;
+    color: string;
+    width: number;
+    height: number;
+    image_data_url: string | null;
+  }): Promise<MapElementPreset> {
+    const created = await api<MapElementPreset>("/locations/map-presets", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    setPresets((prev) => [...prev.filter((item) => item.id !== created.id), created]);
+    return created;
+  }
+
+  async function deletePresetFromBuilder(presetId: number): Promise<void> {
+    await api(`/locations/map-presets/${presetId}`, {method: "DELETE"});
+    setPresets((prev) => prev.filter((item) => item.id !== presetId));
+  }
+
+  async function createChildLocationFromBuilder(
+    name: string,
+    subtype: LocationSubtype = "",
+    parentBuildingId?: number,
+  ): Promise<Location> {
+    if (subtype === "rooftop" && parentBuildingId) {
+      const existingCount = locations.filter(
+        (item) => item.kind === "floor" && item.parent_id === parentBuildingId,
+      ).length;
+      const created = await api<Location>("/locations", {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          kind: "floor",
+          subtype: "rooftop",
+          parent_id: parentBuildingId,
+          sort_order: existingCount + 1,
+        }),
+      });
+      await load();
+      return created;
+    }
+
     let parentId = activeCanvasLocation?.id ?? null;
     let kind: LocationKind = "room";
     if (!activeCanvasLocation || activeCanvasLocation.kind === "site") {
@@ -479,6 +532,7 @@ export default function ProblemLocatorPage() {
       body: JSON.stringify({
         name,
         kind,
+        subtype: kind === "building" ? subtype : "",
         parent_id: parentId,
       }),
     });
@@ -746,6 +800,9 @@ export default function ProblemLocatorPage() {
           showLanConnections={showConnections}
           onToggleLanConnections={() => setShowConnections((value) => !value)}
           onDirtyChange={setDesignDirty}
+          presets={presets}
+          onCreatePreset={createPresetFromBuilder}
+          onDeletePreset={deletePresetFromBuilder}
           onCancel={() => {
             setDesignDirty(false);
             setDesignMode(false);
@@ -1013,6 +1070,7 @@ export default function ProblemLocatorPage() {
                 statusById={statusById}
                 isAdmin={user?.role === "admin"}
                 showConnections={showConnections}
+                presetsById={presetsById}
                 onSelectLocation={(id) => selectLocation(id)}
               />
             ) : activeCanvasLocation?.kind === "building" ? (
@@ -1041,11 +1099,12 @@ export default function ProblemLocatorPage() {
                 }}
               />
             ) : activeCanvasLocation ? (
-              activeElements.length > 0 ? (
-                <FloorplanCanvas
-                  elements={activeElements}
-                  locations={locations}
-                  devices={devices}
+              <FloorplanCanvas
+                elements={activeElements}
+                locations={locations}
+                floorLocation={activeCanvasLocation}
+                presetsById={presetsById}
+                devices={devices}
                   markers={markers}
                   intraEdges={intraEdges}
                   crossLinksByMarker={crossLinksByMarker}
@@ -1086,18 +1145,6 @@ export default function ProblemLocatorPage() {
                   }}
                   onJumpToCrossLink={jumpToCrossLink}
                 />
-              ) : (
-                <div className="p-6">
-                  <EmptyState
-                    title={`Belum ada ruangan pada ${activeCanvasLocation.name}`}
-                    description={
-                      user?.role === "admin"
-                        ? "Klik Desain Peta untuk menambahkan ruangan, tangga, koridor, dan rak secara visual."
-                        : "Admin belum menyusun peta ruangan untuk lantai ini."
-                    }
-                  />
-                </div>
-              )
             ) : (
               <div className="p-6 grid justify-items-center gap-3">
                 <EmptyState
@@ -1250,14 +1297,27 @@ export default function ProblemLocatorPage() {
                       </div>
                       <div className="min-w-0 col-span-2">
                         <dt className="text-[11px] font-medium text-ink-500">
-                          Terhubung ke (Kabel LAN)
+                          Terhubung ke ({selectedDevice.uplink_media === "fiber" ? "Fiber Optik" : "Kabel LAN"})
                         </dt>
-                        <dd className="m-0 mt-0.5 text-[13px] font-medium text-ink-900 break-words">
+                        <dd className="m-0 mt-0.5 text-[13px] font-medium text-ink-900 break-words flex items-center gap-1.5 flex-wrap">
                           {selectedDevice.uplink_type === "isp"
                             ? "ISP (Internet Utama)"
                             : selectedDevice.uplink_type === "device" && selectedDevice.uplink_device_id
                               ? `${devices.find((d) => d.id === selectedDevice.uplink_device_id)?.name ?? "Perangkat"}${selectedDevice.uplink_port_number ? ` · Port ${selectedDevice.uplink_port_number}` : ""}`
                               : "Belum dihubungkan"}
+                          {(selectedDevice.uplink_type === "isp" ||
+                            (selectedDevice.uplink_type === "device" && selectedDevice.uplink_device_id)) && (
+                            <span
+                              className={cn(
+                                "px-1.5 py-0.5 rounded text-[10px] font-bold",
+                                selectedDevice.uplink_media === "fiber"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-red-100 text-red-700",
+                              )}
+                            >
+                              {selectedDevice.uplink_media === "fiber" ? "FO" : "LAN"}
+                            </span>
+                          )}
                         </dd>
                       </div>
                       <div className="min-w-0">

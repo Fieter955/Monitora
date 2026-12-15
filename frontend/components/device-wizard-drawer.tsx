@@ -119,6 +119,7 @@ function buildInitialForm(
       parent_device_id: device.parent_device_id ?? null,
       port_count: device.port_count ?? null,
       uplink_type: device.uplink_type ?? "",
+      uplink_media: device.uplink_media ?? "lan",
       uplink_device_id: device.uplink_device_id ?? null,
       uplink_port_number: device.uplink_port_number ?? null,
     };
@@ -150,6 +151,7 @@ function buildInitialForm(
     parent_device_id: null,
     port_count: 8,
     uplink_type: "device",
+    uplink_media: "lan",
     uplink_device_id: null,
     uplink_port_number: null,
   };
@@ -1007,6 +1009,38 @@ function IdentityStep({
           </button>
         </div>
 
+        {(form.uplink_type === "isp" || form.uplink_type === "device") && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-line bg-surface-subtle">
+            <span className="text-[12px] font-semibold text-ink-700">Media koneksi</span>
+            <div className="inline-flex rounded-md border border-line bg-surface p-0.5 gap-0.5" role="group" aria-label="Pilih media koneksi">
+              <button
+                type="button"
+                onClick={() => setField("uplink_media", "lan")}
+                className={cn(
+                  "px-2.5 py-1 rounded text-[11.5px] font-bold cursor-pointer border-0 transition-colors",
+                  (form.uplink_media ?? "lan") === "lan"
+                    ? "bg-red-600 text-white"
+                    : "bg-transparent text-ink-600 hover:bg-surface-subtle",
+                )}
+              >
+                Kabel LAN
+              </button>
+              <button
+                type="button"
+                onClick={() => setField("uplink_media", "fiber")}
+                className={cn(
+                  "px-2.5 py-1 rounded text-[11.5px] font-bold cursor-pointer border-0 transition-colors",
+                  form.uplink_media === "fiber"
+                    ? "bg-amber-500 text-white"
+                    : "bg-transparent text-ink-600 hover:bg-surface-subtle",
+                )}
+              >
+                Fiber Optik
+              </button>
+            </div>
+          </div>
+        )}
+
         {form.uplink_type === "device" && (
           <div className={wizardSubsectionClasses}>
             <div className={formGridClasses}>
@@ -1110,10 +1144,11 @@ function IdentityStep({
             >
               <option value="">Belum dipetakan ke ruangan</option>
               {locations
-                .filter((item) => item.kind === "room")
+                .filter((item) => item.kind === "room" || item.kind === "floor")
                 .map((item) => (
                   <option value={item.id} key={item.id}>
                     {locationPath(item, locations)}
+                    {item.kind === "floor" ? " (Area Umum)" : ""}
                   </option>
                 ))}
             </select>

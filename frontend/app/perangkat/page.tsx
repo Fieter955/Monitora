@@ -330,14 +330,36 @@ export default function DevicesPage() {
                         {device.uplink_type === "isp" ? (
                           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[12px] font-semibold">
                             ISP (Internet Utama)
+                            <span
+                              className={cn(
+                                "px-1 py-0.5 rounded text-[10px] font-bold",
+                                device.uplink_media === "fiber"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-red-100 text-red-700",
+                              )}
+                            >
+                              {device.uplink_media === "fiber" ? "FO" : "LAN"}
+                            </span>
                           </span>
                         ) : uplinkDevice ? (
                           <div>
                             <span className={tablePrimaryClasses}>{uplinkDevice.name}</span>
-                            <span className={tableSecondaryClasses}>
-                              {device.uplink_port_number
-                                ? `Port ${device.uplink_port_number}`
-                                : "Terhubung"}
+                            <span className={cn(tableSecondaryClasses, "inline-flex items-center gap-1.5")}>
+                              <span>
+                                {device.uplink_port_number
+                                  ? `Port ${device.uplink_port_number}`
+                                  : "Terhubung"}
+                              </span>
+                              <span
+                                className={cn(
+                                  "px-1 py-0.5 rounded text-[10px] font-bold",
+                                  device.uplink_media === "fiber"
+                                    ? "bg-amber-100 text-amber-800"
+                                    : "bg-red-100 text-red-700",
+                                )}
+                              >
+                                {device.uplink_media === "fiber" ? "FO" : "LAN"}
+                              </span>
                             </span>
                           </div>
                         ) : (

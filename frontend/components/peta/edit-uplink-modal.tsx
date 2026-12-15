@@ -13,7 +13,7 @@ import {
 } from "@/components/ui";
 import {api, ApiError} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import type {Device, DeviceKind, UplinkType} from "@/lib/types";
+import type {Device, DeviceKind, UplinkMedia, UplinkType} from "@/lib/types";
 
 const SERVICE_KINDS = new Set<DeviceKind>(["linux_server", "windows_server", "website"]);
 
@@ -33,6 +33,7 @@ export function EditUplinkModal({
   onSaved: (updated: Device) => Promise<void>;
 }) {
   const [uplinkType, setUplinkType] = useState<UplinkType>(device.uplink_type || "device");
+  const [uplinkMedia, setUplinkMedia] = useState<UplinkMedia>(device.uplink_media || "lan");
   const [uplinkDeviceId, setUplinkDeviceId] = useState<number | null>(
     device.uplink_device_id ?? null,
   );
@@ -160,6 +161,7 @@ export function EditUplinkModal({
         method: "PATCH",
         body: JSON.stringify({
           uplink_type: uplinkType,
+          uplink_media: uplinkMedia,
           uplink_device_id: uplinkType === "device" ? uplinkDeviceId : null,
           uplink_port_number: uplinkType === "device" ? uplinkPortNumber : null,
         }),
@@ -246,6 +248,36 @@ export function EditUplinkModal({
                 Switch / Router / Hub lain
               </small>
             </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-line bg-surface-subtle">
+            <span className="text-[12px] font-semibold text-ink-700">Media koneksi</span>
+            <div className="inline-flex rounded-md border border-line bg-surface p-0.5 gap-0.5" role="group" aria-label="Pilih media koneksi">
+              <button
+                type="button"
+                onClick={() => setUplinkMedia("lan")}
+                className={cn(
+                  "px-2.5 py-1 rounded text-[11.5px] font-bold cursor-pointer border-0 transition-colors",
+                  uplinkMedia === "lan"
+                    ? "bg-red-600 text-white"
+                    : "bg-transparent text-ink-600 hover:bg-surface-subtle",
+                )}
+              >
+                Kabel LAN
+              </button>
+              <button
+                type="button"
+                onClick={() => setUplinkMedia("fiber")}
+                className={cn(
+                  "px-2.5 py-1 rounded text-[11.5px] font-bold cursor-pointer border-0 transition-colors",
+                  uplinkMedia === "fiber"
+                    ? "bg-amber-500 text-white"
+                    : "bg-transparent text-ink-600 hover:bg-surface-subtle",
+                )}
+              >
+                Fiber Optik
+              </button>
+            </div>
           </div>
 
           {uplinkType === "device" && (

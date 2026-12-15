@@ -68,6 +68,7 @@ def validate_web_url(value: str) -> str:
 
 
 UplinkType = Literal["", "isp", "device"]
+UplinkMedia = Literal["lan", "fiber"]
 
 
 class DeviceBase(BaseModel):
@@ -97,6 +98,7 @@ class DeviceBase(BaseModel):
     parent_device_id: int | None = Field(default=None, ge=1)
     port_count: int | None = Field(default=None, ge=1, le=512)
     uplink_type: UplinkType = ""
+    uplink_media: UplinkMedia = "lan"
     uplink_device_id: int | None = Field(default=None, ge=1)
     uplink_port_number: int | None = Field(default=None, ge=1, le=512)
 
@@ -190,6 +192,7 @@ class DeviceUpdate(BaseModel):
     parent_device_id: int | None = Field(default=None, ge=1)
     port_count: int | None = Field(default=None, ge=1, le=512)
     uplink_type: UplinkType | None = None
+    uplink_media: UplinkMedia | None = None
     uplink_device_id: int | None = Field(default=None, ge=1)
     uplink_port_number: int | None = Field(default=None, ge=1, le=512)
 
@@ -274,6 +277,7 @@ class DeviceRead(BaseModel):
     parent_device_id: int | None = None
     port_count: int | None = None
     uplink_type: str = ""
+    uplink_media: str = "lan"
     uplink_device_id: int | None = None
     uplink_port_number: int | None = None
     last_seen_at: datetime | None = None

@@ -87,6 +87,7 @@ class NetworkLink(Base):
     )
     remote_name: Mapped[str] = mapped_column(String(255), default="")
     remote_port_name: Mapped[str] = mapped_column(String(160), default="")
+    media: Mapped[str] = mapped_column(String(12), default="lan")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

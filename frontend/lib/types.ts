@@ -13,6 +13,7 @@ export type DeviceKind =
 export type NetworkRole = "gateway" | "distribution" | "access" | "endpoint";
 export type HypervisorHost = "" | "esxi" | "proxmox";
 export type UplinkType = "" | "isp" | "device";
+export type UplinkMedia = "lan" | "fiber";
 export type HypervisorFilter = "all" | "esxi" | "proxmox" | "other";
 export type ServiceLoadLevel = "normal" | "busy" | "full" | "down" | "unknown";
 
@@ -55,6 +56,7 @@ export interface Device {
   parent_device_id: number | null;
   port_count: number | null;
   uplink_type: UplinkType;
+  uplink_media?: UplinkMedia;
   uplink_device_id: number | null;
   uplink_port_number: number | null;
   last_seen_at: string | null;
@@ -101,17 +103,20 @@ export interface DeviceInput {
   parent_device_id: number | null;
   port_count: number | null;
   uplink_type: UplinkType;
+  uplink_media?: UplinkMedia;
   uplink_device_id: number | null;
   uplink_port_number: number | null;
   credential?: CredentialSecret;
 }
 
 export type LocationKind = "site" | "building" | "floor" | "room";
+export type LocationSubtype = "" | "mess" | "guard_post" | "rooftop";
 
 export interface Location {
   id: number;
   name: string;
   kind: LocationKind;
+  subtype?: LocationSubtype;
   parent_id: number | null;
   sort_order: number;
   address: string;
@@ -134,6 +139,9 @@ export type MapElementKind =
   | "wall"
   | "label"
   | "building"
+  | "mess"
+  | "guard_post"
+  | "rooftop"
   | "road"
   | "parking"
   | "gate"
@@ -154,6 +162,7 @@ export interface MapElement {
   category: string;
   shape: MapShapeVariant;
   location_id: number | null;
+  preset_id?: number | null;
   x: number;
   y: number;
   width: number;
@@ -190,6 +199,18 @@ export interface MapLayoutInput {
   canvas_height: number;
   grid_size: number;
   elements: MapElement[];
+}
+
+export interface MapElementPreset {
+  id: number;
+  scope: "site" | "floor";
+  label: string;
+  color: string;
+  width: number;
+  height: number;
+  image_mime: string | null;
+  image_data: string | null;
+  created_at: string;
 }
 
 export type PortExpectation = "required" | "spare" | "ignored";
@@ -268,6 +289,7 @@ export interface TopologyEdge {
   source_port: string;
   target_port: string;
   target_name: string;
+  media?: UplinkMedia | string;
   active: boolean;
   utilization_percent: number | null;
 }
