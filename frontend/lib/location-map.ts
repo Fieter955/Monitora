@@ -379,10 +379,28 @@ export function getShapeSvgPath(
 export function pointInMapElement(
   px: number,
   py: number,
-  element: Pick<MapElement, "x" | "y" | "width" | "height" | "shape" | "cut_x" | "cut_y">,
+  element: Pick<
+    MapElement,
+    "x" | "y" | "width" | "height" | "shape" | "cut_x" | "cut_y"
+  > & {rotation?: number},
 ): boolean {
+  const rot = element.rotation ?? 0;
+  let tx = px;
+  let ty = py;
+  if (rot !== 0) {
+    const cx = element.x + element.width / 2;
+    const cy = element.y + element.height / 2;
+    const rad = (-rot * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    // Konversi ke rasio 16:10 agar rotasi presisi sesuai SVG (1600x1000)
+    const dx = (px - cx) * 1.6;
+    const dy = py - cy;
+    tx = cx + (dx * cos - dy * sin) / 1.6;
+    ty = cy + (dx * sin + dy * cos);
+  }
   return getShapeBoxes(element).some(
-    (box) => px >= box.x && px <= box.x + box.width && py >= box.y && py <= box.y + box.height,
+    (box) => tx >= box.x && tx <= box.x + box.width && ty >= box.y && ty <= box.y + box.height,
   );
 }
 

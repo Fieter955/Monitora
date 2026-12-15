@@ -92,7 +92,7 @@ class MapElementItem(BaseModel):
     y: float = Field(ge=0, le=99.5)
     width: float = Field(ge=0.5, le=100)
     height: float = Field(ge=0.5, le=100)
-    rotation: Literal[0, 90, 180, 270] = 0
+    rotation: float = Field(default=0, ge=-360, le=360)
     cut_x: float | None = Field(default=None, ge=20, le=80)
     cut_y: float | None = Field(default=None, ge=20, le=80)
 

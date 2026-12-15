@@ -746,19 +746,31 @@ export function StudioRightPanel({
               />
             </div>
 
-            {/* Putar 90° tersedia untuk SEMUA komponen */}
+            {/* Putar tersedia untuk SEMUA komponen */}
             <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-surface-subtle border border-line">
               <span className="text-[12px] font-semibold text-ink-800">
-                Rotasi ({selectedElement.rotation}°)
+                Rotasi ({Math.round(selectedElement.rotation)}°)
               </span>
-              <button
-                type="button"
-                className={buttonClasses({size: "sm"}, "h-7 px-2.5 text-[11.5px] bg-surface")}
-                onClick={onRotateSelected}
-              >
-                <Icon name="rotate" className="size-3.5" />
-                Putar 90° (R)
-              </button>
+              <div className="flex items-center gap-1">
+                {selectedElement.rotation !== 0 && (
+                  <button
+                    type="button"
+                    className={buttonClasses({size: "sm"}, "h-7 px-2 text-[11px] bg-surface")}
+                    onClick={() => onUpdateSelected({rotation: 0})}
+                    title="Reset sudut ke 0°"
+                  >
+                    0°
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={buttonClasses({size: "sm"}, "h-7 px-2.5 text-[11.5px] bg-surface")}
+                  onClick={onRotateSelected}
+                >
+                  <Icon name="rotate" className="size-3.5" />
+                  +90° (R)
+                </button>
+              </div>
             </div>
 
             {selectedElement.kind === "building" && boundBuilding && (

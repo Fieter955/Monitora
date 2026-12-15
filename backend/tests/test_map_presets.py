@@ -219,3 +219,45 @@ def test_subtypes_rooftop_area_umum_and_fiber_uplink(admin_client):
     topo = admin_client.get("/api/v1/topology").json()
     edge = next(e for e in topo["edges"] if e["source_device_id"] == ap.json()["id"])
     assert edge["media"] == "fiber"
+
+
+def test_map_layout_accepts_arbitrary_rotation_angles(admin_client):
+    site = admin_client.post("/api/v1/locations", json={"name": "Kampus", "kind": "site"}).json()
+    ok = admin_client.put(
+        f"/api/v1/locations/{site['id']}/layout",
+        json={
+            "elements": [
+                {
+                    "id": "road-1",
+                    "kind": "road",
+                    "label": "Jalan Miring",
+                    "x": 10,
+                    "y": 10,
+                    "width": 40,
+                    "height": 8,
+                    "rotation": 45,
+                }
+            ]
+        },
+    )
+    assert ok.status_code == 200
+    assert ok.json()["elements"][0]["rotation"] == 45
+
+    bad = admin_client.put(
+        f"/api/v1/locations/{site['id']}/layout",
+        json={
+            "elements": [
+                {
+                    "id": "road-1",
+                    "kind": "road",
+                    "label": "Jalan",
+                    "x": 10,
+                    "y": 10,
+                    "width": 40,
+                    "height": 8,
+                    "rotation": 450,
+                }
+            ]
+        },
+    )
+    assert bad.status_code == 422

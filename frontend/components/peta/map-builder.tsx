@@ -60,33 +60,9 @@ function minSizeForKind(kind: MapElementKind): {w: number; h: number} {
   return {w: 2.5, h: 2.5};
 }
 
-const ROTATE_SHAPE_CW: Record<MapShapeVariant, MapShapeVariant> = {
-  rect: "rect",
-  l_top_left: "l_top_right",
-  l_top_right: "l_bottom_right",
-  l_bottom_right: "l_bottom_left",
-  l_bottom_left: "l_top_left",
-};
-
 function rotateElement90(el: MapElement): MapElement {
-  const nextRot = ((el.rotation + 90) % 360) as 0 | 90 | 180 | 270;
-  if (el.kind === "stairs" || el.kind === "door" || el.kind === "gate") {
-    return {...el, rotation: nextRot};
-  }
-  const cx = el.x + el.width / 2;
-  const cy = el.y + el.height / 2;
-  const minDim = minSizeForKind(el.kind);
-  const nextW = clamp(el.height, minDim.w, 100);
-  const nextH = clamp(el.width, minDim.h, 100);
-  return {
-    ...el,
-    width: Number(nextW.toFixed(1)),
-    height: Number(nextH.toFixed(1)),
-    x: Number(clamp(cx - nextW / 2, 0, 100 - nextW).toFixed(1)),
-    y: Number(clamp(cy - nextH / 2, 0, 100 - nextH).toFixed(1)),
-    shape: ROTATE_SHAPE_CW[el.shape] ?? el.shape,
-    rotation: nextRot,
-  };
+  const nextRot = ((Math.round(el.rotation) + 90) % 360 + 360) % 360;
+  return {...el, rotation: nextRot};
 }
 
 function boxesIntersect(
@@ -314,6 +290,7 @@ export function MapBuilder({
   } | null>(null);
 
   const [liveElements, setLiveElements] = useState<MapElement[] | null>(null);
+  const [rotatingAngle, setRotatingAngle] = useState<number | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
 
   const elements = liveElements ?? history[historyIndex];
@@ -934,6 +911,50 @@ export function MapBuilder({
     window.addEventListener("pointerup", onPointerUp);
   }
 
+  function startRotateElement(event: React.PointerEvent<HTMLButtonElement>) {
+    if (!selectedElement || event.button !== 0) return;
+    event.stopPropagation();
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const rect = stage.getBoundingClientRect();
+    const orig = {...selectedElement};
+    const cx = rect.left + ((orig.x + orig.width / 2) / 100) * rect.width;
+    const cy = rect.top + ((orig.y + orig.height / 2) / 100) * rect.height;
+    const baseSnapshot = elements;
+    let latest = baseSnapshot;
+    let currentAngle = orig.rotation;
+    setRotatingAngle(Math.round(orig.rotation));
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const rawDeg =
+        (Math.atan2(moveEvent.clientY - cy, moveEvent.clientX - cx) * 180) / Math.PI + 90;
+      const normalized = ((rawDeg % 360) + 360) % 360;
+      const snapped = (Math.round(normalized / 15) * 15) % 360;
+      currentAngle = snapped;
+      setRotatingAngle(snapped);
+
+      latest = baseSnapshot.map((item) =>
+        item.id === orig.id ? {...item, rotation: snapped} : item,
+      );
+      setLiveElements(latest);
+    };
+
+    const onPointerUp = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      setRotatingAngle(null);
+      if (currentAngle !== orig.rotation) {
+        commitElements(latest);
+      } else {
+        setLiveElements(null);
+      }
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+  }
+
   function startMoveElement(event: React.PointerEvent<SVGGElement>, element: MapElement) {
     if (spacePressed || event.button !== 0) return;
     event.stopPropagation();
@@ -1064,6 +1085,50 @@ export function MapBuilder({
     window.addEventListener("pointerup", onPointerUp);
   }
 
+  function startRotateElement(event: React.PointerEvent<HTMLButtonElement>) {
+    if (!selectedElement || event.button !== 0) return;
+    event.stopPropagation();
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const rect = stage.getBoundingClientRect();
+    const orig = {...selectedElement};
+    const cx = rect.left + ((orig.x + orig.width / 2) / 100) * rect.width;
+    const cy = rect.top + ((orig.y + orig.height / 2) / 100) * rect.height;
+    const baseSnapshot = elements;
+    let latest = baseSnapshot;
+    let currentAngle = orig.rotation;
+    setRotatingAngle(Math.round(orig.rotation));
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const rawDeg =
+        (Math.atan2(moveEvent.clientY - cy, moveEvent.clientX - cx) * 180) / Math.PI + 90;
+      const normalized = ((rawDeg % 360) + 360) % 360;
+      const snapped = (Math.round(normalized / 15) * 15) % 360;
+      currentAngle = snapped;
+      setRotatingAngle(snapped);
+
+      latest = baseSnapshot.map((item) =>
+        item.id === orig.id ? {...item, rotation: snapped} : item,
+      );
+      setLiveElements(latest);
+    };
+
+    const onPointerUp = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      setRotatingAngle(null);
+      if (currentAngle !== orig.rotation) {
+        commitElements(latest);
+      } else {
+        setLiveElements(null);
+      }
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+  }
+
   function startResizeElement(event: React.PointerEvent<HTMLButtonElement>, handle: ResizeHandle) {
     if (!selectedElement || event.button !== 0) return;
     event.stopPropagation();
@@ -1079,8 +1144,13 @@ export function MapBuilder({
     let latest = baseSnapshot;
 
     const onPointerMove = (moveEvent: PointerEvent) => {
-      const dx = ((moveEvent.clientX - startClientX) / rect.width) * 100;
-      const dy = ((moveEvent.clientY - startClientY) / rect.height) * 100;
+      const rad = (-orig.rotation * Math.PI) / 180;
+      const rawPxX = moveEvent.clientX - startClientX;
+      const rawPxY = moveEvent.clientY - startClientY;
+      const localPxX = rawPxX * Math.cos(rad) - rawPxY * Math.sin(rad);
+      const localPxY = rawPxX * Math.sin(rad) + rawPxY * Math.cos(rad);
+      const dx = (localPxX / rect.width) * 100;
+      const dy = (localPxY / rect.height) * 100;
       const free = moveEvent.altKey || !snapEnabled;
 
       let nextX = orig.x;
@@ -1126,6 +1196,50 @@ export function MapBuilder({
           changed.width !== orig.width ||
           changed.height !== orig.height)
       ) {
+        commitElements(latest);
+      } else {
+        setLiveElements(null);
+      }
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+  }
+
+  function startRotateElement(event: React.PointerEvent<HTMLButtonElement>) {
+    if (!selectedElement || event.button !== 0) return;
+    event.stopPropagation();
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const rect = stage.getBoundingClientRect();
+    const orig = {...selectedElement};
+    const cx = rect.left + ((orig.x + orig.width / 2) / 100) * rect.width;
+    const cy = rect.top + ((orig.y + orig.height / 2) / 100) * rect.height;
+    const baseSnapshot = elements;
+    let latest = baseSnapshot;
+    let currentAngle = orig.rotation;
+    setRotatingAngle(Math.round(orig.rotation));
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const rawDeg =
+        (Math.atan2(moveEvent.clientY - cy, moveEvent.clientX - cx) * 180) / Math.PI + 90;
+      const normalized = ((rawDeg % 360) + 360) % 360;
+      const snapped = (Math.round(normalized / 15) * 15) % 360;
+      currentAngle = snapped;
+      setRotatingAngle(snapped);
+
+      latest = baseSnapshot.map((item) =>
+        item.id === orig.id ? {...item, rotation: snapped} : item,
+      );
+      setLiveElements(latest);
+    };
+
+    const onPointerUp = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      setRotatingAngle(null);
+      if (currentAngle !== orig.rotation) {
         commitElements(latest);
       } else {
         setLiveElements(null);
@@ -1662,7 +1776,7 @@ export function MapBuilder({
                 />
               )}
 
-              {/* Kotak Seleksi Tunggal + Resize Handles + Floating Toolbar */}
+              {/* Kotak Seleksi Tunggal + Handle Rotasi Mouse + Resize Handles + Floating Toolbar */}
               {selectedElement && !inlineTarget && (
                 <div
                   className="absolute border-2 border-blue-700 pointer-events-none z-[5]"
@@ -1671,8 +1785,34 @@ export function MapBuilder({
                     top: `${selectedElement.y}%`,
                     width: `${selectedElement.width}%`,
                     height: `${selectedElement.height}%`,
+                    transform: selectedElement.rotation
+                      ? `rotate(${selectedElement.rotation}deg)`
+                      : undefined,
+                    transformOrigin: "center center",
                   }}
                 >
+                  {/* Handle Rotasi Mouse (kelipatan 15°) */}
+                  <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 -top-7 flex flex-col items-center">
+                    <button
+                      type="button"
+                      aria-label="Putar elemen dengan mouse (kelipatan 15°)"
+                      title="Seret untuk memutar (kelipatan 15°)"
+                      onPointerDown={startRotateElement}
+                      className={cn(
+                        "pointer-events-auto size-4 rounded-full bg-white border-2 border-blue-700 shadow-sm grid place-items-center p-0 cursor-grab active:cursor-grabbing hover:bg-blue-50",
+                        rotatingAngle != null && "bg-blue-600 border-blue-800 scale-110",
+                      )}
+                    >
+                      <span className="size-1.5 rounded-full bg-blue-700" />
+                    </button>
+                    <div className="w-0.5 h-3 bg-blue-700" />
+                    {rotatingAngle != null && (
+                      <span className="pointer-events-none absolute -top-6 px-1.5 py-0.5 rounded bg-navy-900 text-white text-[10px] font-bold tabular-nums shadow">
+                        {rotatingAngle}°
+                      </span>
+                    )}
+                  </div>
+
                   {handlePositions.map(({handle, className}) => (
                     <button
                       key={handle}
@@ -1692,7 +1832,7 @@ export function MapBuilder({
                     onClick={(e) => e.stopPropagation()}
                     className={cn(
                       "pointer-events-auto absolute left-1/2 -translate-x-1/2 flex items-center gap-0.5 px-1 py-0.5 rounded-lg bg-surface border border-line-strong shadow-lg whitespace-nowrap z-[10]",
-                      selectedElement.y < 12 ? "top-full mt-2" : "bottom-full mb-2",
+                      selectedElement.y < 15 ? "top-full mt-2" : "bottom-full mb-9",
                     )}
                   >
                     {selectedElement.kind === "room" && selectedElement.location_id != null && (

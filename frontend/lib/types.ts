@@ -167,7 +167,7 @@ export interface MapElement {
   y: number;
   width: number;
   height: number;
-  rotation: 0 | 90 | 180 | 270;
+  rotation: number;
   cut_x?: number | null;
   cut_y?: number | null;
 }

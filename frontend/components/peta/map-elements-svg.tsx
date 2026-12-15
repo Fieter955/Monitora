@@ -175,6 +175,7 @@ export function MapElementsSvg({
 
         const commonProps = {
           className: cursorClass,
+          transform: el.rotation ? `rotate(${el.rotation} ${cx} ${cy})` : undefined,
           onPointerDown: onElementPointerDown
             ? (event: React.PointerEvent<SVGGElement>) => onElementPointerDown(event, el)
             : undefined,
@@ -547,9 +548,9 @@ export function MapElementsSvg({
         }
 
         if (el.kind === "stairs") {
-          const stepCount = Math.max(4, Math.min(10, Math.floor((el.rotation % 180 === 0 ? h : w) / 16)));
+          const stepCount = Math.max(4, Math.min(10, Math.floor(h / 16)));
           return (
-            <g key={el.id} {...commonProps} transform={`rotate(${el.rotation} ${cx} ${cy})`}>
+            <g key={el.id} {...commonProps}>
               <rect
                 x={x}
                 y={y}
@@ -602,7 +603,7 @@ export function MapElementsSvg({
           const dx = cx - r / 2;
           const dy = cy + r / 2;
           return (
-            <g key={el.id} {...commonProps} transform={`rotate(${el.rotation} ${cx} ${cy})`}>
+            <g key={el.id} {...commonProps}>
               <rect
                 x={x}
                 y={y}
@@ -787,7 +788,7 @@ export function MapElementsSvg({
 
         if (el.kind === "gate") {
           return (
-            <g key={el.id} {...commonProps} transform={`rotate(${el.rotation} ${cx} ${cy})`}>
+            <g key={el.id} {...commonProps}>
               <rect
                 x={x}
                 y={y}
