@@ -157,6 +157,7 @@ export function MapBuilder({
     name: string,
     subtype?: LocationSubtype,
     parentBuildingId?: number,
+    options?: {copyFloorsFrom?: number},
   ) => Promise<Location>;
   onCreateFloorForBuilding: (buildingId: number, floorName: string) => Promise<void>;
   onDeleteChildLocation: (location: Location) => Promise<void>;
@@ -337,6 +338,13 @@ export function MapBuilder({
       });
   }, [locations]);
 
+  const currentLocationLabel = useMemo(() => {
+    return (
+      designableLocations.find((loc) => loc.id === targetLocation.id)?.label ??
+      targetLocation.name
+    );
+  }, [designableLocations, targetLocation.id, targetLocation.name]);
+
   const childLocations = useMemo(
     () =>
       locations
@@ -496,38 +504,85 @@ export function MapBuilder({
     setCopyToast(`${selectedElements.length} elemen disalin`);
   }, [selectedElements]);
 
+  const cloneElements = useCallback(
+    async (sources: MapElement[], dx: number, dy: number): Promise<MapElement[] | null> => {
+      if (sources.length === 0) return null;
+      setError("");
+      setCreatingChild(true);
+      try {
+        const existingNames = [
+          ...childLocations.map((l) => l.name),
+          ...elements.filter((el) => el.kind === childKind).map((el) => el.label),
+        ];
+        const clones: MapElement[] = [];
+        for (const el of sources) {
+          const isLocationBacked =
+            el.kind === "building" ||
+            el.kind === "mess" ||
+            el.kind === "guard_post" ||
+            el.kind === "room";
+          const nextX = Number(clamp(el.x + dx, 0, 100 - el.width).toFixed(1));
+          const nextY = Number(clamp(el.y + dy, 0, 100 - el.height).toFixed(1));
+
+          if (isLocationBacked && el.location_id != null) {
+            const srcLoc = locations.find((l) => l.id === el.location_id);
+            const subtype: LocationSubtype =
+              srcLoc?.subtype ??
+              (el.kind === "mess" ? "mess" : el.kind === "guard_post" ? "guard_post" : "");
+            const nextName = nextAutoChildName(srcLoc?.name ?? el.label, existingNames);
+            existingNames.push(nextName);
+            const created = await onCreateChildLocation(
+              nextName,
+              subtype,
+              undefined,
+              isSite ? {copyFloorsFrom: el.location_id} : undefined,
+            );
+            clones.push({
+              ...el,
+              id: nextElementId(el.kind),
+              location_id: created.id,
+              label: created.name,
+              x: nextX,
+              y: nextY,
+            });
+          } else {
+            clones.push({
+              ...el,
+              id: nextElementId(el.kind),
+              location_id: null,
+              x: nextX,
+              y: nextY,
+            });
+          }
+        }
+        commitElements([...elements, ...clones]);
+        setSelectedIds(clones.map((item) => item.id));
+        return clones;
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : "Gagal menyalin elemen");
+        return null;
+      } finally {
+        setCreatingChild(false);
+      }
+    },
+    [childLocations, childKind, commitElements, elements, isSite, locations, onCreateChildLocation],
+  );
+
   const pasteClipboard = useCallback(() => {
-    if (clipboard.length === 0) return;
+    if (clipboard.length === 0 || creatingChild) return;
     const maxOffsetX = Math.min(4, ...clipboard.map((el) => 100 - (el.x + el.width)));
     const maxOffsetY = Math.min(4, ...clipboard.map((el) => 100 - (el.y + el.height)));
     const dx = maxOffsetX >= 1 ? maxOffsetX : -Math.min(4, ...clipboard.map((el) => el.x));
     const dy = maxOffsetY >= 1 ? maxOffsetY : -Math.min(4, ...clipboard.map((el) => el.y));
-    const clones = clipboard.map((el) => ({
-      ...el,
-      id: nextElementId(el.kind),
-      location_id: null,
-      label: el.location_id ? `${el.label} (salinan)` : el.label,
-      x: Number(clamp(el.x + dx, 0, 100 - el.width).toFixed(1)),
-      y: Number(clamp(el.y + dy, 0, 100 - el.height).toFixed(1)),
-    }));
-    commitElements([...elements, ...clones]);
-    setClipboard(clones);
-    setSelectedIds(clones.map((item) => item.id));
-  }, [clipboard, elements, commitElements]);
+    void cloneElements(clipboard, dx, dy).then((clones) => {
+      if (clones) setClipboard(clones);
+    });
+  }, [clipboard, cloneElements, creatingChild]);
 
   const duplicateSelected = useCallback(() => {
-    if (selectedElements.length === 0) return;
-    const clones = selectedElements.map((el) => ({
-      ...el,
-      id: nextElementId(el.kind),
-      location_id: null,
-      label: el.location_id ? `${el.label} (salinan)` : el.label,
-      x: Number(clamp(el.x + 4, 0, 100 - el.width).toFixed(1)),
-      y: Number(clamp(el.y + 4, 0, 100 - el.height).toFixed(1)),
-    }));
-    commitElements([...elements, ...clones]);
-    setSelectedIds(clones.map((item) => item.id));
-  }, [selectedElements, elements, commitElements]);
+    if (selectedElements.length === 0 || creatingChild) return;
+    void cloneElements(selectedElements, 4, 4);
+  }, [cloneElements, creatingChild, selectedElements]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -911,50 +966,6 @@ export function MapBuilder({
     window.addEventListener("pointerup", onPointerUp);
   }
 
-  function startRotateElement(event: React.PointerEvent<HTMLButtonElement>) {
-    if (!selectedElement || event.button !== 0) return;
-    event.stopPropagation();
-    const stage = stageRef.current;
-    if (!stage) return;
-
-    const rect = stage.getBoundingClientRect();
-    const orig = {...selectedElement};
-    const cx = rect.left + ((orig.x + orig.width / 2) / 100) * rect.width;
-    const cy = rect.top + ((orig.y + orig.height / 2) / 100) * rect.height;
-    const baseSnapshot = elements;
-    let latest = baseSnapshot;
-    let currentAngle = orig.rotation;
-    setRotatingAngle(Math.round(orig.rotation));
-
-    const onPointerMove = (moveEvent: PointerEvent) => {
-      const rawDeg =
-        (Math.atan2(moveEvent.clientY - cy, moveEvent.clientX - cx) * 180) / Math.PI + 90;
-      const normalized = ((rawDeg % 360) + 360) % 360;
-      const snapped = (Math.round(normalized / 15) * 15) % 360;
-      currentAngle = snapped;
-      setRotatingAngle(snapped);
-
-      latest = baseSnapshot.map((item) =>
-        item.id === orig.id ? {...item, rotation: snapped} : item,
-      );
-      setLiveElements(latest);
-    };
-
-    const onPointerUp = () => {
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
-      setRotatingAngle(null);
-      if (currentAngle !== orig.rotation) {
-        commitElements(latest);
-      } else {
-        setLiveElements(null);
-      }
-    };
-
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-  }
-
   function startMoveElement(event: React.PointerEvent<SVGGElement>, element: MapElement) {
     if (spacePressed || event.button !== 0) return;
     event.stopPropagation();
@@ -1075,50 +1086,6 @@ export function MapBuilder({
       setAlignGuides({x: null, y: null});
       const moved = latest.find((item) => item.id === element.id);
       if (moved && (moved.x !== anchorStartX || moved.y !== anchorStartY)) {
-        commitElements(latest);
-      } else {
-        setLiveElements(null);
-      }
-    };
-
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-  }
-
-  function startRotateElement(event: React.PointerEvent<HTMLButtonElement>) {
-    if (!selectedElement || event.button !== 0) return;
-    event.stopPropagation();
-    const stage = stageRef.current;
-    if (!stage) return;
-
-    const rect = stage.getBoundingClientRect();
-    const orig = {...selectedElement};
-    const cx = rect.left + ((orig.x + orig.width / 2) / 100) * rect.width;
-    const cy = rect.top + ((orig.y + orig.height / 2) / 100) * rect.height;
-    const baseSnapshot = elements;
-    let latest = baseSnapshot;
-    let currentAngle = orig.rotation;
-    setRotatingAngle(Math.round(orig.rotation));
-
-    const onPointerMove = (moveEvent: PointerEvent) => {
-      const rawDeg =
-        (Math.atan2(moveEvent.clientY - cy, moveEvent.clientX - cx) * 180) / Math.PI + 90;
-      const normalized = ((rawDeg % 360) + 360) % 360;
-      const snapped = (Math.round(normalized / 15) * 15) % 360;
-      currentAngle = snapped;
-      setRotatingAngle(snapped);
-
-      latest = baseSnapshot.map((item) =>
-        item.id === orig.id ? {...item, rotation: snapped} : item,
-      );
-      setLiveElements(latest);
-    };
-
-    const onPointerUp = () => {
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
-      setRotatingAngle(null);
-      if (currentAngle !== orig.rotation) {
         commitElements(latest);
       } else {
         setLiveElements(null);
@@ -1260,7 +1227,13 @@ export function MapBuilder({
     setError("");
     setBindingNew(true);
     try {
-      const createdLoc = await onCreateChildLocation(rawName);
+      const subtype: LocationSubtype =
+        selectedElement.kind === "mess"
+          ? "mess"
+          : selectedElement.kind === "guard_post"
+            ? "guard_post"
+            : "";
+      const createdLoc = await onCreateChildLocation(rawName, subtype);
       const {nextElements} = buildElementsWithDraft();
       const updated = nextElements.map((el) =>
         el.id === selectedElement.id
@@ -1351,6 +1324,7 @@ export function MapBuilder({
 
   return (
     <div className="fixed inset-0 z-[90] flex flex-col bg-canvas overflow-hidden">
+      <div className="h-1 bg-amber-400 shrink-0" aria-hidden="true" />
       {/* Top Studio Bar */}
       <header className="shrink-0 bg-surface border-b border-line px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-card">
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
@@ -1365,23 +1339,15 @@ export function MapBuilder({
             }}
             disabled={saving}
           >
-            Selesai / Mode Lihat
+            Selesai
           </button>
 
           <div className="h-5 w-px bg-line max-[640px]:hidden" aria-hidden="true" />
 
-          <select
-            aria-label="Pindah lokasi peta"
-            value={targetLocation.id}
-            onChange={(e) => onSwitchLocation(Number(e.target.value))}
-            className={cn(inputClasses, "h-8 w-auto max-w-[260px] text-[12.5px] font-semibold px-2.5")}
-          >
-            {designableLocations.map((loc) => (
-              <option key={loc.id} value={loc.id}>
-                {loc.label}
-              </option>
-            ))}
-          </select>
+          <span className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md bg-amber-50 border border-amber-200 text-amber-950 text-[12.5px] font-semibold truncate max-w-[300px]">
+            <Icon name="edit" className="size-3.5 text-amber-700 shrink-0" />
+            <span className="truncate">Mengedit: {currentLocationLabel}</span>
+          </span>
 
           <span className="text-[11.5px] text-ink-500 whitespace-nowrap">
             {elements.length} elemen{dirty ? " · belum disimpan" : ""}
@@ -2064,6 +2030,7 @@ export function MapBuilder({
             onDuplicateSelected={duplicateSelected}
             onDeleteSelected={deleteSelected}
             onCollapse={() => setRightOpen(false)}
+            duplicating={creatingChild}
           />
         )}
       </div>

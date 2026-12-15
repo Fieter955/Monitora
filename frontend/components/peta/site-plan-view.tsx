@@ -126,7 +126,7 @@ export function SitePlanView({
           title="Belum ada gedung di peta"
           description={
             isAdmin
-              ? "Pilih Mode Edit lalu seret komponen Gedung, Jalan, Parkir, atau Taman ke kanvas."
+              ? "Klik tombol pensil lalu seret komponen Gedung, Jalan, Parkir, atau Taman ke kanvas."
               : "Admin belum menyusun tata letak gedung pada peta kompleks."
           }
         />
@@ -143,7 +143,7 @@ export function SitePlanView({
   return (
     <div className="p-3 max-[620px]:p-2 grid gap-3">
       <p className="m-0 text-[12px] text-ink-500">
-        {buildings.length} gedung · {backboneEdges.length} kelompok jalur antar-gedung · arahkan kursor ke gedung bertingkat untuk memilih lantai
+        {buildings.length} gedung · {backboneEdges.length} kelompok jalur antar-gedung · klik gedung untuk masuk ke denah di dalamnya
       </p>
 
       <div

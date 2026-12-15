@@ -130,8 +130,11 @@ export default function ProblemLocatorPage() {
     setProblems(problemData);
     setUser(me);
 
-    const requested = Number(new URLSearchParams(window.location.search).get("device"));
+    const params = new URLSearchParams(window.location.search);
+    const requested = Number(params.get("device"));
+    const requestedLocationId = Number(params.get("lokasi"));
     const requestedDevice = deviceData.find((item) => item.id === requested);
+    const requestedLocation = locationData.find((item) => item.id === requestedLocationId);
     if (requestedDevice && !initializedUrlRef.current) {
       initializedUrlRef.current = true;
       setSelectedDevice(requestedDevice);
@@ -140,6 +143,9 @@ export default function ProblemLocatorPage() {
       );
       setInspectorTab("detail");
       setInspectorOpen(true);
+    } else if (requestedLocation && !initializedUrlRef.current) {
+      initializedUrlRef.current = true;
+      setSelectedLocation(requestedLocation.id);
     } else {
       initializedUrlRef.current = true;
       const preferredSite =
@@ -275,13 +281,17 @@ export default function ProblemLocatorPage() {
     return getDeviceNeighbors(selectedDevice, locations, devices, topology.edges, statusById);
   }, [selectedDevice, topology, locations, devices, statusById]);
 
-  function selectLocation(locationId: number) {
+  function selectLocation(locationId: number, options?: {skipHistory?: boolean}) {
     if (locationId === selectedLocation) return;
+    const currentLayer = activeCanvasLocation?.kind === "site" ? 1 : 2;
     const target = locations.find((item) => item.id === locationId);
     const targetKind =
       target?.kind === "room"
         ? (findAncestorByKind(target.id, "floor", locations)?.kind ?? target.kind)
         : target?.kind;
+    const targetLayer = targetKind === "site" ? 1 : 2;
+    const layerChanged = currentLayer !== targetLayer;
+
     if (designMode) {
       if (
         designDirty &&
@@ -290,16 +300,59 @@ export default function ProblemLocatorPage() {
         return;
       }
       setDesignDirty(false);
-      setDesignMode(editMode && targetKind === "site");
-    } else if (editMode && targetKind === "site") {
-      setDesignMode(true);
+      setDesignMode(false);
+    }
+    if (layerChanged) {
+      setEditMode(false);
+      setDesignMode(false);
+      setDesignDirty(false);
+      setAddingDevice(false);
+      setPlacingIds([]);
     }
     setAddingDevice(false);
     setSelectedLocation(locationId);
     setSelectedDevice(null);
     setSelectedMarker(null);
     setZoom(1);
+
+    if (!options?.skipHistory) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("device");
+      url.searchParams.set("lokasi", String(locationId));
+      window.history.pushState({locationId}, "", url);
+    }
   }
+
+  useEffect(() => {
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const locParam = Number(params.get("lokasi"));
+      const preferredSite =
+        locations.find((item) => item.kind === "site") ??
+        locations.find((item) => item.kind === "floor") ??
+        locations[0];
+      const nextId =
+        locations.find((item) => item.id === locParam)?.id ?? preferredSite?.id ?? null;
+      if (nextId != null && nextId !== selectedLocation) {
+        const currentLayer = activeCanvasLocation?.kind === "site" ? 1 : 2;
+        const target = locations.find((item) => item.id === nextId);
+        const targetLayer = target?.kind === "site" ? 1 : 2;
+        if (currentLayer !== targetLayer) {
+          setEditMode(false);
+          setDesignMode(false);
+          setDesignDirty(false);
+          setAddingDevice(false);
+          setPlacingIds([]);
+        }
+        setSelectedLocation(nextId);
+        setSelectedDevice(null);
+        setSelectedMarker(null);
+        setZoom(1);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [activeCanvasLocation?.kind, locations, selectedLocation]);
 
   async function archiveDeviceFromMap(target: Device) {
     if (
@@ -467,6 +520,9 @@ export default function ProblemLocatorPage() {
     });
     setDesignMode(false);
     setDesignDirty(false);
+    if (activeCanvasLocation.kind === "site") {
+      setEditMode(false);
+    }
     setMessage(`Desain peta ${activeCanvasLocation.name} berhasil disimpan.`);
     await load();
   }
@@ -496,6 +552,7 @@ export default function ProblemLocatorPage() {
     name: string,
     subtype: LocationSubtype = "",
     parentBuildingId?: number,
+    options?: {copyFloorsFrom?: number},
   ): Promise<Location> {
     if (subtype === "rooftop" && parentBuildingId) {
       const existingCount = locations.filter(
@@ -537,15 +594,35 @@ export default function ProblemLocatorPage() {
       }),
     });
     if (kind === "building") {
-      await api<Location>("/locations", {
-        method: "POST",
-        body: JSON.stringify({
-          name: "Lantai 1",
-          kind: "floor",
-          parent_id: created.id,
-          sort_order: 1,
-        }),
-      });
+      const sourceFloors = options?.copyFloorsFrom
+        ? locations
+            .filter((item) => item.kind === "floor" && item.parent_id === options.copyFloorsFrom)
+            .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, "id"))
+        : [];
+      if (sourceFloors.length > 0) {
+        for (const floor of sourceFloors) {
+          await api<Location>("/locations", {
+            method: "POST",
+            body: JSON.stringify({
+              name: floor.name,
+              kind: "floor",
+              subtype: floor.subtype ?? "",
+              parent_id: created.id,
+              sort_order: floor.sort_order,
+            }),
+          });
+        }
+      } else {
+        await api<Location>("/locations", {
+          method: "POST",
+          body: JSON.stringify({
+            name: "Lantai 1",
+            kind: "floor",
+            parent_id: created.id,
+            sort_order: 1,
+          }),
+        });
+      }
     }
     await load();
     return created;
@@ -568,7 +645,15 @@ export default function ProblemLocatorPage() {
     setMessage(`Lantai "${created.name}" ditambahkan.`);
   }
 
-  async function handleEnterEditMode() {
+  async function handleToggleEditFromPencil() {
+    if (editMode) {
+      setEditMode(false);
+      setDesignMode(false);
+      setDesignDirty(false);
+      setAddingDevice(false);
+      setPlacingIds([]);
+      return;
+    }
     setEditMode(true);
     if (!activeCanvasLocation) {
       try {
@@ -705,46 +790,7 @@ export default function ProblemLocatorPage() {
       <PageHeader
         eyebrow="Operasional lapangan"
         title="Pencari Gangguan"
-        description="Lacak perangkat bermasalah pada peta ruangan dan gedung. Klik perangkat untuk melihat detail dan tindakan"
-        actions={
-          user?.role === "admin" ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <div
-                className={segmentedTrackClasses}
-                role="group"
-                aria-label="Mode peta"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (
-                      designMode &&
-                      designDirty &&
-                      !window.confirm("Batalkan perubahan tata letak peta yang belum disimpan?")
-                    ) {
-                      return;
-                    }
-                    setEditMode(false);
-                    setDesignMode(false);
-                    setDesignDirty(false);
-                    setAddingDevice(false);
-                  }}
-                  className={segmentedItemClasses(!editMode)}
-                >
-                  Mode Lihat
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleEnterEditMode()}
-                  className={segmentedItemClasses(editMode)}
-                >
-                  <Icon name="edit" />
-                  Mode Edit
-                </button>
-              </div>
-            </div>
-          ) : undefined
-        }
+        description="Lacak perangkat bermasalah pada peta ruangan dan gedung. Klik gedung untuk masuk ke denah di dalamnya"
       />
 
       {message && <Notice role="status" title="Peta diperbarui" description={message} />}
@@ -824,10 +870,16 @@ export default function ProblemLocatorPage() {
             isFullscreen
               ? "fixed inset-3 z-[100] h-[calc(100dvh-24px)] flex flex-col bg-surface border border-line rounded-[10px] shadow-[0_24px_80px_rgba(3,19,31,0.34)] overflow-hidden max-[620px]:inset-0 max-[620px]:h-dvh max-[620px]:rounded-none"
               : cn(panelClasses, "w-full min-w-0"),
+            editMode && hasFloorMap && "ring-2 ring-amber-400 border-amber-300",
           )}
           aria-labelledby="floorplan-title"
         >
-          <div className="px-4 py-3 border-b border-line flex flex-wrap items-center justify-between gap-2 bg-surface shrink-0">
+          <div
+            className={cn(
+              "px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2 shrink-0 transition-colors",
+              editMode && hasFloorMap ? "bg-amber-50/70 border-amber-200" : "bg-surface border-line",
+            )}
+          >
             <div className="min-w-0 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
               <h2 id="floorplan-title" className="m-0 text-[15px] font-semibold truncate">
                 {activeCanvasLocation?.name ?? "Peta lokasi"}
@@ -871,44 +923,6 @@ export default function ProblemLocatorPage() {
                     Jaringan LAN
                   </button>
                 </div>
-              )}
-
-              {editMode && user?.role === "admin" && hasFloorMap && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setAddingDevice((current) => !current)}
-                    className={buttonClasses(
-                      {variant: addingDevice ? "primary" : "default", size: "sm"},
-                      "h-8 px-2.5 text-[12px]",
-                    )}
-                  >
-                    <Icon name="plus" />
-                    {addingDevice ? "Klik ruangan pada peta…" : "Tambah perangkat"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddingDevice(false);
-                      setDesignMode(true);
-                    }}
-                    className={buttonClasses({size: "sm"}, "h-8 px-2.5 text-[12px]")}
-                  >
-                    <Icon name="edit" />
-                    Geser / Desain Ruangan
-                  </button>
-                </>
-              )}
-
-              {editMode && user?.role === "admin" && activeCanvasLocation?.kind === "site" && (
-                <button
-                  type="button"
-                  onClick={() => setDesignMode(true)}
-                  className={buttonClasses({variant: "primary", size: "sm"}, "h-8 px-2.5 text-[12px]")}
-                >
-                  <Icon name="edit" />
-                  Geser / Desain Gedung
-                </button>
               )}
 
               {hasFloorMap && (
@@ -962,6 +976,38 @@ export default function ProblemLocatorPage() {
                 </>
               )}
 
+              {user?.role === "admin" && (activeCanvasLocation?.kind === "site" || hasFloorMap) && (
+                <button
+                  type="button"
+                  onClick={() => void handleToggleEditFromPencil()}
+                  aria-pressed={editMode}
+                  aria-label={
+                    activeCanvasLocation?.kind === "site"
+                      ? "Edit peta kompleks"
+                      : editMode
+                        ? "Selesai edit denah lantai"
+                        : "Edit denah lantai"
+                  }
+                  title={
+                    activeCanvasLocation?.kind === "site"
+                      ? "Edit peta kompleks"
+                      : editMode
+                        ? "Selesai mengedit denah lantai"
+                        : "Edit denah & perangkat di lantai ini"
+                  }
+                  className={buttonClasses(
+                    {size: "sm"},
+                    cn(
+                      "h-8 w-8 px-0 justify-center",
+                      editMode &&
+                        "bg-amber-100 border-amber-400 text-amber-950 hover:bg-amber-200",
+                    ),
+                  )}
+                >
+                  <Icon name="edit" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setIsFullscreen((current) => !current)}
@@ -979,6 +1025,60 @@ export default function ProblemLocatorPage() {
               </button>
             </div>
           </div>
+
+          {editMode && user?.role === "admin" && hasFloorMap && activeCanvasLocation && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-amber-50 border-b border-amber-200 text-amber-950 text-[12px] shrink-0"
+              role="region"
+              aria-label="Kontrol mode edit denah"
+            >
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <Icon name="edit" className="size-3.5 text-amber-700 shrink-0" />
+                <span>
+                  Mode edit —{" "}
+                  {findAncestorByKind(activeCanvasLocation.id, "building", locations)?.name
+                    ? `${findAncestorByKind(activeCanvasLocation.id, "building", locations)?.name} · `
+                    : ""}
+                  {activeCanvasLocation.name}
+                </span>
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAddingDevice((current) => !current)}
+                  className={buttonClasses(
+                    {variant: addingDevice ? "primary" : "default", size: "sm"},
+                    "h-7 px-2.5 text-[11.5px] bg-surface",
+                  )}
+                >
+                  <Icon name="plus" />
+                  {addingDevice ? "Klik ruangan pada peta…" : "Tambah perangkat"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddingDevice(false);
+                    setDesignMode(true);
+                  }}
+                  className={buttonClasses({size: "sm"}, "h-7 px-2.5 text-[11.5px] bg-surface")}
+                >
+                  <Icon name="edit" />
+                  Desain ruangan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditMode(false);
+                    setAddingDevice(false);
+                    setPlacingIds([]);
+                  }}
+                  className={buttonClasses({variant: "primary", size: "sm"}, "h-7 px-3 text-[11.5px]")}
+                >
+                  Selesai
+                </button>
+              </div>
+            </div>
+          )}
 
           {addingDevice && hasFloorMap && (
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-blue-50 border-b border-[#c6e0ef] text-blue-700 text-[12px] font-bold shrink-0">
@@ -1149,13 +1249,13 @@ export default function ProblemLocatorPage() {
               <div className="p-6 grid justify-items-center gap-3">
                 <EmptyState
                   title="Belum ada peta kompleks"
-                  description="Masuk ke Mode Edit lalu seret komponen Gedung dari panel kiri untuk mulai membangun peta."
+                  description="Klik tombol pensil lalu seret komponen Gedung dari panel kiri untuk mulai membangun peta."
                 />
                 {user?.role === "admin" && (
                   <button
                     type="button"
                     className={buttonClasses({variant: "primary"})}
-                    onClick={() => void handleEnterEditMode()}
+                    onClick={() => void handleToggleEditFromPencil()}
                   >
                     <Icon name="edit" />
                     Mulai Buat Peta
@@ -1692,7 +1792,7 @@ function BuildingFloorIndex({
             className={buttonClasses({size: "sm"})}
             onClick={onOpenSiteEditor}
           >
-            Kelola lantai di Mode Edit
+            Edit gedung di Studio Peta
           </button>
         )}
       </div>

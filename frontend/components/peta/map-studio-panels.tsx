@@ -570,6 +570,7 @@ export function StudioRightPanel({
   onDuplicateSelected,
   onDeleteSelected,
   onCollapse,
+  duplicating = false,
 }: {
   isSite: boolean;
   selectedElement: MapElement | null;
@@ -598,6 +599,7 @@ export function StudioRightPanel({
   onDuplicateSelected: () => void;
   onDeleteSelected: () => void;
   onCollapse: () => void;
+  duplicating?: boolean;
 }) {
   const [showPrecision, setShowPrecision] = useState(false);
   const [newFloorName, setNewFloorName] = useState("");
@@ -605,8 +607,12 @@ export function StudioRightPanel({
   const [floorError, setFloorError] = useState("");
 
   const isMulti = selectedElements.length > 1;
+  const isBuildingLikeElement =
+    selectedElement?.kind === "building" ||
+    selectedElement?.kind === "mess" ||
+    selectedElement?.kind === "guard_post";
   const boundBuilding =
-    selectedElement?.kind === "building" && selectedElement.location_id != null
+    isBuildingLikeElement && selectedElement.location_id != null
       ? childLocations.find((loc) => loc.id === selectedElement.location_id)
       : undefined;
   const boundRoom =
@@ -695,9 +701,10 @@ export function StudioRightPanel({
                 type="button"
                 className={buttonClasses({size: "sm"}, "text-[12px]")}
                 onClick={onDuplicateSelected}
+                disabled={duplicating}
               >
                 <Icon name="copy" className="size-3.5" />
-                Duplikasi
+                {duplicating ? "Menyalin…" : "Duplikasi"}
               </button>
               <button
                 type="button"
@@ -773,7 +780,7 @@ export function StudioRightPanel({
               </div>
             </div>
 
-            {selectedElement.kind === "building" && boundBuilding && (
+            {isBuildingLikeElement && boundBuilding && (
               <div className="p-3 rounded-lg bg-blue-50/60 border border-blue-200/80 grid gap-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[12px] font-semibold text-navy-900">
@@ -819,6 +826,25 @@ export function StudioRightPanel({
               </div>
             )}
 
+            {isBuildingLikeElement && selectedElement.location_id == null && (
+              <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200 grid gap-2">
+                <span className="text-[12px] font-semibold text-amber-950">
+                  Belum Terhubung ke Data Gedung
+                </span>
+                <p className="m-0 text-[11.5px] text-amber-900 leading-snug">
+                  Daftarkan agar jumlah lantai dan perangkatnya tampil serta bisa diklik untuk masuk.
+                </p>
+                <button
+                  type="button"
+                  className={buttonClasses({variant: "primary", size: "sm"}, "h-8 text-[12px]")}
+                  onClick={onBindNewLocation}
+                  disabled={bindingNew}
+                >
+                  {bindingNew ? "Mendaftarkan…" : "Jadikan Gedung Resmi"}
+                </button>
+              </div>
+            )}
+
             {selectedElement.kind === "room" && (
               <div className="p-3 rounded-lg bg-blue-50/60 border border-blue-200/80 grid gap-2">
                 <span className="text-[12px] font-semibold text-navy-900">
@@ -858,7 +884,7 @@ export function StudioRightPanel({
               </div>
             )}
 
-            {(selectedElement.kind === "room" || selectedElement.kind === "building") && (
+            {(selectedElement.kind === "room" || isBuildingLikeElement) && (
               <>
                 <div className={fieldClasses}>
                   <label htmlFor="prop-location" className={fieldLabelClasses}>
@@ -1105,9 +1131,10 @@ export function StudioRightPanel({
                 type="button"
                 className={buttonClasses({size: "sm"}, "text-[12px]")}
                 onClick={onDuplicateSelected}
+                disabled={duplicating}
               >
                 <Icon name="copy" className="size-3.5" />
-                Duplikasi
+                {duplicating ? "Menyalin…" : "Duplikasi"}
               </button>
               <button
                 type="button"

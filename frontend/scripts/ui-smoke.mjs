@@ -59,10 +59,16 @@ try {
   await page.getByRole("button", {name: /Jelajah lokasi/}).click();
   await page.getByRole("heading", {name: "Lokasi & tindakan"}).waitFor();
   await page.getByRole("button", {name: "Tutup panel"}).click();
-  if (await page.getByRole("button", {name: "Desain Peta"}).count()) {
-    await page.getByRole("button", {name: "Desain Peta"}).click();
+  if (await page.locator('select[aria-label="Pilih gedung"]').count()) {
+    throw new Error("Dropdown Pilih gedung seharusnya sudah dihapus.");
+  }
+  if (await page.getByRole("button", {name: "Mode Lihat"}).count()) {
+    throw new Error("Tombol Mode Lihat seharusnya sudah dihapus.");
+  }
+  if (await page.getByRole("button", {name: "Edit peta kompleks"}).count()) {
+    await page.getByRole("button", {name: "Edit peta kompleks"}).click();
     await page.getByRole("heading", {name: "Komponen Peta"}).waitFor();
-    await page.getByRole("button", {name: "Batal"}).click();
+    await page.getByRole("button", {name: "Selesai"}).click();
   }
 
   // Fitur /topologi dinonaktifkan sementara di frontend (lihat GEMINI.md).

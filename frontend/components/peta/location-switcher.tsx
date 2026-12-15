@@ -18,7 +18,9 @@ const statusDotClasses: Record<HealthStatus, string> = {
 };
 
 /**
- * Bilah navigasi ringkas satu baris untuk berpindah antara Site Plan, Gedung, dan Lantai.
+ * Bilah navigasi 2 layer:
+ * - Layer 1 (Peta Kompleks): menampilkan label Peta Kompleks aktif.
+ * - Layer 2 (Dalam Gedung): breadcrumb "← Peta Kompleks › Nama Gedung" + tab lantai.
  */
 export function LocationSwitcher({
   locations,
@@ -38,7 +40,6 @@ export function LocationSwitcher({
   const ordered = orderLocations(locations);
   const sites = ordered.filter((item) => item.kind === "site");
   const rootSite = findAncestorByKind(selectedLocation, "site", locations) ?? sites[0];
-  const buildings = ordered.filter((item) => item.kind === "building");
   const activeBuilding = findAncestorByKind(selectedLocation, "building", locations);
   const floors = activeBuilding
     ? ordered.filter((item) => item.kind === "floor" && item.parent_id === activeBuilding.id)
@@ -47,107 +48,122 @@ export function LocationSwitcher({
 
   if (locations.length === 0) return null;
 
-  function openBuilding(building: Location) {
-    const buildingFloors = ordered.filter(
-      (item) => item.kind === "floor" && item.parent_id === building.id,
-    );
-    onSelectLocation(buildingFloors[0]?.id ?? building.id);
-  }
+  const siteHealth = rootSite
+    ? computeLocationHealth(rootSite.id, locations, devices, statusById)
+    : null;
+  const buildingHealth = activeBuilding
+    ? computeLocationHealth(activeBuilding.id, locations, devices, statusById)
+    : null;
+  const subtypeTag =
+    activeBuilding?.subtype === "mess"
+      ? "Mess"
+      : activeBuilding?.subtype === "guard_post"
+        ? "Pos Satpam"
+        : null;
 
   return (
     <div
       className={cn("flex flex-wrap items-center gap-2 min-w-0", className)}
-      aria-label="Navigasi cepat gedung dan lantai"
+      aria-label="Navigasi layer peta"
     >
-      {rootSite && (
-        <button
-          key={rootSite.id}
-          type="button"
-          onClick={() => onSelectLocation(rootSite.id)}
-          title={(() => {
-            const health = computeLocationHealth(rootSite.id, locations, devices, statusById);
-            return health.problemCount > 0 ? `${health.problemCount} gangguan terdeteksi` : undefined;
-          })()}
-          className={cn(
-            "inline-flex items-center gap-2 h-9 px-3 rounded-lg border text-[13px] font-medium cursor-pointer transition-colors duration-150 shrink-0",
-            selectedLocation === rootSite.id
-              ? "bg-navy-950 text-white border-navy-950"
-              : "bg-surface text-ink-700 border-line-strong hover:bg-surface-subtle hover:text-ink-900",
+      {activeBuilding ? (
+        <>
+          {rootSite && (
+            <button
+              type="button"
+              onClick={() => onSelectLocation(rootSite.id)}
+              title={
+                siteHealth && siteHealth.problemCount > 0
+                  ? `${siteHealth.problemCount} gangguan terdeteksi di kompleks`
+                  : "Kembali ke Peta Kompleks"
+              }
+              className="inline-flex items-center gap-2 h-9 px-3 rounded-lg border border-line-strong bg-surface text-ink-700 text-[13px] font-medium cursor-pointer transition-colors duration-150 shrink-0 hover:bg-surface-subtle hover:text-ink-900"
+            >
+              <span aria-hidden="true">←</span>
+              <span>Peta Kompleks</span>
+            </button>
           )}
-        >
-          <span
-            className={cn(
-              "size-2 rounded-full shrink-0",
-              statusDotClasses[computeLocationHealth(rootSite.id, locations, devices, statusById).status],
+
+          <span className="text-ink-400 text-[13px] select-none" aria-hidden="true">
+            ›
+          </span>
+
+          <div
+            className="inline-flex items-center gap-2 h-9 px-3 rounded-lg border border-line bg-surface-subtle text-ink-900 text-[13px] font-semibold min-w-0"
+            title={
+              buildingHealth && buildingHealth.problemCount > 0
+                ? `${buildingHealth.problemCount} gangguan di ${activeBuilding.name}`
+                : undefined
+            }
+          >
+            {buildingHealth && (
+              <span
+                className={cn("size-2 rounded-full shrink-0", statusDotClasses[buildingHealth.status])}
+                aria-hidden="true"
+              />
             )}
-            aria-hidden="true"
-          />
-          <span>Peta Kompleks</span>
-        </button>
-      )}
+            <span className="truncate max-w-[240px] max-[620px]:max-w-[160px]">
+              {activeBuilding.name}
+            </span>
+            {subtypeTag && (
+              <span className="text-[11px] font-medium text-ink-500 shrink-0">
+                · {subtypeTag}
+              </span>
+            )}
+          </div>
 
-      {buildings.length > 0 && (
-        <select
-          aria-label="Pilih gedung"
-          value={activeBuilding?.id ?? ""}
-          onChange={(event) => {
-            const buildingId = Number(event.target.value);
-            const target = buildings.find((item) => item.id === buildingId);
-            if (target) openBuilding(target);
-          }}
-          className="h-9 max-w-[340px] max-[620px]:max-w-full truncate px-3 rounded-lg border border-line-strong bg-surface text-ink-900 text-[13px] font-medium cursor-pointer transition-colors duration-150 hover:border-[#9aa7b5]"
-        >
-          {!activeBuilding && <option value="">Pilih gedung…</option>}
-          {buildings.map((building) => {
-            const health = computeLocationHealth(building.id, locations, devices, statusById);
-            const subtypeTag =
-              building.subtype === "mess"
-                ? " · Mess"
-                : building.subtype === "guard_post"
-                  ? " · Pos Satpam"
-                  : "";
-            return (
-              <option key={building.id} value={building.id}>
-                {building.name}
-                {subtypeTag}
-                {health.problemCount > 0 ? ` (${health.problemCount} gangguan)` : ""}
-              </option>
-            );
-          })}
-        </select>
-      )}
-
-      {activeBuilding && floors.length > 0 && (
-        <div
-          className={cn(segmentedTrackClasses, "h-9 p-1 min-w-0")}
-          role="group"
-          aria-label={`Lantai di ${activeBuilding.name}`}
-        >
-          {floors.map((floor) => {
-            const health = computeLocationHealth(floor.id, locations, devices, statusById);
-            const isActive = activeFloor?.id === floor.id;
-            return (
-              <button
-                key={floor.id}
-                type="button"
-                onClick={() => onSelectLocation(floor.id)}
-                title={
-                  health.problemCount > 0 ? `${health.problemCount} gangguan di ${floor.name}` : undefined
-                }
-                className={segmentedItemClasses(isActive, "inline-flex items-center gap-1.5")}
-              >
-                <span
-                  className={cn(
-                    "size-1.5 rounded-full shrink-0",
-                    statusDotClasses[health.status],
-                  )}
-                  aria-hidden="true"
-                />
-                <span>{floor.name}</span>
-              </button>
-            );
-          })}
-        </div>
+          {floors.length > 0 && (
+            <div
+              className={cn(segmentedTrackClasses, "h-9 p-1 min-w-0")}
+              role="group"
+              aria-label={`Lantai di ${activeBuilding.name}`}
+            >
+              {floors.map((floor) => {
+                const health = computeLocationHealth(floor.id, locations, devices, statusById);
+                const isActive = activeFloor?.id === floor.id;
+                return (
+                  <button
+                    key={floor.id}
+                    type="button"
+                    onClick={() => onSelectLocation(floor.id)}
+                    title={
+                      health.problemCount > 0 ? `${health.problemCount} gangguan di ${floor.name}` : undefined
+                    }
+                    className={segmentedItemClasses(isActive, "inline-flex items-center gap-1.5")}
+                  >
+                    <span
+                      className={cn(
+                        "size-1.5 rounded-full shrink-0",
+                        statusDotClasses[health.status],
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span>{floor.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </>
+      ) : (
+        rootSite && (
+          <div
+            className="inline-flex items-center gap-2 h-9 px-3 rounded-lg border border-navy-950 bg-navy-950 text-white text-[13px] font-medium shrink-0"
+            title={
+              siteHealth && siteHealth.problemCount > 0
+                ? `${siteHealth.problemCount} gangguan terdeteksi`
+                : undefined
+            }
+          >
+            {siteHealth && (
+              <span
+                className={cn("size-2 rounded-full shrink-0", statusDotClasses[siteHealth.status])}
+                aria-hidden="true"
+              />
+            )}
+            <span>Peta Kompleks</span>
+          </div>
+        )
       )}
     </div>
   );
