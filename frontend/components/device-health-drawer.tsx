@@ -247,10 +247,6 @@ export function DeviceHealthDrawer({
             </h3>
             <dl className={cn(definitionListClasses, "text-[12px]")}>
               <div>
-                <dt>Label aset</dt>
-                <dd>{device.asset_tag || "Belum dicatat"}</dd>
-              </div>
-              <div>
                 <dt>Rak/patokan</dt>
                 <dd>{device.physical_group || "Belum dicatat"}</dd>
               </div>

@@ -1390,15 +1390,7 @@ export default function ProblemLocatorPage() {
                     </div>
 
                     <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-2.5 p-3 bg-surface-subtle/60 border border-line rounded-lg">
-                      <div className="min-w-0">
-                        <dt className="text-[11px] font-medium text-ink-500">
-                          Label aset
-                        </dt>
-                        <dd className="m-0 mt-0.5 text-[13px] font-medium text-ink-900 break-words">
-                          {selectedDevice.asset_tag || "Belum ada"}
-                        </dd>
-                      </div>
-                      <div className="min-w-0">
+                      <div className="min-w-0 col-span-2">
                         <dt className="text-[11px] font-medium text-ink-500">
                           Alamat IP
                         </dt>
@@ -1611,7 +1603,7 @@ export default function ProblemLocatorPage() {
                               {device.name}
                             </strong>
                             <small className="block text-ink-500 text-[11px] truncate">
-                              {device.asset_tag || device.address}
+                              {device.address}
                             </small>
                           </span>
                           <StatusBadge status={statusById.get(device.id) ?? "unknown"} label="" />
@@ -1669,7 +1661,7 @@ export default function ProblemLocatorPage() {
                                 {problem.location_path.join(" / ") || "Lokasi belum dicatat"}
                               </small>
                               <small className="block text-ink-500 text-[10.5px] truncate">
-                                {problem.asset_tag || problem.physical_group || problem.address}
+                                {problem.physical_group || problem.address}
                               </small>
                             </div>
                             <span className="grid place-items-center min-w-5 h-5 px-1 text-white bg-danger rounded-full text-[10px] font-black shrink-0">

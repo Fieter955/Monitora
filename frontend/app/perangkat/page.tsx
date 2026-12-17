@@ -611,15 +611,11 @@ export default function DevicesPage() {
               {device.name}
             </span>
             <span className={tableSecondaryClasses}>
-              {[
-                device.model_name || null,
-                device.asset_tag,
-                device.prometheus_job === "none"
-                  ? "Tidak dimonitor"
-                  : device.address || "Tanpa IP",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+              {device.address &&
+              device.address.trim() !== "" &&
+              device.address !== "Tidak dimonitor"
+                ? device.address
+                : "-"}
             </span>
           </button>
         </td>
@@ -714,13 +710,6 @@ export default function DevicesPage() {
         {isAdmin && (
           <td className={tdClasses}>
             <div className={tableActionsClasses}>
-              <a
-                className={iconButtonClasses()}
-                aria-label={`Cetak label ${device.name}`}
-                href={`/perangkat/${device.id}/label`}
-              >
-                <Icon name="external" />
-              </a>
               {!isStock && (
                 <button
                   className={buttonClasses({size: "sm"})}

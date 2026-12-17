@@ -104,12 +104,6 @@ try {
     throw new Error("Kolom SNMP masih tampil untuk perangkat ICMP-only.");
   }
   await page.getByRole("button", {name: "Tutup", exact: true}).click();
-  const labelLink = page.locator('a[aria-label^="Cetak label"]').first();
-  await labelLink.waitFor();
-  const labelHref = await labelLink.getAttribute("href");
-  await page.goto(`${baseUrl}${labelHref}`, {waitUntil: "domcontentloaded"});
-  await page.getByRole("heading", {name: "Label perangkat"}).waitFor();
-  await page.getByText("MONITORA · ASET JARINGAN").waitFor();
 
   if (screenshot) {
     await page.screenshot({path: screenshot, fullPage: true});
@@ -130,7 +124,7 @@ try {
   await page.goto(`${baseUrl}/peta`, {waitUntil: "domcontentloaded"});
   await page.getByRole("button", {name: "Buka navigasi"}).waitFor();
   await page.getByRole("heading", {name: "Pencari Gangguan"}).waitFor();
-  console.log("UI smoke test passed: locator, topology, printable label, and mobile navigation are reachable.");
+  console.log("UI smoke test passed: locator, device list, and mobile navigation are reachable.");
 } finally {
   await browser.close();
 }

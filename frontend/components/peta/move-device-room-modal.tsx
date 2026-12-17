@@ -100,7 +100,7 @@ export function MoveDeviceRoomModal({
                 Perangkat
               </span>
               <strong className="text-ink-900">{pending.device.name}</strong>{" "}
-              <span className="text-ink-500">({pending.device.asset_tag || pending.device.address})</span>
+              <span className="text-ink-500">({pending.device.address})</span>
             </div>
             <div className="grid gap-1 pt-1 border-t border-line">
               <div className="text-ink-600">
