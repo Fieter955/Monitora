@@ -55,12 +55,6 @@ function WebsitePageContent() {
     initialDeviceParam,
   );
 
-  useEffect(() => {
-    if (initialDeviceParam != null) {
-      setSelectedChartDeviceId(initialDeviceParam);
-    }
-  }, [initialDeviceParam]);
-
   function closeChartDetail() {
     setSelectedChartDeviceId(null);
     if (searchParams.get("device")) {

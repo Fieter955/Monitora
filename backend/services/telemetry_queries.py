@@ -337,7 +337,9 @@ def _network_specs(
 ) -> list[PanelQuerySpec]:
     icmp_sel = instance_filter(device, "icmp")
     snmp_inst = instance_filter(device)
-    if_clause = f'ifName="{_promql_string(interface)}"' if interface else ""
+    is_top6 = interface == "__top6__"
+    selected_if = None if (not interface or is_top6) else interface
+    if_clause = f'ifName="{_promql_string(selected_if)}"' if selected_if else ""
     port_sel = _join_selector(snmp_inst, if_clause)
     gw_sel = _join_selector(snmp_inst, 'network_role="gateway"', if_clause)
     ram_type = _join_selector(snmp_inst, SNMP_RAM_TYPE)
@@ -387,13 +389,19 @@ def _network_specs(
                 QueryTargetSpec(f"rate(ifHCInOctets{gw_sel}[{rate_window}])", "WAN Masuk · "),
                 QueryTargetSpec(f"rate(ifHCOutOctets{gw_sel}[{rate_window}])", "WAN Keluar · "),
             ),
-            max_series=8,
+            max_series=8 if is_top6 else None,
             per_device_limit=True,
         ),
         PanelQuerySpec(
             "network-snmp-traffic",
             "Trafik SNMP per Port",
-            "Top 6 interface tersibuk" if not interface else f"Fokus interface {interface}",
+            (
+                f"Fokus interface {selected_if}"
+                if selected_if
+                else "Top 6 interface tersibuk"
+                if is_top6
+                else "Semua interface aktif"
+            ),
             "Bps",
             0.0,
             None,
@@ -401,7 +409,7 @@ def _network_specs(
                 QueryTargetSpec(f"rate(ifHCInOctets{port_sel}[{rate_window}])", "Masuk · "),
                 QueryTargetSpec(f"rate(ifHCOutOctets{port_sel}[{rate_window}])", "Keluar · "),
             ),
-            max_series=None if interface else 12,
+            max_series=12 if is_top6 else None,
             per_device_limit=True,
         ),
         PanelQuerySpec(
@@ -417,7 +425,7 @@ def _network_specs(
                 QueryTargetSpec(f"ifInDiscards{port_sel}", "Discard In · "),
                 QueryTargetSpec(f"ifOutDiscards{port_sel}", "Discard Out · "),
             ),
-            max_series=8,
+            max_series=8 if is_top6 else None,
             per_device_limit=True,
         ),
         PanelQuerySpec(

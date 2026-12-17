@@ -7,7 +7,7 @@ from services.telemetry import (
     clear_telemetry_cache,
     resolve_time_window,
 )
-from services.telemetry_queries import PanelQuerySpec, QueryTargetSpec
+from services.telemetry_queries import PanelQuerySpec, QueryTargetSpec, build_category_specs
 
 
 def test_resolve_time_window_bounds_point_count_and_supports_delta():
@@ -363,3 +363,33 @@ def test_build_aligned_panel_per_device_limit_keeps_every_router_series():
     assert [s.label for s in panel.series if s.device_id == 20] == [
         "Masuk · MikroTik-2 ether1",
     ]
+
+
+def test_network_specs_interface_modes():
+    all_specs = {
+        spec.panel_id: spec
+        for spec in build_category_specs("network", "2m", None, None, is_admin=True)
+    }
+    assert all_specs["network-snmp-traffic"].subtitle == "Semua interface aktif"
+    assert all_specs["network-snmp-traffic"].max_series is None
+    assert all_specs["network-gateway-wan"].max_series is None
+    assert all_specs["network-snmp-errors"].max_series is None
+    assert 'ifName=' not in all_specs["network-snmp-traffic"].targets[0].expression
+
+    top6_specs = {
+        spec.panel_id: spec
+        for spec in build_category_specs("network", "2m", None, "__top6__", is_admin=True)
+    }
+    assert top6_specs["network-snmp-traffic"].subtitle == "Top 6 interface tersibuk"
+    assert top6_specs["network-snmp-traffic"].max_series == 12
+    assert top6_specs["network-gateway-wan"].max_series == 8
+    assert top6_specs["network-snmp-errors"].max_series == 8
+    assert 'ifName=' not in top6_specs["network-snmp-traffic"].targets[0].expression
+
+    focused_specs = {
+        spec.panel_id: spec
+        for spec in build_category_specs("network", "2m", None, "ether1-ISP", is_admin=True)
+    }
+    assert focused_specs["network-snmp-traffic"].subtitle == "Fokus interface ether1-ISP"
+    assert focused_specs["network-snmp-traffic"].max_series is None
+    assert 'ifName="ether1-ISP"' in focused_specs["network-snmp-traffic"].targets[0].expression

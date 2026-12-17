@@ -269,8 +269,8 @@ export function UPlotChart({
       <div ref={containerRef} className="w-full overflow-hidden" />
       <div
         className={cn(
-          "mt-3 border-t border-line pt-2.5 flex flex-wrap gap-1.5",
-          compact ? "max-h-20 overflow-y-auto" : "max-h-28 overflow-y-auto",
+          "mt-3 border-t border-line pt-2.5 flex flex-wrap gap-2",
+          compact ? "max-h-24 overflow-y-auto" : "max-h-40 overflow-y-auto",
         )}
       >
         {panel.series.map((s, idx) => {
@@ -287,7 +287,7 @@ export function UPlotChart({
               type="button"
               onClick={() => toggleSeries(s.key)}
               className={cn(
-                "inline-flex items-center gap-2 px-2 py-1 rounded-md border-0 bg-surface-subtle/70 text-left text-[12px] leading-4 cursor-pointer transition-colors duration-150 hover:bg-surface-subtle",
+                "inline-flex items-center gap-2 px-2.5 py-1 rounded-md border-0 bg-surface-subtle/70 text-left text-[12px] leading-4 cursor-pointer transition-colors duration-150 hover:bg-surface-subtle",
                 hidden && "opacity-45",
               )}
               title={summaryTitle}
@@ -297,8 +297,8 @@ export function UPlotChart({
                 className="size-2 shrink-0 rounded-[2px]"
                 style={{backgroundColor: color}}
               />
-              <span className="truncate max-w-[170px] font-medium text-ink-700">{s.label}</span>
-              <strong className="font-mono tabular-nums text-ink-900 font-medium">
+              <span className="font-medium text-ink-700 break-words">{s.label}</span>
+              <strong className="font-mono tabular-nums text-ink-900 font-medium shrink-0">
                 {formatMetricValue(hoveredVal, panel.unit)}
               </strong>
               {!compact && panel.series.length === 1 && (

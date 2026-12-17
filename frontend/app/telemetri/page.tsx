@@ -279,7 +279,8 @@ function TelemetryContent() {
             value={selectedInterface}
             onChange={(e) => setSelectedInterface(e.target.value)}
           >
-            <option value="">Top 6 interface tersibuk</option>
+            <option value="">Semua interface</option>
+            <option value="__top6__">Top 6 interface tersibuk</option>
             {(data?.available_interfaces ?? []).map((iface) => (
               <option key={iface} value={iface}>
                 {iface}
