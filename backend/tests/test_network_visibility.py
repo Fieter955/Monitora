@@ -288,16 +288,25 @@ def test_archived_device_is_hidden_from_inventory(admin_client):
     site = admin_client.post(
         "/api/v1/locations", json={"name": "Kampus Uji", "kind": "site"}
     ).json()
-    admin_client.post(
+    building = admin_client.post(
         "/api/v1/locations",
         json={"name": "Gedung Uji", "kind": "building", "parent_id": site["id"]},
-    )
+    ).json()
+    floor = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Lantai 1", "kind": "floor", "parent_id": building["id"]},
+    ).json()
+    room = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Ruang Server", "kind": "room", "parent_id": floor["id"]},
+    ).json()
     payload = {
-        "name": "Switch Arsip",
-        "kind": "switch",
+        "name": "Router Arsip",
+        "kind": "router",
         "address": "10.10.10.10",
         "prometheus_job": "snmp",
         "prometheus_target": "10.10.10.10",
+        "room_id": room["id"],
         "port_count": 8,
         "uplink_type": "isp",
     }
@@ -307,7 +316,7 @@ def test_archived_device_is_hidden_from_inventory(admin_client):
     assert admin_client.get("/api/v1/devices").json() == []
 
     with SessionLocal() as db:
-        stored = db.scalar(select(Device).where(Device.name == "Switch Arsip"))
+        stored = db.scalar(select(Device).where(Device.name == "Router Arsip"))
         assert stored is not None
         assert stored.archived_at is not None
 
@@ -342,10 +351,18 @@ def test_network_devices_are_discovered_only_by_their_selected_job(admin_client)
     site = admin_client.post(
         "/api/v1/locations", json={"name": "Kampus Uji", "kind": "site"}
     ).json()
-    admin_client.post(
+    building = admin_client.post(
         "/api/v1/locations",
         json={"name": "Gedung Uji", "kind": "building", "parent_id": site["id"]},
-    )
+    ).json()
+    floor = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Lantai 1", "kind": "floor", "parent_id": building["id"]},
+    ).json()
+    room = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Ruang Server", "kind": "room", "parent_id": floor["id"]},
+    ).json()
     r1 = admin_client.post(
         "/api/v1/devices",
         json={
@@ -354,6 +371,7 @@ def test_network_devices_are_discovered_only_by_their_selected_job(admin_client)
             "address": "10.30.0.1",
             "prometheus_job": "icmp",
             "prometheus_target": "10.30.0.1",
+            "room_id": room["id"],
             "port_count": 8,
             "uplink_type": "isp",
         },
@@ -375,6 +393,7 @@ def test_network_devices_are_discovered_only_by_their_selected_job(admin_client)
                 "address": target,
                 "prometheus_job": job,
                 "prometheus_target": target,
+                "room_id": room["id"],
                 "port_count": 8,
                 "uplink_type": "device",
                 "uplink_device_id": r1_id,

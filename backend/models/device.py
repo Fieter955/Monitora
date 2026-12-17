@@ -52,6 +52,7 @@ class Device(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(160), unique=True, index=True)
     kind: Mapped[str] = mapped_column(String(32))
+    model_name: Mapped[str] = mapped_column(String(160), default="", index=True)
     address: Mapped[str] = mapped_column(String(255))
     location: Mapped[str] = mapped_column(String(160), default="")
     prometheus_job: Mapped[str] = mapped_column(String(80))

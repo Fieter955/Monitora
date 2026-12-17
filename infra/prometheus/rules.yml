@@ -211,3 +211,12 @@ groups:
         annotations:
           summary: "{{ $labels.device_name }} tidak terjangkau"
           description: "Periksa daya, uplink, dan jalur menuju perangkat."
+
+      - alert: PerangkatTidakTerhubung
+        expr: pantau_device_issue{issue="unplugged_device"} == 1
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.device_name }} tidak terhubung ke sumber jaringan"
+          description: "Perangkat terpasang di peta tetapi kabel jaringannya belum dicolok atau terlepas."

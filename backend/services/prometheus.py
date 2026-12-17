@@ -29,6 +29,7 @@ ALERT_DISPLAY_NAMES = {
     "StreamCCTVTerputus": "Stream CCTV terputus",
     "DataJaringanTerlambat": "Data jaringan terlambat",
     "PerangkatJaringanTidakTerjangkau": "Perangkat jaringan tidak terjangkau",
+    "PerangkatTidakTerhubung": "Perangkat tidak terhubung ke sumber jaringan",
     "PerangkatLANOffline": "Perangkat LAN offline",
     "GangguanISP": "Gangguan ISP terindikasi",
     "LinkWANPutus": "Link WAN terputus",

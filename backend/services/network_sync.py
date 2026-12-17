@@ -386,6 +386,33 @@ def _collect_observation_issues(
     return issues
 
 
+def _check_unplugged_issue(device: Device) -> DeviceIssue | None:
+    is_physical = device.kind in {
+        DeviceKind.HYPERVISOR.value,
+        DeviceKind.ROUTER.value,
+        DeviceKind.SWITCH.value,
+        DeviceKind.ACCESS_POINT.value,
+        DeviceKind.HUB.value,
+        DeviceKind.CCTV.value,
+        DeviceKind.OTHER.value,
+    }
+    if not is_physical or device.archived_at is not None or device.room_id is None:
+        return None
+    if device.uplink_type == "" or (
+        device.uplink_type == "device" and device.uplink_device_id is None
+    ):
+        return DeviceIssue(
+            code="unplugged_device",
+            severity="warning",
+            title="Perangkat tidak terhubung ke sumber jaringan",
+            detail=(
+                "Kabel jaringan perangkat ini belum dicolokkan atau terlepas dari "
+                "switch/router induk."
+            ),
+        )
+    return None
+
+
 def _check_stale_issue(
     device: Device, checked_at: Any, stale_before: Any
 ) -> DeviceIssue | None:
@@ -436,6 +463,9 @@ def device_health(device: Device, db: Session) -> DeviceHealthRead:
     stale_issue = _check_stale_issue(device, checked_at, stale_before)
     if stale_issue:
         issues.append(stale_issue)
+    unplugged_issue = _check_unplugged_issue(device)
+    if unplugged_issue:
+        issues.append(unplugged_issue)
 
     if any(item.severity == "critical" for item in issues):
         status = "critical"

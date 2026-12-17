@@ -6,6 +6,8 @@ import {PageHeader} from "@/components/app-shell";
 import {DeviceHealthDrawer} from "@/components/device-health-drawer";
 import {DeviceWizardDrawer, kindLabels} from "@/components/device-wizard-drawer";
 import {Icon} from "@/components/icons";
+import {DeviceImpactModal} from "@/components/perangkat/device-impact-modal";
+import {ReplaceDeviceModal} from "@/components/perangkat/replace-device-modal";
 import {EmptyState} from "@/components/status";
 import {
   Notice,
@@ -16,6 +18,8 @@ import {
   panelHeaderClasses,
   panelSubtitleClasses,
   panelTitleClasses,
+  tabBarClasses,
+  tabItemClasses,
   tableActionsClasses,
   tablePrimaryClasses,
   tableRowClasses,
@@ -24,7 +28,7 @@ import {
   tdClasses,
   thClasses,
 } from "@/components/ui";
-import {api} from "@/lib/api";
+import {api, ApiError} from "@/lib/api";
 import {cn} from "@/lib/cn";
 import {hypervisorPlatformLabel} from "@/lib/hypervisor-groups";
 import {locationPathForId} from "@/lib/location-map";
@@ -32,13 +36,56 @@ import type {Device, Location, SystemCapabilities, User} from "@/lib/types";
 
 const NETWORK_PORT_KINDS = new Set(["router", "switch", "access_point", "hub"]);
 
+type InventoryTab = "all" | "mapped" | "stock";
+
+interface DeviceGroupRow {
+  key: string;
+  items: Device[];
+  isGrouped: boolean;
+  label: string;
+  modelName: string;
+  kind: Device["kind"];
+  portCount: number | null;
+}
+
+function groupByModel(items: Device[]): DeviceGroupRow[] {
+  const buckets = new Map<string, Device[]>();
+  for (const item of items) {
+    const cleanModel = (item.model_name ?? "").trim();
+    const key = cleanModel
+      ? `model:${item.kind}:${cleanModel.toLowerCase()}:${item.port_count ?? ""}`
+      : `single:${item.id}`;
+    const list = buckets.get(key) ?? [];
+    list.push(item);
+    buckets.set(key, list);
+  }
+  return Array.from(buckets.entries()).map(([key, groupItems]) => {
+    const first = groupItems[0];
+    const cleanModel = (first.model_name ?? "").trim();
+    return {
+      key,
+      items: groupItems,
+      isGrouped: Boolean(cleanModel) && groupItems.length > 1,
+      label: cleanModel || first.name,
+      modelName: cleanModel,
+      kind: first.kind,
+      portCount: first.port_count ?? null,
+    };
+  });
+}
+
 export default function DevicesPage() {
   const [devices, setDevices] = useState<Device[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<InventoryTab>("all");
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const [editing, setEditing] = useState<Device | null | undefined>(undefined);
+  const [replacingDevice, setReplacingDevice] = useState<Device | null>(null);
+  const [deletingImpactDevice, setDeletingImpactDevice] = useState<Device | null>(null);
   const [message, setMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
   const [selectedDevice, setSelectedDevice] = useState<Device | null>(null);
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -117,7 +164,67 @@ export default function DevicesPage() {
     [devices],
   );
 
+  const mappedDevices = useMemo(
+    () => physicalDevices.filter((d) => d.room_id != null),
+    [physicalDevices],
+  );
+
+  const stockDevices = useMemo(
+    () => physicalDevices.filter((d) => d.room_id == null),
+    [physicalDevices],
+  );
+
+  const unpluggedDevices = useMemo(
+    () =>
+      mappedDevices.filter(
+        (d) =>
+          d.uplink_type === "" ||
+          (d.uplink_type === "device" && d.uplink_device_id == null),
+      ),
+    [mappedDevices],
+  );
+
+  const childrenByDevice = useMemo(() => {
+    const map = new Map<number, Device[]>();
+    for (const item of devices) {
+      if (item.archived_at || item.uplink_type !== "device" || item.uplink_device_id == null) {
+        continue;
+      }
+      const list = map.get(item.uplink_device_id) ?? [];
+      list.push(item);
+      map.set(item.uplink_device_id, list);
+    }
+    return map;
+  }, [devices]);
+
+  const allGroupedRows = useMemo(() => groupByModel(physicalDevices), [physicalDevices]);
+  const stockGroupedRows = useMemo(() => groupByModel(stockDevices), [stockDevices]);
+
+  function toggleGroup(key: string) {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
   async function remove(device: Device) {
+    setErrorMessage("");
+    const hostedVms = vmCountByHost.get(device.id) ?? 0;
+    if (device.kind === "hypervisor" && hostedVms > 0) {
+      setErrorMessage(
+        `Server fisik ${device.name} masih memiliki ${hostedVms} VM aktif. Hapus seluruh VM di menu Website terlebih dahulu.`,
+      );
+      return;
+    }
+
+    const children = childrenByDevice.get(device.id) ?? [];
+    if (children.length > 0) {
+      setDeletingImpactDevice(device);
+      return;
+    }
+
     if (
       !window.confirm(
         `Arsipkan ${device.name}? Perangkat hilang dari inventaris & peta tetapi histori tetap disimpan.`,
@@ -125,9 +232,13 @@ export default function DevicesPage() {
     ) {
       return;
     }
-    await api(`/devices/${device.id}`, {method: "DELETE"});
-    setMessage(`${device.name} telah diarsipkan.`);
-    await load();
+    try {
+      await api(`/devices/${device.id}`, {method: "DELETE"});
+      setMessage(`${device.name} telah diarsipkan.`);
+      await load();
+    } catch (reason) {
+      setErrorMessage(reason instanceof ApiError ? reason.message : "Gagal mengarsipkan perangkat.");
+    }
   }
 
   const isAdmin = user?.role === "admin";
@@ -197,6 +308,23 @@ export default function DevicesPage() {
       {message && (
         <Notice role="status" title="Inventaris diperbarui" description={message} />
       )}
+      {errorMessage && (
+        <Notice tone="danger" mark="!" role="alert" title="Tindakan ditolak" description={errorMessage} />
+      )}
+
+      {!loading && unpluggedDevices.length > 0 && (
+        <Notice
+          tone="warning"
+          mark="!"
+          title={`${unpluggedDevices.length} perangkat di peta tidak terhubung ke sumber jaringan (nganggur)`}
+          description="Perangkat yang kabelnya terlepas atau dicabut otomatis memicu alert resmi. Klik Edit pada perangkat terkait untuk mencolokkan kabel kembali."
+          action={
+            <Link className={buttonClasses({size: "sm"})} href="/alert">
+              Lihat di Alert →
+            </Link>
+          }
+        />
+      )}
 
       {!loading && !hasBuilding && (
         <Notice
@@ -220,14 +348,52 @@ export default function DevicesPage() {
         />
       )}
 
+      <div className={tabBarClasses} role="tablist" aria-label="Filter status penempatan perangkat">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "all"}
+          className={tabItemClasses(activeTab === "all")}
+          onClick={() => setActiveTab("all")}
+        >
+          Semua Perangkat ({physicalDevices.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "mapped"}
+          className={tabItemClasses(activeTab === "mapped")}
+          onClick={() => setActiveTab("mapped")}
+        >
+          Ada di Peta ({mappedDevices.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "stock"}
+          className={tabItemClasses(activeTab === "stock")}
+          onClick={() => setActiveTab("stock")}
+        >
+          Tidak Ada di Peta / Stok ({stockDevices.length})
+        </button>
+      </div>
+
       <section className={panelClasses} aria-labelledby="device-table-title">
         <div className={panelHeaderClasses}>
           <div>
             <h2 id="device-table-title" className={panelTitleClasses}>
-              Daftar perangkat jaringan &amp; server fisik
+              {activeTab === "mapped"
+                ? "Perangkat terpasang di Peta"
+                : activeTab === "stock"
+                  ? "Stok perangkat (Belum ada di Peta)"
+                  : "Daftar perangkat jaringan & server fisik"}
             </h2>
             <p className={panelSubtitleClasses}>
-              {physicalDevices.length} perangkat fisik terdaftar · sinkron otomatis dengan Peta
+              {activeTab === "mapped"
+                ? `${mappedDevices.length} perangkat terpasang · ditampilkan per unit sesuai lokasi peta`
+                : activeTab === "stock"
+                  ? `${stockDevices.length} unit stok tersedia · unit dengan jenis & model sama digabung`
+                  : `${physicalDevices.length} perangkat fisik terdaftar · sinkron otomatis dengan Peta`}
             </p>
           </div>
         </div>
@@ -235,12 +401,18 @@ export default function DevicesPage() {
           <div className="min-h-[126px] flex items-center justify-center gap-3 p-6 text-ink-600 text-left">
             Memuat inventaris…
           </div>
-        ) : physicalDevices.length === 0 ? (
+        ) : (activeTab === "mapped" ? mappedDevices : activeTab === "stock" ? stockDevices : physicalDevices).length === 0 ? (
           <EmptyState
-            title="Inventaris perangkat fisik masih kosong"
+            title={
+              activeTab === "stock"
+                ? "Belum ada stok perangkat"
+                : activeTab === "mapped"
+                  ? "Belum ada perangkat terpasang di peta"
+                  : "Inventaris perangkat fisik masih kosong"
+            }
             description={
               hasBuilding
-                ? "Tambahkan router/MikroTik (yang terhubung ke ISP), switch, hub, access point, atau server fisik"
+                ? "Tambahkan perangkat fisik baru sebagai terpasang di peta atau simpan sebagai stok"
                 : "Mulai dengan membuat Gedung & Ruangan pada menu Peta terlebih dahulu"
             }
           />
@@ -253,7 +425,7 @@ export default function DevicesPage() {
                   <th className={thClasses}>Jenis &amp; Port</th>
                   <th className={thClasses}>Terhubung Ke</th>
                   <th className={thClasses}>Pemantauan</th>
-                  <th className={thClasses}>Lokasi</th>
+                  <th className={thClasses}>Lokasi / Status</th>
                   {isAdmin && (
                     <th className={thClasses}>
                       <span className="sr-only">Tindakan</span>
@@ -262,152 +434,97 @@ export default function DevicesPage() {
                 </tr>
               </thead>
               <tbody>
-                {physicalDevices.map((device) => {
-                  const uplinkDevice =
-                    device.uplink_type === "device" && device.uplink_device_id != null
-                      ? deviceById.get(device.uplink_device_id)
-                      : undefined;
-                  const usedPorts = usedPortsByDevice.get(device.id) ?? 0;
-                  const hostedVms = vmCountByHost.get(device.id) ?? 0;
-                  const locationPath = device.room_id
-                    ? locationPathForId(device.room_id, locations).join(" · ")
-                    : device.location;
-                  const isNetworkPortDevice = NETWORK_PORT_KINDS.has(device.kind);
-
-                  return (
-                    <tr key={device.id} className={tableRowClasses}>
-                      <td className={tdClasses}>
-                        <button
-                          className="group block p-0 text-inherit bg-transparent border-0 text-left cursor-pointer"
-                          onClick={() => setSelectedDevice(device)}
-                        >
-                          <span
-                            className={cn(
-                              tablePrimaryClasses,
-                              "group-hover:text-blue-700 group-hover:underline",
-                            )}
-                          >
-                            {device.name}
-                          </span>
-                          <span className={tableSecondaryClasses}>
-                            {[
-                              device.asset_tag,
-                              device.prometheus_job === "none"
-                                ? "Tidak dimonitor"
-                                : device.address || "Tanpa IP",
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </span>
-                        </button>
-                      </td>
-                      <td className={tdClasses}>
-                        <span className={tablePrimaryClasses}>
-                          {kindLabels[device.kind] ?? device.kind}
-                        </span>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                          {device.kind === "hypervisor" && (
-                            <span className="inline-block px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[11px] font-semibold">
-                              {hypervisorPlatformLabel(device.hypervisor_host)}
-                              {hostedVms > 0 ? ` · ${hostedVms} VM` : ""}
-                            </span>
-                          )}
-                          {isNetworkPortDevice && device.port_count != null && (
-                            <span
-                              className={cn(
-                                "inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold tabular-nums",
-                                usedPorts >= device.port_count
-                                  ? "bg-warning-bg text-warning"
-                                  : "bg-surface-subtle text-ink-700",
-                              )}
-                            >
-                              {usedPorts}/{device.port_count} port terpakai
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className={tdClasses}>
-                        {device.uplink_type === "isp" ? (
-                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[12px] font-semibold">
-                            ISP (Internet Utama)
-                            <span
-                              className={cn(
-                                "px-1 py-0.5 rounded text-[10px] font-bold",
-                                device.uplink_media === "fiber"
-                                  ? "bg-amber-100 text-amber-800"
-                                  : "bg-red-100 text-red-700",
-                              )}
-                            >
-                              {device.uplink_media === "fiber" ? "FO" : "LAN"}
-                            </span>
-                          </span>
-                        ) : uplinkDevice ? (
-                          <div>
-                            <span className={tablePrimaryClasses}>{uplinkDevice.name}</span>
-                            <span className={cn(tableSecondaryClasses, "inline-flex items-center gap-1.5")}>
-                              <span>
-                                {device.uplink_port_number
-                                  ? `Port ${device.uplink_port_number}`
-                                  : "Terhubung"}
-                              </span>
-                              <span
-                                className={cn(
-                                  "px-1 py-0.5 rounded text-[10px] font-bold",
-                                  device.uplink_media === "fiber"
-                                    ? "bg-amber-100 text-amber-800"
-                                    : "bg-red-100 text-red-700",
-                                )}
-                              >
-                                {device.uplink_media === "fiber" ? "FO" : "LAN"}
-                              </span>
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-ink-500 text-[12.5px]">Belum dihubungkan</span>
-                        )}
-                      </td>
-                      <td className={tdClasses}>
-                        <span className={tablePrimaryClasses}>
-                          {monitoringMethodLabel(device)}
-                        </span>
-                        {device.prometheus_job !== "none" &&
-                          device.prometheus_target &&
-                          device.prometheus_target !== "not-monitored" && (
-                            <span className={tableSecondaryClasses}>
-                              {device.prometheus_target}
-                            </span>
-                          )}
-                      </td>
-                      <td className={tdClasses}>{locationPath || "Belum dipetakan"}</td>
-                      {isAdmin && (
+                {(activeTab === "mapped"
+                  ? mappedDevices.map((d) => ({
+                      key: `mapped:${d.id}`,
+                      items: [d],
+                      isGrouped: false,
+                      label: d.name,
+                      modelName: d.model_name ?? "",
+                      kind: d.kind,
+                      portCount: d.port_count ?? null,
+                    }))
+                  : activeTab === "stock"
+                    ? stockGroupedRows
+                    : allGroupedRows
+                ).flatMap((group) => {
+                  const isExpanded = expandedGroups.has(group.key);
+                  if (group.isGrouped) {
+                    const mappedInGroup = group.items.filter((i) => i.room_id != null).length;
+                    const stockInGroup = group.items.length - mappedInGroup;
+                    const firstStock = group.items.find((i) => i.room_id == null) ?? group.items[0];
+                    const groupRow = (
+                      <tr key={group.key} className={cn(tableRowClasses, "bg-[#fafbfc]")}>
                         <td className={tdClasses}>
-                          <div className={tableActionsClasses}>
-                            <a
-                              className={iconButtonClasses()}
-                              aria-label={`Cetak label ${device.name}`}
-                              href={`/perangkat/${device.id}/label`}
-                            >
-                              <Icon name="external" />
-                            </a>
-                            <button
-                              className={iconButtonClasses()}
-                              aria-label={`Edit ${device.name}`}
-                              onClick={() => setEditing(device)}
-                            >
-                              <Icon name="edit" />
-                            </button>
-                            <button
-                              className={iconButtonClasses()}
-                              aria-label={`Arsipkan ${device.name}`}
-                              onClick={() => void remove(device)}
-                            >
-                              <Icon name="trash" />
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            className="group block p-0 text-inherit bg-transparent border-0 text-left cursor-pointer"
+                            onClick={() => toggleGroup(group.key)}
+                          >
+                            <span className={cn(tablePrimaryClasses, "inline-flex items-center gap-2")}>
+                              <span>{group.label}</span>
+                              <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 text-[11px] font-bold tabular-nums">
+                                {group.items.length} unit
+                              </span>
+                            </span>
+                            <span className={tableSecondaryClasses}>
+                              {mappedInGroup > 0 && `${mappedInGroup} di Peta`}
+                              {mappedInGroup > 0 && stockInGroup > 0 && " · "}
+                              {stockInGroup > 0 && `${stockInGroup} Stok tersedia`}
+                            </span>
+                          </button>
                         </td>
-                      )}
-                    </tr>
-                  );
+                        <td className={tdClasses}>
+                          <span className={tablePrimaryClasses}>
+                            {kindLabels[group.kind] ?? group.kind}
+                          </span>
+                          {group.portCount != null && (
+                            <span className={tableSecondaryClasses}>{group.portCount} port/unit</span>
+                          )}
+                        </td>
+                        <td className={tdClasses}>
+                          <span className="text-ink-500 text-[12.5px]">
+                            {activeTab === "stock" ? "Belum dipasang (Stok)" : "Bervariasi per unit"}
+                          </span>
+                        </td>
+                        <td className={tdClasses}>
+                          <span className="text-ink-500 text-[12.5px]">
+                            {isExpanded ? "Tampilkan rincian di bawah" : "Klik untuk lihat unit"}
+                          </span>
+                        </td>
+                        <td className={tdClasses}>
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-surface-subtle text-ink-700 text-[12px] font-medium">
+                            {activeTab === "stock" ? "Stok Gudang" : "Kelompok Model"}
+                          </span>
+                        </td>
+                        {isAdmin && (
+                          <td className={tdClasses}>
+                            <div className={tableActionsClasses}>
+                              {stockInGroup > 0 && (
+                                <button
+                                  type="button"
+                                  className={buttonClasses({size: "sm"})}
+                                  onClick={() => setEditing(firstStock)}
+                                >
+                                  Pasang ke Peta
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className={buttonClasses({size: "sm"})}
+                                onClick={() => toggleGroup(group.key)}
+                              >
+                                {isExpanded ? "Tutup" : `Rincian (${group.items.length})`}
+                              </button>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                    if (!isExpanded) return [groupRow];
+                    return [groupRow, ...group.items.map((device) => renderDeviceRow(device, true))];
+                  }
+                  return [renderDeviceRow(group.items[0], false)];
                 })}
               </tbody>
             </table>
@@ -435,8 +552,210 @@ export default function DevicesPage() {
           }}
         />
       )}
+
+      {replacingDevice && (
+        <ReplaceDeviceModal
+          device={replacingDevice}
+          allDevices={devices}
+          onClose={() => setReplacingDevice(null)}
+          onReplaced={async (_res, text) => {
+            setReplacingDevice(null);
+            setMessage(text);
+            await load();
+          }}
+        />
+      )}
+
+      {deletingImpactDevice && (
+        <DeviceImpactModal
+          mode="delete"
+          device={deletingImpactDevice}
+          childrenDevices={childrenByDevice.get(deletingImpactDevice.id) ?? []}
+          onCancel={() => setDeletingImpactDevice(null)}
+          onConfirm={async () => {
+            await api(`/devices/${deletingImpactDevice.id}`, {method: "DELETE"});
+            setMessage(`${deletingImpactDevice.name} telah diarsipkan.`);
+            setDeletingImpactDevice(null);
+            await load();
+          }}
+        />
+      )}
     </>
   );
+
+  function renderDeviceRow(device: Device, indented: boolean) {
+    const uplinkDevice =
+      device.uplink_type === "device" && device.uplink_device_id != null
+        ? deviceById.get(device.uplink_device_id)
+        : undefined;
+    const usedPorts = usedPortsByDevice.get(device.id) ?? 0;
+    const hostedVms = vmCountByHost.get(device.id) ?? 0;
+    const isStock = device.room_id == null;
+    const isUnplugged =
+      !isStock &&
+      (device.uplink_type === "" ||
+        (device.uplink_type === "device" && device.uplink_device_id == null));
+    const locationPath = device.room_id
+      ? locationPathForId(device.room_id, locations).join(" · ")
+      : "";
+    const isNetworkPortDevice = NETWORK_PORT_KINDS.has(device.kind);
+
+    return (
+      <tr key={device.id} className={cn(tableRowClasses, indented && "bg-[#fcfdfe]")}>
+        <td className={cn(tdClasses, indented && "pl-8")}>
+          <button
+            className="group block p-0 text-inherit bg-transparent border-0 text-left cursor-pointer"
+            onClick={() => setSelectedDevice(device)}
+          >
+            <span
+              className={cn(
+                tablePrimaryClasses,
+                "group-hover:text-blue-700 group-hover:underline",
+              )}
+            >
+              {device.name}
+            </span>
+            <span className={tableSecondaryClasses}>
+              {[
+                device.model_name || null,
+                device.asset_tag,
+                device.prometheus_job === "none"
+                  ? "Tidak dimonitor"
+                  : device.address || "Tanpa IP",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </button>
+        </td>
+        <td className={tdClasses}>
+          <span className={tablePrimaryClasses}>{kindLabels[device.kind] ?? device.kind}</span>
+          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+            {device.kind === "hypervisor" && (
+              <span className="inline-block px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[11px] font-semibold">
+                {hypervisorPlatformLabel(device.hypervisor_host)}
+                {hostedVms > 0 ? ` · ${hostedVms} VM` : ""}
+              </span>
+            )}
+            {isNetworkPortDevice && device.port_count != null && (
+              <span
+                className={cn(
+                  "inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold tabular-nums",
+                  usedPorts >= device.port_count
+                    ? "bg-warning-bg text-warning"
+                    : "bg-surface-subtle text-ink-700",
+                )}
+              >
+                {usedPorts}/{device.port_count} port terpakai
+              </span>
+            )}
+          </div>
+        </td>
+        <td className={tdClasses}>
+          {isStock ? (
+            <span className="text-ink-500 text-[12px]">Belum dipasang (Stok)</span>
+          ) : device.uplink_type === "isp" ? (
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[12px] font-semibold">
+              ISP (Internet Utama)
+              <span
+                className={cn(
+                  "px-1 py-0.5 rounded text-[10px] font-bold",
+                  device.uplink_media === "fiber"
+                    ? "bg-amber-100 text-amber-800"
+                    : "bg-red-100 text-red-700",
+                )}
+              >
+                {device.uplink_media === "fiber" ? "FO" : "LAN"}
+              </span>
+            </span>
+          ) : uplinkDevice ? (
+            <div>
+              <span className={tablePrimaryClasses}>{uplinkDevice.name}</span>
+              <span className={cn(tableSecondaryClasses, "inline-flex items-center gap-1.5")}>
+                <span>
+                  {device.uplink_port_number ? `Port ${device.uplink_port_number}` : "Terhubung"}
+                </span>
+                <span
+                  className={cn(
+                    "px-1 py-0.5 rounded text-[10px] font-bold",
+                    device.uplink_media === "fiber"
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-red-100 text-red-700",
+                  )}
+                >
+                  {device.uplink_media === "fiber" ? "FO" : "LAN"}
+                </span>
+              </span>
+            </div>
+          ) : isUnplugged ? (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-50 text-red-700 text-[11.5px] font-semibold">
+              Tidak terhubung (Nganggur)
+            </span>
+          ) : (
+            <span className="text-ink-500 text-[12.5px]">Belum dihubungkan</span>
+          )}
+        </td>
+        <td className={tdClasses}>
+          <span className={tablePrimaryClasses}>{monitoringMethodLabel(device)}</span>
+          {device.prometheus_job !== "none" &&
+            device.prometheus_target &&
+            device.prometheus_target !== "not-monitored" && (
+              <span className={tableSecondaryClasses}>{device.prometheus_target}</span>
+            )}
+        </td>
+        <td className={tdClasses}>
+          {isStock ? (
+            <span className="inline-block px-2 py-0.5 rounded-md bg-surface-subtle text-ink-700 text-[12px] font-medium">
+              Stok (Tidak ada di peta)
+            </span>
+          ) : (
+            <Link
+              href={`/peta?device=${device.id}`}
+              className="text-[12.5px] text-blue-700 no-underline hover:underline"
+            >
+              {locationPath || "Di Peta"}
+            </Link>
+          )}
+        </td>
+        {isAdmin && (
+          <td className={tdClasses}>
+            <div className={tableActionsClasses}>
+              <a
+                className={iconButtonClasses()}
+                aria-label={`Cetak label ${device.name}`}
+                href={`/perangkat/${device.id}/label`}
+              >
+                <Icon name="external" />
+              </a>
+              {!isStock && (
+                <button
+                  className={buttonClasses({size: "sm"})}
+                  onClick={() => setReplacingDevice(device)}
+                  title="Ganti perangkat ini dengan unit stok atau perangkat baru"
+                >
+                  Ganti
+                </button>
+              )}
+              <button
+                className={iconButtonClasses()}
+                aria-label={`Edit ${device.name}`}
+                onClick={() => setEditing(device)}
+              >
+                <Icon name="edit" />
+              </button>
+              <button
+                className={iconButtonClasses()}
+                aria-label={`Arsipkan ${device.name}`}
+                onClick={() => void remove(device)}
+              >
+                <Icon name="trash" />
+              </button>
+            </div>
+          </td>
+        )}
+      </tr>
+    );
+  }
 }
 
 function monitoringMethodLabel(device: Device): string {

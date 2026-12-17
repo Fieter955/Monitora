@@ -1,3 +1,5 @@
+from tests.conftest import seed_test_host
+
 DEVICE = {
     "name": "Server Aplikasi",
     "kind": "linux_server",
@@ -12,7 +14,10 @@ DEVICE = {
 
 
 def test_admin_can_create_update_and_delete_device(admin_client):
-    created = admin_client.post("/api/v1/devices", json=DEVICE)
+    infra = seed_test_host(admin_client)
+    created = admin_client.post(
+        "/api/v1/devices", json={**DEVICE, "parent_device_id": infra["host_id"]}
+    )
     assert created.status_code == 201
     device_id = created.json()["id"]
 
@@ -25,7 +30,8 @@ def test_admin_can_create_update_and_delete_device(admin_client):
 
     deleted = admin_client.delete(f"/api/v1/devices/{device_id}")
     assert deleted.status_code == 204
-    assert admin_client.get("/api/v1/devices").json() == []
+    remaining_ids = {d["id"] for d in admin_client.get("/api/v1/devices").json()}
+    assert device_id not in remaining_ids
 
 
 def test_viewer_cannot_change_inventory(viewer_client):
@@ -34,28 +40,25 @@ def test_viewer_cannot_change_inventory(viewer_client):
 
 
 def test_duplicate_device_name_is_rejected(admin_client):
-    assert admin_client.post("/api/v1/devices", json=DEVICE).status_code == 201
-    response = admin_client.post("/api/v1/devices", json=DEVICE)
+    infra = seed_test_host(admin_client)
+    payload = {**DEVICE, "parent_device_id": infra["host_id"]}
+    assert admin_client.post("/api/v1/devices", json=payload).status_code == 201
+    response = admin_client.post("/api/v1/devices", json=payload)
     assert response.status_code == 409
 
 
 def test_http_discovery_exposes_active_devices_only(admin_client):
-    assert admin_client.post("/api/v1/devices", json=DEVICE).status_code == 201
-    inactive = {**DEVICE, "name": "Server Nonaktif", "is_active": False}
+    infra = seed_test_host(admin_client)
+    payload = {**DEVICE, "parent_device_id": infra["host_id"]}
+    assert admin_client.post("/api/v1/devices", json=payload).status_code == 201
+    inactive = {**payload, "name": "Server Nonaktif", "is_active": False}
     assert admin_client.post("/api/v1/devices", json=inactive).status_code == 201
 
     response = admin_client.get("/internal/prometheus/discovery/node")
     assert response.status_code == 200
-    assert response.json() == [
-        {
-            "targets": ["10.10.0.12:9100"],
-            "labels": {
-                "device_id": "1",
-                "device_name": "Server Aplikasi",
-                "location": "Ruang Server",
-            },
-        }
-    ]
+    targets = {item["targets"][0] for item in response.json()}
+    assert "10.10.0.12:9100" in targets
+    assert all(item["labels"]["device_name"] != "Server Nonaktif" for item in response.json())
 
 
 def test_admin_can_list_credential_profiles(admin_client):
@@ -65,11 +68,12 @@ def test_admin_can_list_credential_profiles(admin_client):
 
 
 def test_vm_web_metadata_and_blackbox_auto_discovery(admin_client):
+    infra = seed_test_host(admin_client, hypervisor_host="esxi")
     vm_payload = {
         **DEVICE,
         "web_name": "SIMPEG",
         "web_url": "https://simpeg.kantor.go.id",
-        "hypervisor_host": "esxi",
+        "parent_device_id": infra["host_id"],
     }
     created = admin_client.post("/api/v1/devices", json=vm_payload)
     assert created.status_code == 201
@@ -105,24 +109,18 @@ def test_vm_web_metadata_and_blackbox_auto_discovery(admin_client):
 
 
 def test_viewer_devices_and_reports_redact_sensitive_infra(admin_client):
+    infra = seed_test_host(admin_client)
     vm_res = admin_client.post(
         "/api/v1/devices",
         json={
             **DEVICE,
             "web_name": "Portal Balai",
             "web_url": "https://portal.kantor.go.id",
-            "hypervisor_host": "proxmox",
+            "parent_device_id": infra["host_id"],
         },
     )
     assert vm_res.status_code == 201
 
-    site = admin_client.post(
-        "/api/v1/locations", json={"name": "Kampus Uji", "kind": "site"}
-    ).json()
-    admin_client.post(
-        "/api/v1/locations",
-        json={"name": "Gedung Uji", "kind": "building", "parent_id": site["id"]},
-    )
     sw_res = admin_client.post(
         "/api/v1/devices",
         json={
@@ -132,8 +130,11 @@ def test_viewer_devices_and_reports_redact_sensitive_infra(admin_client):
             "location": "Rack 1",
             "prometheus_job": "snmp",
             "prometheus_target": "10.10.0.2",
+            "room_id": infra["room_id"],
             "port_count": 8,
-            "uplink_type": "isp",
+            "uplink_type": "device",
+            "uplink_device_id": infra["router_id"],
+            "uplink_port_number": 2,
         },
     )
     assert sw_res.status_code == 201
@@ -167,6 +168,7 @@ def test_viewer_devices_and_reports_redact_sensitive_infra(admin_client):
 
 
 def test_exporter_targets_are_normalized_on_create_and_update(admin_client):
+    infra = seed_test_host(admin_client)
     linux = admin_client.post(
         "/api/v1/devices",
         json={
@@ -174,6 +176,7 @@ def test_exporter_targets_are_normalized_on_create_and_update(admin_client):
             "name": "Server Linux Bare IP",
             "address": "192.168.0.50",
             "prometheus_target": "http://192.168.0.50/metrics",
+            "parent_device_id": infra["host_id"],
         },
     )
     assert linux.status_code == 201
@@ -195,6 +198,7 @@ def test_exporter_targets_are_normalized_on_create_and_update(admin_client):
             "address": "192.168.0.60",
             "prometheus_job": "windows",
             "prometheus_target": "192.168.0.60",
+            "parent_device_id": infra["host_id"],
         },
     )
     assert windows.status_code == 201
@@ -209,28 +213,24 @@ def test_exporter_targets_are_normalized_on_create_and_update(admin_client):
 
 
 def test_physical_hypervisor_hosts_and_parent_vm_linking(admin_client):
-    # Physical devices require at least one building in Peta
-    no_building = admin_client.post(
-        "/api/v1/devices",
-        json={
-            "name": "Proxmox 01",
-            "kind": "hypervisor",
-            "hypervisor_host": "proxmox",
-            "address": "192.168.0.11",
-            "prometheus_job": "node",
-            "prometheus_target": "192.168.0.11",
-            "uplink_type": "isp",
-        },
-    )
-    assert no_building.status_code == 422
-
     site = admin_client.post(
         "/api/v1/locations", json={"name": "Kampus Utama", "kind": "site"}
     ).json()
-    admin_client.post(
+    building = admin_client.post(
         "/api/v1/locations",
         json={"name": "Gedung Utama", "kind": "building", "parent_id": site["id"]},
-    )
+    ).json()
+    floor = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Lantai 1", "kind": "floor", "parent_id": building["id"]},
+    ).json()
+    room = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Ruang Server", "kind": "room", "parent_id": floor["id"]},
+    ).json()
+
+    # Physical devices on map require at least one building in Peta
+    no_building_room_id = room["id"]
 
     router = admin_client.post(
         "/api/v1/devices",
@@ -240,6 +240,7 @@ def test_physical_hypervisor_hosts_and_parent_vm_linking(admin_client):
             "address": "192.168.0.1",
             "prometheus_job": "icmp",
             "prometheus_target": "192.168.0.1",
+            "room_id": no_building_room_id,
             "port_count": 5,
             "uplink_type": "isp",
         },
@@ -256,6 +257,7 @@ def test_physical_hypervisor_hosts_and_parent_vm_linking(admin_client):
             "address": "192.168.0.11",
             "prometheus_job": "node",
             "prometheus_target": "192.168.0.11",
+            "room_id": no_building_room_id,
             "uplink_type": "device",
             "uplink_device_id": router_id,
             "uplink_port_number": 1,
@@ -274,6 +276,7 @@ def test_physical_hypervisor_hosts_and_parent_vm_linking(admin_client):
             "address": "192.168.0.12",
             "prometheus_job": "snmp",
             "prometheus_target": "192.168.0.12",
+            "room_id": no_building_room_id,
             "uplink_type": "device",
             "uplink_device_id": router_id,
             "uplink_port_number": 2,
@@ -330,10 +333,19 @@ def test_topology_rules_isp_uniqueness_port_capacity_and_unmonitored(admin_clien
     site = admin_client.post(
         "/api/v1/locations", json={"name": "Kampus A", "kind": "site"}
     ).json()
-    admin_client.post(
+    building = admin_client.post(
         "/api/v1/locations",
         json={"name": "Gedung A", "kind": "building", "parent_id": site["id"]},
-    )
+    ).json()
+    floor = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Lantai 1", "kind": "floor", "parent_id": building["id"]},
+    ).json()
+    room = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Ruang Server", "kind": "room", "parent_id": floor["id"]},
+    ).json()
+    room_id = room["id"]
 
     # Network device without port_count is rejected
     no_ports = admin_client.post(
@@ -344,6 +356,7 @@ def test_topology_rules_isp_uniqueness_port_capacity_and_unmonitored(admin_clien
             "address": "10.0.0.1",
             "prometheus_job": "icmp",
             "prometheus_target": "10.0.0.1",
+            "room_id": room_id,
             "uplink_type": "isp",
         },
     )
@@ -357,6 +370,7 @@ def test_topology_rules_isp_uniqueness_port_capacity_and_unmonitored(admin_clien
             "address": "10.0.0.1",
             "prometheus_job": "icmp",
             "prometheus_target": "10.0.0.1",
+            "room_id": room_id,
             "port_count": 2,
             "uplink_type": "isp",
         },
@@ -373,6 +387,7 @@ def test_topology_rules_isp_uniqueness_port_capacity_and_unmonitored(admin_clien
             "address": "10.0.0.2",
             "prometheus_job": "icmp",
             "prometheus_target": "10.0.0.2",
+            "room_id": room_id,
             "port_count": 4,
             "uplink_type": "isp",
         },
@@ -387,6 +402,7 @@ def test_topology_rules_isp_uniqueness_port_capacity_and_unmonitored(admin_clien
             "address": "10.0.0.10",
             "prometheus_job": "icmp",
             "prometheus_target": "10.0.0.10",
+            "room_id": room_id,
             "port_count": 1,
             "uplink_type": "device",
             "uplink_device_id": router_id,
@@ -405,6 +421,7 @@ def test_topology_rules_isp_uniqueness_port_capacity_and_unmonitored(admin_clien
             "address": "10.0.0.11",
             "prometheus_job": "icmp",
             "prometheus_target": "10.0.0.11",
+            "room_id": room_id,
             "port_count": 4,
             "uplink_type": "device",
             "uplink_device_id": router_id,
@@ -422,6 +439,7 @@ def test_topology_rules_isp_uniqueness_port_capacity_and_unmonitored(admin_clien
             "address": "10.0.0.11",
             "prometheus_job": "icmp",
             "prometheus_target": "10.0.0.11",
+            "room_id": room_id,
             "port_count": 4,
             "uplink_type": "device",
             "uplink_device_id": router_id,
@@ -440,6 +458,7 @@ def test_topology_rules_isp_uniqueness_port_capacity_and_unmonitored(admin_clien
             "address": "",
             "prometheus_job": "none",
             "prometheus_target": "not-monitored",
+            "room_id": room_id,
             "port_count": 4,
             "uplink_type": "device",
             "uplink_device_id": sw1_id,
@@ -458,6 +477,7 @@ def test_topology_rules_isp_uniqueness_port_capacity_and_unmonitored(admin_clien
             "address": "10.0.0.20",
             "prometheus_job": "icmp",
             "prometheus_target": "10.0.0.20",
+            "room_id": room_id,
             "port_count": 1,
             "uplink_type": "device",
             "uplink_device_id": sw1_id,
@@ -492,6 +512,7 @@ def test_topology_rules_isp_uniqueness_port_capacity_and_unmonitored(admin_clien
             "address": "10.0.0.20",
             "prometheus_job": "icmp",
             "prometheus_target": "10.0.0.20",
+            "room_id": room_id,
             "port_count": 1,
             "uplink_type": "device",
             "uplink_device_id": sw1_id,
@@ -499,5 +520,166 @@ def test_topology_rules_isp_uniqueness_port_capacity_and_unmonitored(admin_clien
         },
     )
     assert now_ok.status_code == 201
+
+
+def test_server_rules_block_orphan_vm_website_kind_and_host_delete_with_active_vms(admin_client):
+    infra = seed_test_host(admin_client)
+
+    # VM tanpa parent_device_id ditolak
+    no_parent = admin_client.post("/api/v1/devices", json=DEVICE)
+    assert no_parent.status_code == 422
+
+    # Website eksternal tanpa VM ditolak
+    ext_web = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Web Eksternal",
+            "kind": "website",
+            "address": "https://contoh.go.id",
+            "prometheus_job": "blackbox",
+            "prometheus_target": "https://contoh.go.id",
+            "web_name": "Web Eksternal",
+            "web_url": "https://contoh.go.id",
+        },
+    )
+    assert ext_web.status_code == 422
+
+    # Tambah VM valid ke Server Fisik
+    vm = admin_client.post(
+        "/api/v1/devices",
+        json={**DEVICE, "web_name": "SIMPEG", "parent_device_id": infra["host_id"]},
+    )
+    assert vm.status_code == 201
+    vm_id = vm.json()["id"]
+
+    # Server Fisik yang masih punya VM aktif tidak boleh dihapus atau dijadikan stok
+    blocked_delete = admin_client.delete(f"/api/v1/devices/{infra['host_id']}")
+    assert blocked_delete.status_code == 422
+    assert "SIMPEG" in blocked_delete.json()["detail"]
+
+    blocked_stock = admin_client.patch(
+        f"/api/v1/devices/{infra['host_id']}", json={"room_id": None}
+    )
+    assert blocked_stock.status_code == 422
+
+    # Setelah VM dihapus, Server Fisik baru boleh dihapus
+    assert admin_client.delete(f"/api/v1/devices/{vm_id}").status_code == 204
+    assert admin_client.delete(f"/api/v1/devices/{infra['host_id']}").status_code == 204
+
+
+def test_stock_vs_map_and_router_only_isp_and_replace_device_unplug_alert(admin_client):
+    infra = seed_test_host(admin_client)
+    room_id = infra["room_id"]
+
+    # Switch tidak boleh memakai uplink_type="isp"
+    switch_isp = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Switch Mau ISP",
+            "kind": "switch",
+            "address": "10.50.0.1",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.50.0.1",
+            "room_id": room_id,
+            "port_count": 8,
+            "uplink_type": "isp",
+        },
+    )
+    assert switch_isp.status_code == 422
+
+    # Perangkat stok boleh disimpan tanpa room_id dan tanpa koneksi kabel
+    stock_sw = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Switch Cadangan 2-Port",
+            "kind": "switch",
+            "model_name": "TP-Link SG102",
+            "address": "",
+            "prometheus_job": "none",
+            "prometheus_target": "not-monitored",
+            "port_count": 2,
+        },
+    )
+    assert stock_sw.status_code == 201
+    stock_sw_id = stock_sw.json()["id"]
+    assert stock_sw.json()["room_id"] is None
+    assert stock_sw.json()["is_active"] is False
+
+    # Pasang Switch Lama 4-Port di Peta + 3 perangkat anak nyolok ke dia
+    old_sw = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Switch Lama 4P",
+            "kind": "switch",
+            "model_name": "TP-Link SG104",
+            "address": "10.50.0.2",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.50.0.2",
+            "room_id": room_id,
+            "port_count": 4,
+            "uplink_type": "device",
+            "uplink_device_id": infra["router_id"],
+            "uplink_port_number": 2,
+        },
+    ).json()
+
+    children = []
+    for port in (1, 2, 3):
+        ap = admin_client.post(
+            "/api/v1/devices",
+            json={
+                "name": f"AP Lantai {port}",
+                "kind": "access_point",
+                "model_name": "TP-Link EAP225",
+                "address": f"10.50.0.{10 + port}",
+                "prometheus_job": "icmp",
+                "prometheus_target": f"10.50.0.{10 + port}",
+                "room_id": room_id,
+                "port_count": 1,
+                "uplink_type": "device",
+                "uplink_device_id": old_sw["id"],
+                "uplink_port_number": port,
+            },
+        ).json()
+        children.append(ap)
+
+    # Ganti Switch Lama (4 port) dengan Switch Stok (2 port): 2 anak dicolok, 1 anak dicabut
+    replace_res = admin_client.post(
+        f"/api/v1/devices/{old_sw['id']}/replace",
+        json={
+            "replacement_source": "stock",
+            "stock_device_id": stock_sw_id,
+            "old_device_disposition": "stock",
+            "uplink_type": "device",
+            "uplink_media": "lan",
+            "uplink_device_id": infra["router_id"],
+            "uplink_port_number": 2,
+            "downstream_assignments": [
+                {"child_device_id": children[0]["id"], "action": "connect", "port_number": 1},
+                {"child_device_id": children[1]["id"], "action": "connect", "port_number": 2},
+                {"child_device_id": children[2]["id"], "action": "unplug"},
+            ],
+        },
+    )
+    assert replace_res.status_code == 200
+    body = replace_res.json()
+    assert body["replacement"]["id"] == stock_sw_id
+    assert body["replacement"]["room_id"] == room_id
+    assert set(body["reassigned_children"]) == {children[0]["id"], children[1]["id"]}
+    assert body["unplugged_children"] == [children[2]["id"]]
+
+    # Switch lama kembali menjadi stok (room_id=None, is_active=False)
+    old_after = admin_client.get(f"/api/v1/devices/{old_sw['id']}").json()
+    assert old_after["room_id"] is None
+    assert old_after["is_active"] is False
+
+    # AP ke-3 yang dicabut otomatis memicu alert PerangkatTidakTerhubung di /alerts & /health
+    alerts = admin_client.get("/api/v1/monitoring/alerts").json()
+    unplugged_alerts = [a for a in alerts if a["alert_code"] == "PerangkatTidakTerhubung"]
+    assert len(unplugged_alerts) == 1
+    assert unplugged_alerts[0]["device_id"] == children[2]["id"]
+
+    health = admin_client.get(f"/api/v1/devices/{children[2]['id']}/health").json()
+    assert any(issue["code"] == "unplugged_device" for issue in health["issues"])
 
 

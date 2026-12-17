@@ -25,7 +25,7 @@ def create_location_tree(client, suffix=""):
 def device_payload(name, room_id, **overrides):
     payload = {
         "name": name,
-        "kind": "switch",
+        "kind": "router",
         "address": f"10.20.0.{room_id}",
         "prometheus_job": "snmp",
         "prometheus_target": f"10.20.0.{room_id}",

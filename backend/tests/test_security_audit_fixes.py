@@ -3,6 +3,7 @@ from models.device import Device, DeviceKind
 from services.auth import reset_login_limits
 from services.network import get_internal_metrics
 from services.probes import rtsp_probe
+from tests.conftest import seed_test_host
 
 
 def test_login_rate_limiting(client):
@@ -63,6 +64,7 @@ def test_rtsp_stream_url_crlf_and_scheme_rejection(admin_client):
 
 
 def test_device_name_newline_rejection(admin_client):
+    infra = seed_test_host(admin_client)
     payload = {
         "name": "Server\nInjeksi",
         "kind": "linux_server",
@@ -70,6 +72,7 @@ def test_device_name_newline_rejection(admin_client):
         "location": "Ruang Server",
         "prometheus_job": "node",
         "prometheus_target": "10.10.0.50:9100",
+        "parent_device_id": infra["host_id"],
     }
     res = admin_client.post("/api/v1/devices", json=payload)
     assert res.status_code == 422
@@ -88,6 +91,7 @@ def test_device_name_newline_rejection(admin_client):
 
 
 def test_csv_report_formula_injection_sanitization(admin_client):
+    infra = seed_test_host(admin_client)
     formula_device = {
         "name": "=cmd|'/C calc'!A0",
         "kind": "linux_server",
@@ -95,6 +99,7 @@ def test_csv_report_formula_injection_sanitization(admin_client):
         "location": "@HarmfulLocation",
         "prometheus_job": "node",
         "prometheus_target": "10.10.0.60:9100",
+        "parent_device_id": infra["host_id"],
     }
     created = admin_client.post("/api/v1/devices", json=formula_device)
     assert created.status_code == 201

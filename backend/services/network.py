@@ -644,6 +644,7 @@ def get_internal_metrics(db: Session) -> str:
             "monitoring_data_stale",
             "network_device_down",
             "monitoring_unavailable",
+            "unplugged_device",
         ):
             safe_name = re.sub(r"[\r\n]+", " ", device.name).replace('"', "'").replace("\\", "")
             labels = f'device_id="{device.id}",device_name="{safe_name}",issue="{code}"'

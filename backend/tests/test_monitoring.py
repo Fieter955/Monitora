@@ -7,6 +7,7 @@ from test_devices import DEVICE
 from models.device import Device, DeviceKind
 from schemas.monitoring import DeviceMetric, MonitoringSummary
 from services.prometheus import PrometheusClient, prometheus_client
+from tests.conftest import seed_test_host
 
 
 def fake_summary(devices):
@@ -32,19 +33,31 @@ def fake_summary(devices):
 
 
 def test_summary_combines_inventory_and_monitoring(admin_client, monkeypatch):
-    created = admin_client.post("/api/v1/devices", json=DEVICE)
+    infra = seed_test_host(admin_client)
+    created = admin_client.post(
+        "/api/v1/devices", json={**DEVICE, "parent_device_id": infra["host_id"]}
+    )
     assert created.status_code == 201
     monkeypatch.setattr(prometheus_client, "summary", fake_summary)
 
     response = admin_client.get("/api/v1/monitoring/summary")
 
     assert response.status_code == 200
-    assert response.json()["online_devices"] == 1
-    assert response.json()["devices"][0]["cpu_percent"] == 42.5
+    assert response.json()["online_devices"] == 3
+    vm_metric = next(
+        m for m in response.json()["devices"] if m["device_id"] == created.json()["id"]
+    )
+    assert vm_metric["cpu_percent"] == 42.5
 
 
 def test_csv_report_contains_status_and_utf8_bom(admin_client, monkeypatch):
-    assert admin_client.post("/api/v1/devices", json=DEVICE).status_code == 201
+    infra = seed_test_host(admin_client)
+    assert (
+        admin_client.post(
+            "/api/v1/devices", json={**DEVICE, "parent_device_id": infra["host_id"]}
+        ).status_code
+        == 201
+    )
     monkeypatch.setattr(prometheus_client, "summary", fake_summary)
 
     response = admin_client.get("/api/v1/reports/status.csv")
@@ -275,6 +288,7 @@ def test_prometheus_snmp_configs_enable_host_resource_modules():
 def test_monitoring_alerts_enriches_web_name_and_matches_ip(admin_client, monkeypatch):
     from schemas.monitoring import AlertRead
 
+    infra = seed_test_host(admin_client)
     created_web = admin_client.post(
         "/api/v1/devices",
         json={
@@ -284,31 +298,26 @@ def test_monitoring_alerts_enriches_web_name_and_matches_ip(admin_client, monkey
             "prometheus_target": "192.168.0.55:9100",
             "web_name": "Portal Informasi BTP",
             "web_url": "https://portal.btp.test",
+            "parent_device_id": infra["host_id"],
         },
     )
     assert created_web.status_code == 201
     web_id = created_web.json()["id"]
 
-    site = admin_client.post(
-        "/api/v1/locations", json={"name": "Kampus Utama", "kind": "site"}
-    ).json()
-    admin_client.post(
-        "/api/v1/locations",
-        json={"name": "Gedung Utama", "kind": "building", "parent_id": site["id"]},
-    )
     created_router = admin_client.post(
         "/api/v1/devices",
         json={
-            **DEVICE,
-            "name": "MikroTik Core",
+            "name": "MikroTik Kantor",
             "kind": "router",
-            "address": "192.168.0.1",
-            "prometheus_job": "snmp",
-            "prometheus_target": "192.168.0.1",
-            "web_name": "",
-            "web_url": "",
-            "port_count": 8,
-            "uplink_type": "isp",
+            "address": "192.168.1.1",
+            "location": "Ruang Server",
+            "prometheus_job": "icmp",
+            "prometheus_target": "192.168.1.1",
+            "room_id": infra["room_id"],
+            "port_count": 5,
+            "uplink_type": "device",
+            "uplink_device_id": infra["router_id"],
+            "uplink_port_number": 2,
         },
     )
     assert created_router.status_code == 201

@@ -6,7 +6,14 @@ from models.credential import CredentialProfile
 from models.device import Device
 from models.user import User, UserRole
 from schemas.credential import CredentialProfileRead
-from schemas.device import BulkPlacementUpdate, DeviceCreate, DeviceRead, DeviceUpdate
+from schemas.device import (
+    BulkPlacementUpdate,
+    DeviceCreate,
+    DeviceRead,
+    DeviceReplaceRequest,
+    DeviceReplaceResponse,
+    DeviceUpdate,
+)
 from services.device import (
     bulk_place_devices,
     get_device_for_user,
@@ -20,6 +27,9 @@ from services.device import (
 )
 from services.device import (
     list_devices as list_devices_svc,
+)
+from services.device import (
+    replace_device as replace_device_svc,
 )
 from services.device import (
     update_device as update_device_svc,
@@ -85,6 +95,16 @@ def update_device(
     _: User = Depends(require_admin),
 ) -> Device:
     return update_device_svc(device_id, payload, db)
+
+
+@router.post("/{device_id}/replace", response_model=DeviceReplaceResponse)
+def replace_device(
+    device_id: int,
+    payload: DeviceReplaceRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> DeviceReplaceResponse:
+    return replace_device_svc(device_id, payload, db)
 
 
 @router.delete("/{device_id}", status_code=status.HTTP_204_NO_CONTENT)

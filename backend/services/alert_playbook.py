@@ -638,14 +638,56 @@ DEFAULT_ALERT_PLAYBOOKS: tuple[dict, ...] = (
             ),
         ),
     },
+    {
+        "alert_code": "PerangkatTidakTerhubung",
+        "title": "Perangkat tidak terhubung ke sumber jaringan",
+        "category": AlertProblemCategory.NETWORK.value,
+        "default_severity": "warning",
+        "description": (
+            "Perangkat terpasang di peta tetapi tidak memiliki koneksi kabel ke router, switch, "
+            "atau hub induk (nganggur)."
+        ),
+        "sort_order": 55,
+        "options": (
+            (
+                "Sambungkan kabel perangkat ke port kosong pada switch atau router terdekat",
+                (
+                    "Buka menu Perangkat atau Peta, lalu klik tombol Colok Kabel LAN / Edit "
+                    "untuk memilih perangkat induk dan nomor port yang tersedia."
+                ),
+            ),
+            (
+                "Jika semua port di switch penuh, tambah switch baru atau gunakan Ganti Perangkat",
+                (
+                    "Pertimbangkan mengganti switch perantara dengan unit yang memiliki jumlah "
+                    "port lebih banyak agar semua perangkat tetap terhubung."
+                ),
+            ),
+            (
+                "Pindahkan perangkat ke daftar Stok jika memang sedang tidak dipakai",
+                (
+                    "Apabila perangkat sedang dicabut sementara dan tidak digunakan di ruangan, "
+                    "ubah status penempatannya menjadi Stok (Tidak ada di peta)."
+                ),
+            ),
+            (
+                "Verifikasi fisik kabel patch cord dan kondisi port pada switch tujuan",
+                (
+                    "Pastikan kabel UTP atau fiber optik terpasang rapat dan indikator link "
+                    "pada port tujuan menyala."
+                ),
+            ),
+        ),
+    },
 )
 
 
 def ensure_default_playbooks(db: Session) -> None:
-    count = db.scalar(select(func.count()).select_from(AlertProblemType))
-    if count and count > 0:
-        return
+    existing_codes = set(db.scalars(select(AlertProblemType.alert_code)))
+    added = False
     for item in DEFAULT_ALERT_PLAYBOOKS:
+        if item["alert_code"] in existing_codes:
+            continue
         problem = AlertProblemType(
             alert_code=item["alert_code"],
             title=item["title"],
@@ -665,7 +707,9 @@ def ensure_default_playbooks(db: Session) -> None:
                 )
             )
         db.add(problem)
-    db.commit()
+        added = True
+    if added:
+        db.commit()
 
 
 def list_playbooks(

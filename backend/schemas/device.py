@@ -74,6 +74,7 @@ UplinkMedia = Literal["lan", "fiber"]
 class DeviceBase(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     kind: DeviceKind
+    model_name: str = Field(default="", max_length=160)
     address: str = Field(default="", max_length=255)
     location: str = Field(default="", max_length=160)
     prometheus_job: str = Field(default="none", min_length=1, max_length=80)
@@ -120,12 +121,12 @@ class DeviceBase(BaseModel):
             raise ValueError("Alamat tidak boleh memuat karakter baris baru")
         return cleaned
 
-    @field_validator("web_name")
+    @field_validator("web_name", "model_name")
     @classmethod
     def strip_web_name(cls, value: str) -> str:
         cleaned = value.strip()
         if any(c in cleaned for c in ("\r", "\n")):
-            raise ValueError("Nama layanan web tidak boleh memuat karakter baris baru")
+            raise ValueError("Nilai tidak boleh memuat karakter baris baru")
         return cleaned
 
     @field_validator("web_url")
@@ -162,11 +163,20 @@ class DeviceCreate(DeviceBase):
     credential: CredentialSecret | None = None
 
 
+class DownstreamPortAssignment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    child_device_id: int = Field(ge=1)
+    action: Literal["connect", "unplug"]
+    port_number: int | None = Field(default=None, ge=1, le=512)
+
+
 class DeviceUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=2, max_length=160)
     kind: DeviceKind | None = None
+    model_name: str | None = Field(default=None, max_length=160)
     address: str | None = Field(default=None, max_length=255)
     location: str | None = Field(default=None, max_length=160)
     prometheus_job: str | None = Field(default=None, min_length=1, max_length=80)
@@ -195,6 +205,7 @@ class DeviceUpdate(BaseModel):
     uplink_media: UplinkMedia | None = None
     uplink_device_id: int | None = Field(default=None, ge=1)
     uplink_port_number: int | None = Field(default=None, ge=1, le=512)
+    downstream_assignments: list[DownstreamPortAssignment] | None = None
 
     @field_validator("name", "prometheus_job", "prometheus_target")
     @classmethod
@@ -218,14 +229,14 @@ class DeviceUpdate(BaseModel):
             raise ValueError("Alamat tidak boleh memuat karakter baris baru")
         return cleaned
 
-    @field_validator("web_name")
+    @field_validator("web_name", "model_name")
     @classmethod
     def strip_optional_web_name(cls, value: str | None) -> str | None:
         if value is None:
             return None
         cleaned = value.strip()
         if any(c in cleaned for c in ("\r", "\n")):
-            raise ValueError("Nama layanan web tidak boleh memuat karakter baris baru")
+            raise ValueError("Nilai tidak boleh memuat karakter baris baru")
         return cleaned
 
     @field_validator("web_url")
@@ -250,6 +261,7 @@ class DeviceRead(BaseModel):
     id: int
     name: str
     kind: DeviceKind
+    model_name: str = ""
     address: str = ""
     location: str = ""
     prometheus_job: str = ""
@@ -294,3 +306,25 @@ class BulkPlacementUpdate(BaseModel):
     floorplan_x: float = Field(ge=0, le=100)
     floorplan_y: float = Field(ge=0, le=100)
     physical_group: str = Field(default="", max_length=160)
+
+
+class DeviceReplaceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    replacement_source: Literal["stock", "new"]
+    stock_device_id: int | None = Field(default=None, ge=1)
+    new_device: DeviceCreate | None = None
+    old_device_disposition: Literal["stock", "archive"]
+    uplink_type: UplinkType = ""
+    uplink_media: UplinkMedia = "lan"
+    uplink_device_id: int | None = Field(default=None, ge=1)
+    uplink_port_number: int | None = Field(default=None, ge=1, le=512)
+    downstream_assignments: list[DownstreamPortAssignment] = Field(default_factory=list)
+
+
+class DeviceReplaceResponse(BaseModel):
+    replacement: DeviceRead
+    old_device_id: int
+    old_device_disposition: Literal["stock", "archive"]
+    reassigned_children: list[int]
+    unplugged_children: list[int]

@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import {FormEvent, useEffect, useState} from "react";
 import {Icon} from "@/components/icons";
 import {
   DrawerScrim,
+  Notice,
   buttonClasses,
   drawerBodyClasses,
   drawerClasses,
@@ -27,7 +29,7 @@ import {cn} from "@/lib/cn";
 import {hypervisorPlatformLabel} from "@/lib/hypervisor-groups";
 import type {Device, DeviceInput, HypervisorHost} from "@/lib/types";
 
-type WebRuntimeKind = "linux_server" | "windows_server" | "website";
+type WebRuntimeKind = "linux_server" | "windows_server";
 
 export interface WebServiceDrawerProps {
   device: Device | null;
@@ -46,7 +48,7 @@ function defaultTarget(address: string, kind: WebRuntimeKind): string {
 
 function initialRuntimeKind(device: Device | null): WebRuntimeKind {
   if (!device) return "linux_server";
-  if (device.kind === "windows_server" || device.kind === "website") return device.kind;
+  if (device.kind === "windows_server") return "windows_server";
   return "linux_server";
 }
 
@@ -92,7 +94,7 @@ export function WebServiceDrawer({
   function handleKindChange(nextKind: WebRuntimeKind) {
     const prevDefault = defaultTarget(address, kind);
     setKind(nextKind);
-    if (nextKind !== "website" && (!target || target === prevDefault)) {
+    if (!target || target === prevDefault) {
       setTarget(defaultTarget(address, nextKind));
     }
   }
@@ -113,29 +115,27 @@ export function WebServiceDrawer({
       return;
     }
 
-    const isExternal = kind === "website";
     const cleanUrl = webUrl.trim();
-    if (isExternal && !cleanUrl) {
-      setError("URL website wajib diisi untuk mode cek HTTP saja.");
+    if (parentDeviceId == null) {
+      setError(
+        "Pilih Server Fisik induk yang terdaftar di menu Perangkat. Tambahkan Server Fisik terlebih dahulu jika belum tersedia.",
+      );
       return;
     }
-    if (!isExternal && address.trim().length < 2) {
+    if (address.trim().length < 2) {
       setError("Alamat IP VM wajib diisi.");
       return;
     }
 
     const resolvedName = (vmName.trim() || cleanWebName).slice(0, 160);
-    const resolvedTarget = isExternal
-      ? cleanUrl
-      : (target.trim() || defaultTarget(address, kind)).trim();
+    const resolvedTarget = (target.trim() || defaultTarget(address, kind)).trim();
 
     const payload: DeviceInput = {
       name: resolvedName,
       kind,
-      address: isExternal ? cleanUrl : address.trim(),
+      address: address.trim(),
       location: device?.location ?? "",
-      prometheus_job:
-        kind === "linux_server" ? "node" : kind === "windows_server" ? "windows" : "blackbox",
+      prometheus_job: kind === "linux_server" ? "node" : "windows",
       prometheus_target: resolvedTarget,
       notes: notes.trim(),
       is_active: isActive,
@@ -153,8 +153,8 @@ export function WebServiceDrawer({
       wan_if_index: null,
       web_name: cleanWebName,
       web_url: cleanUrl,
-      hypervisor_host: isExternal ? "" : hypervisorHost,
-      parent_device_id: isExternal ? null : parentDeviceId,
+      hypervisor_host: hypervisorHost,
+      parent_device_id: parentDeviceId,
       port_count: device?.port_count ?? null,
       uplink_type: device?.uplink_type ?? "",
       uplink_device_id: device?.uplink_device_id ?? null,
@@ -248,132 +248,114 @@ export function WebServiceDrawer({
                 >
                   <option value="linux_server">VM Linux (Node Exporter)</option>
                   <option value="windows_server">VM Windows (Windows Exporter)</option>
-                  <option value="website">Website Eksternal (Cek HTTP saja)</option>
                 </select>
               </div>
 
-              {kind !== "website" && (
-                <div className={fieldClasses}>
-                  <label htmlFor="ws-hypervisor" className={fieldLabelClasses}>
-                    Server Induk
-                  </label>
-                  <select
-                    id="ws-hypervisor"
-                    className={inputClasses}
-                    value={
-                      parentDeviceId != null
-                        ? `host:${parentDeviceId}`
-                        : hypervisorHost || "none"
+              <div className={fieldClasses}>
+                <label htmlFor="ws-hypervisor" className={fieldLabelClasses}>
+                  Server Fisik Induk (Wajib)
+                </label>
+                <select
+                  id="ws-hypervisor"
+                  className={inputClasses}
+                  required
+                  value={parentDeviceId != null ? String(parentDeviceId) : ""}
+                  onChange={(e) => {
+                    const hostId = e.target.value ? Number(e.target.value) : null;
+                    const host = physicalHosts.find((h) => h.id === hostId);
+                    setParentDeviceId(hostId);
+                    setHypervisorHost(host?.hypervisor_host ?? "");
+                  }}
+                >
+                  <option value="">Pilih Server Fisik terdaftar…</option>
+                  {physicalHosts.map((host) => (
+                    <option key={host.id} value={host.id}>
+                      {host.name} ({hypervisorPlatformLabel(host.hypervisor_host)})
+                    </option>
+                  ))}
+                </select>
+                <small className={fieldHintClasses}>
+                  {physicalHosts.length > 0
+                    ? "Setiap VM wajib terhubung ke Server Fisik yang sudah terdaftar di menu Perangkat."
+                    : "Belum ada Server Fisik terdaftar di menu Perangkat."}
+                </small>
+              </div>
+
+              {physicalHosts.length === 0 && (
+                <div className={fieldFullClasses}>
+                  <Notice
+                    tone="warning"
+                    mark="!"
+                    title="Belum ada Server Fisik terdaftar"
+                    description="Daftarkan Server Fisik (Proxmox / ESXi / Baremetal) di menu Perangkat terlebih dahulu sebelum menambahkan VM website."
+                    action={
+                      <Link className={buttonClasses({variant: "primary", size: "sm"})} href="/perangkat">
+                        Buka Menu Perangkat
+                      </Link>
                     }
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val.startsWith("host:")) {
-                        const hostId = Number(val.slice(5));
-                        const host = physicalHosts.find((h) => h.id === hostId);
-                        setParentDeviceId(hostId);
-                        setHypervisorHost(host?.hypervisor_host ?? "");
-                      } else if (val === "esxi" || val === "proxmox") {
-                        setParentDeviceId(null);
-                        setHypervisorHost(val);
-                      } else {
-                        setParentDeviceId(null);
-                        setHypervisorHost("");
-                      }
-                    }}
-                  >
-                    {physicalHosts.length > 0 && (
-                      <optgroup label="Server Fisik Terdaftar (/perangkat)">
-                        {physicalHosts.map((host) => (
-                          <option key={host.id} value={`host:${host.id}`}>
-                            {host.name} ({hypervisorPlatformLabel(host.hypervisor_host)})
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    <optgroup label="Klasifikasi Umum / Mandiri">
-                      {physicalHosts.length === 0 && (
-                        <>
-                          <option value="esxi">Server ESXi</option>
-                          <option value="proxmox">Server Proxmox</option>
-                        </>
-                      )}
-                      <option value="none">Fisik Mandiri / Lainnya</option>
-                    </optgroup>
-                  </select>
-                  <small className={fieldHintClasses}>
-                    {physicalHosts.length > 0
-                      ? "Pilih server fisik tempat VM ini berjalan. Tambah server fisik baru di menu Perangkat."
-                      : "Tambahkan server fisik ESXi/Proxmox di menu Perangkat agar dapat dipantau menyeluruh."}
-                  </small>
+                  />
                 </div>
               )}
 
               <div className={cn(fieldClasses, fieldFullClasses)}>
                 <label htmlFor="ws-web-url" className={fieldLabelClasses}>
-                  {kind === "website" ? "URL Website" : "URL Website (opsional)"}
+                  URL Website (opsional)
                 </label>
                 <input
                   id="ws-web-url"
                   className={inputClasses}
-                  required={kind === "website"}
                   value={webUrl}
                   onChange={(e) => setWebUrl(e.target.value)}
                   placeholder="https://simpeg.kantor.go.id"
                 />
                 <small className={fieldHintClasses}>
-                  {kind === "website"
-                    ? "Monitora memeriksa status HTTP 2xx dan waktu respon URL ini."
-                    : "Jika diisi, status online & waktu respon HTTP web ikut dipantau otomatis."}
+                  Jika diisi, status online &amp; waktu respon HTTP web ikut dipantau otomatis.
                 </small>
               </div>
 
-              {kind !== "website" && (
-                <>
-                  <div className={fieldClasses}>
-                    <label htmlFor="ws-ip" className={fieldLabelClasses}>
-                      Alamat IP VM
-                    </label>
-                    <input
-                      id="ws-ip"
-                      className={inputClasses}
-                      required
-                      value={address}
-                      onChange={(e) => handleAddressChange(e.target.value)}
-                      placeholder="10.10.1.12"
-                    />
-                  </div>
-                  <div className={fieldClasses}>
-                    <label htmlFor="ws-target" className={fieldLabelClasses}>
-                      Target Exporter
-                    </label>
-                    <input
-                      id="ws-target"
-                      className={inputClasses}
-                      required
-                      value={target}
-                      onChange={(e) => setTarget(e.target.value)}
-                      placeholder={kind === "linux_server" ? "10.10.1.12:9100" : "10.10.1.12:9182"}
-                    />
-                    <small className={fieldHintClasses}>
-                      {kind === "linux_server"
-                        ? "Otomatis port :9100 untuk Node Exporter."
-                        : "Otomatis port :9182 untuk Windows Exporter."}
-                    </small>
-                  </div>
-                  <div className={cn(fieldClasses, fieldFullClasses)}>
-                    <label htmlFor="ws-vm-name" className={fieldLabelClasses}>
-                      Nama Teknis VM (opsional)
-                    </label>
-                    <input
-                      id="ws-vm-name"
-                      className={inputClasses}
-                      value={vmName}
-                      onChange={(e) => setVmName(e.target.value)}
-                      placeholder="Contoh: vm-simpeg-01 (default sama dengan Nama Website)"
-                    />
-                  </div>
-                </>
-              )}
+              <div className={fieldClasses}>
+                <label htmlFor="ws-ip" className={fieldLabelClasses}>
+                  Alamat IP VM
+                </label>
+                <input
+                  id="ws-ip"
+                  className={inputClasses}
+                  required
+                  value={address}
+                  onChange={(e) => handleAddressChange(e.target.value)}
+                  placeholder="10.10.1.12"
+                />
+              </div>
+              <div className={fieldClasses}>
+                <label htmlFor="ws-target" className={fieldLabelClasses}>
+                  Target Exporter
+                </label>
+                <input
+                  id="ws-target"
+                  className={inputClasses}
+                  required
+                  value={target}
+                  onChange={(e) => setTarget(e.target.value)}
+                  placeholder={kind === "linux_server" ? "10.10.1.12:9100" : "10.10.1.12:9182"}
+                />
+                <small className={fieldHintClasses}>
+                  {kind === "linux_server"
+                    ? "Otomatis port :9100 untuk Node Exporter."
+                    : "Otomatis port :9182 untuk Windows Exporter."}
+                </small>
+              </div>
+              <div className={cn(fieldClasses, fieldFullClasses)}>
+                <label htmlFor="ws-vm-name" className={fieldLabelClasses}>
+                  Nama Teknis VM (opsional)
+                </label>
+                <input
+                  id="ws-vm-name"
+                  className={inputClasses}
+                  value={vmName}
+                  onChange={(e) => setVmName(e.target.value)}
+                  placeholder="Contoh: vm-simpeg-01 (default sama dengan Nama Website)"
+                />
+              </div>
 
               <div className={cn(fieldClasses, fieldFullClasses)}>
                 <label htmlFor="ws-notes" className={fieldLabelClasses}>
@@ -421,7 +403,7 @@ export function WebServiceDrawer({
               className={buttonClasses({variant: "primary"})}
               type="submit"
               form="web-service-form"
-              disabled={saving}
+              disabled={saving || physicalHosts.length === 0}
             >
               {saving ? "Menyimpan…" : device ? "Simpan perubahan" : "Simpan Website"}
             </button>

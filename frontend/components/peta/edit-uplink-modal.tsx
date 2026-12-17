@@ -110,6 +110,7 @@ export function EditUplinkModal({
         (item) =>
           !SERVICE_KINDS.has(item.kind) &&
           !item.archived_at &&
+          item.room_id != null &&
           !descendantDeviceIds.has(item.id),
       ),
     [allDevices, descendantDeviceIds],
@@ -212,7 +213,7 @@ export function EditUplinkModal({
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
-              disabled={Boolean(ispOwner)}
+              disabled={device.kind !== "router" || Boolean(ispOwner)}
               onClick={() => {
                 setUplinkType("isp");
                 setUplinkDeviceId(null);

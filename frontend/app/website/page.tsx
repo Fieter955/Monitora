@@ -386,6 +386,12 @@ function WebsitePageContent() {
                 type="button"
                 className={buttonClasses({variant: "primary"})}
                 onClick={() => setEditing(null)}
+                disabled={physicalHosts.length === 0}
+                title={
+                  physicalHosts.length === 0
+                    ? "Daftarkan Server Fisik di menu Perangkat terlebih dahulu"
+                    : "Tambah layanan VM website"
+                }
               >
                 <Icon name="plus" />
                 Tambah Website
@@ -396,6 +402,19 @@ function WebsitePageContent() {
       />
 
       {message && <Notice role="status" title="Layanan website diperbarui" description={message} />}
+      {isAdmin && user && physicalHosts.length === 0 && (
+        <Notice
+          tone="warning"
+          mark="!"
+          title="Belum ada Server Fisik induk di menu Perangkat"
+          description="Setiap VM website wajib terhubung ke Server Fisik yang terdaftar. Daftarkan Server Fisik (Proxmox / ESXi) terlebih dahulu."
+          action={
+            <Link className={buttonClasses({variant: "primary", size: "sm"})} href="/perangkat">
+              Daftarkan Server Fisik →
+            </Link>
+          }
+        />
+      )}
       {error && (
         <Notice tone="danger" mark="!" role="alert" title="Gagal memuat layanan" description={error} />
       )}

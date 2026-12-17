@@ -5,6 +5,7 @@ from test_devices import DEVICE
 from schemas.monitoring import AlertRead
 from services.alert_playbook import DEFAULT_ALERT_PLAYBOOKS
 from services.prometheus import prometheus_client
+from tests.conftest import seed_test_host
 
 
 def test_default_playbooks_are_seeded_with_options(admin_client):
@@ -142,6 +143,7 @@ def test_viewer_cannot_modify_playbooks(viewer_client):
 
 
 def test_monitoring_alerts_exposes_alert_code_matching_playbook(admin_client, monkeypatch):
+    infra = seed_test_host(admin_client)
     created_web = admin_client.post(
         "/api/v1/devices",
         json={
@@ -151,6 +153,7 @@ def test_monitoring_alerts_exposes_alert_code_matching_playbook(admin_client, mo
             "prometheus_target": "192.168.0.55:9100",
             "web_name": "Portal Informasi BTP",
             "web_url": "https://portal.btp.test",
+            "parent_device_id": infra["host_id"],
         },
     )
     assert created_web.status_code == 201

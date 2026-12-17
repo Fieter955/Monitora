@@ -8,6 +8,7 @@ from services.telemetry import (
     resolve_time_window,
 )
 from services.telemetry_queries import PanelQuerySpec, QueryTargetSpec, build_category_specs
+from tests.conftest import seed_test_host
 
 
 def test_resolve_time_window_bounds_point_count_and_supports_delta():
@@ -69,7 +70,10 @@ def test_telemetry_endpoint_requires_session(client):
 
 def test_telemetry_endpoint_returns_aligned_overview_and_network_top_n(admin_client, monkeypatch):
     clear_telemetry_cache()
-    created = admin_client.post("/api/v1/devices", json=DEVICE)
+    infra = seed_test_host(admin_client)
+    created = admin_client.post(
+        "/api/v1/devices", json={**DEVICE, "parent_device_id": infra["host_id"]}
+    )
     assert created.status_code == 201
     device_id = created.json()["id"]
 
@@ -125,6 +129,22 @@ def test_device_telemetry_returns_404_for_missing_device(admin_client):
 
 def test_service_cards_unified_storage_and_hypervisor_filter(admin_client, monkeypatch):
     clear_telemetry_cache()
+    infra_esxi = seed_test_host(admin_client, hypervisor_host="esxi")
+    infra_proxmox = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Server Proxmox Test",
+            "kind": "hypervisor",
+            "hypervisor_host": "proxmox",
+            "address": "10.250.0.3",
+            "prometheus_job": "node",
+            "prometheus_target": "10.250.0.3:9100",
+            "room_id": infra_esxi["room_id"],
+            "uplink_type": "device",
+            "uplink_device_id": infra_esxi["router_id"],
+            "uplink_port_number": 2,
+        },
+    ).json()
     vm1 = admin_client.post(
         "/api/v1/devices",
         json={
@@ -132,7 +152,7 @@ def test_service_cards_unified_storage_and_hypervisor_filter(admin_client, monke
             "name": "vm-linux-01",
             "web_name": "SIMPEG",
             "web_url": "https://simpeg.kantor.go.id",
-            "hypervisor_host": "esxi",
+            "parent_device_id": infra_esxi["host_id"],
             "address": "10.10.0.11",
             "prometheus_target": "10.10.0.11:9100",
         },
@@ -148,7 +168,7 @@ def test_service_cards_unified_storage_and_hypervisor_filter(admin_client, monke
             "prometheus_job": "windows",
             "prometheus_target": "10.10.0.12:9182",
             "web_name": "E-Arsip",
-            "hypervisor_host": "proxmox",
+            "parent_device_id": infra_proxmox["id"],
         },
     )
     assert vm2.status_code == 201
@@ -228,6 +248,7 @@ def test_viewer_telemetry_blocks_admin_tabs_and_redacts_sensitive_fields(
     admin_client, monkeypatch
 ):
     clear_telemetry_cache()
+    infra = seed_test_host(admin_client, hypervisor_host="esxi")
     admin_client.post(
         "/api/v1/devices",
         json={
@@ -235,17 +256,10 @@ def test_viewer_telemetry_blocks_admin_tabs_and_redacts_sensitive_fields(
             "name": "vm-secret-linux",
             "web_name": "SIMPEG",
             "web_url": "https://simpeg.kantor.go.id",
-            "hypervisor_host": "esxi",
+            "parent_device_id": infra["host_id"],
             "address": "10.10.0.11",
             "prometheus_target": "10.10.0.11:9100",
         },
-    )
-    site = admin_client.post(
-        "/api/v1/locations", json={"name": "Kampus Uji", "kind": "site"}
-    ).json()
-    admin_client.post(
-        "/api/v1/locations",
-        json={"name": "Gedung Uji", "kind": "building", "parent_id": site["id"]},
     )
     sw = admin_client.post(
         "/api/v1/devices",
@@ -256,8 +270,11 @@ def test_viewer_telemetry_blocks_admin_tabs_and_redacts_sensitive_fields(
             "location": "Rack 1",
             "prometheus_job": "snmp",
             "prometheus_target": "10.10.0.2",
+            "room_id": infra["room_id"],
             "port_count": 8,
-            "uplink_type": "isp",
+            "uplink_type": "device",
+            "uplink_device_id": infra["router_id"],
+            "uplink_port_number": 2,
         },
     )
     assert sw.status_code == 201
@@ -374,7 +391,7 @@ def test_network_specs_interface_modes():
     assert all_specs["network-snmp-traffic"].max_series is None
     assert all_specs["network-gateway-wan"].max_series is None
     assert all_specs["network-snmp-errors"].max_series is None
-    assert 'ifName=' not in all_specs["network-snmp-traffic"].targets[0].expression
+    assert 'ifName=' not in all_specs["network-snmp-traffic"].targets[0].expr
 
     top6_specs = {
         spec.panel_id: spec
@@ -384,7 +401,7 @@ def test_network_specs_interface_modes():
     assert top6_specs["network-snmp-traffic"].max_series == 12
     assert top6_specs["network-gateway-wan"].max_series == 8
     assert top6_specs["network-snmp-errors"].max_series == 8
-    assert 'ifName=' not in top6_specs["network-snmp-traffic"].targets[0].expression
+    assert 'ifName=' not in top6_specs["network-snmp-traffic"].targets[0].expr
 
     focused_specs = {
         spec.panel_id: spec
@@ -392,4 +409,4 @@ def test_network_specs_interface_modes():
     }
     assert focused_specs["network-snmp-traffic"].subtitle == "Fokus interface ether1-ISP"
     assert focused_specs["network-snmp-traffic"].max_series is None
-    assert 'ifName="ether1-ISP"' in focused_specs["network-snmp-traffic"].targets[0].expression
+    assert 'ifName="ether1-ISP"' in focused_specs["network-snmp-traffic"].targets[0].expr

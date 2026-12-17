@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 
 from models.device import Device, DeviceKind, NetworkRole
 from services.prometheus import PrometheusClient
+from tests.conftest import seed_test_host
 
 
 def test_system_capabilities_exposes_active_profile(admin_client):
@@ -19,6 +20,7 @@ def test_system_capabilities_exposes_active_profile(admin_client):
 
 
 def test_windows_discovery_only_returns_windows_targets(admin_client):
+    infra = seed_test_host(admin_client)
     windows = {
         "name": "VM Windows 01",
         "kind": "windows_server",
@@ -28,6 +30,7 @@ def test_windows_discovery_only_returns_windows_targets(admin_client):
         "prometheus_target": "10.0.0.21:9182",
         "notes": "",
         "is_active": True,
+        "parent_device_id": infra["host_id"],
     }
     linux = {**windows, "name": "VM Linux 01", "kind": "linux_server", "prometheus_job": "node"}
     assert admin_client.post("/api/v1/devices", json=windows).status_code == 201

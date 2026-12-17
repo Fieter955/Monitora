@@ -29,6 +29,7 @@ export interface Device {
   id: number;
   name: string;
   kind: DeviceKind;
+  model_name?: string;
   address: string;
   location: string;
   prometheus_job: string;
@@ -79,6 +80,7 @@ export interface CredentialSecret {
 export interface DeviceInput {
   name: string;
   kind: DeviceKind;
+  model_name?: string;
   address: string;
   location: string;
   prometheus_job: string;
@@ -107,6 +109,33 @@ export interface DeviceInput {
   uplink_device_id: number | null;
   uplink_port_number: number | null;
   credential?: CredentialSecret;
+  downstream_assignments?: DownstreamPortAssignment[];
+}
+
+export interface DownstreamPortAssignment {
+  child_device_id: number;
+  action: "connect" | "unplug";
+  port_number?: number | null;
+}
+
+export interface DeviceReplaceRequest {
+  replacement_source: "stock" | "new";
+  stock_device_id?: number | null;
+  new_device?: DeviceInput | null;
+  old_device_disposition: "stock" | "archive";
+  uplink_type: UplinkType;
+  uplink_media: UplinkMedia;
+  uplink_device_id?: number | null;
+  uplink_port_number?: number | null;
+  downstream_assignments: DownstreamPortAssignment[];
+}
+
+export interface DeviceReplaceResponse {
+  replacement: Device;
+  old_device_id: number;
+  old_device_disposition: "stock" | "archive";
+  reassigned_children: number[];
+  unplugged_children: number[];
 }
 
 export type LocationKind = "site" | "building" | "floor" | "room";

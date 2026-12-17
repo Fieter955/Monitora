@@ -6,6 +6,8 @@ import {PageHeader} from "@/components/app-shell";
 import {DeviceHealthDrawer} from "@/components/device-health-drawer";
 import {DeviceWizardDrawer} from "@/components/device-wizard-drawer";
 import {Icon} from "@/components/icons";
+import {DeviceImpactModal} from "@/components/perangkat/device-impact-modal";
+import {ReplaceDeviceModal} from "@/components/perangkat/replace-device-modal";
 import {EditUplinkModal} from "@/components/peta/edit-uplink-modal";
 import {DeviceGlyph, FloorplanCanvas} from "@/components/peta/floorplan-canvas";
 import {LocationSwitcher} from "@/components/peta/location-switcher";
@@ -105,6 +107,8 @@ export default function ProblemLocatorPage() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [message, setMessage] = useState("");
   const [pendingMove, setPendingMove] = useState<PendingRoomMove | null>(null);
+  const [replacingDevice, setReplacingDevice] = useState<Device | null>(null);
+  const [deletingImpactDevice, setDeletingImpactDevice] = useState<Device | null>(null);
   const [movingRoom, setMovingRoom] = useState(false);
   const [moveError, setMoveError] = useState("");
 
@@ -343,6 +347,24 @@ export default function ProblemLocatorPage() {
   }, [activeCanvasLocation?.kind, locations, selectedLocation]);
 
   async function archiveDeviceFromMap(target: Device) {
+    if (target.kind === "hypervisor") {
+      const activeVms = devices.filter(
+        (d) => !d.archived_at && d.parent_device_id === target.id,
+      );
+      if (activeVms.length > 0) {
+        setMessage(
+          `Server fisik ${target.name} masih memiliki ${activeVms.length} VM aktif. Hapus seluruh VM di menu Website terlebih dahulu.`,
+        );
+        return;
+      }
+    }
+    const children = devices.filter(
+      (d) => !d.archived_at && d.uplink_device_id === target.id,
+    );
+    if (children.length > 0) {
+      setDeletingImpactDevice(target);
+      return;
+    }
     if (
       !window.confirm(
         `Arsipkan ${target.name}? Perangkat akan dihapus dari Peta dan menu Perangkat.`,
@@ -1512,13 +1534,22 @@ export default function ProblemLocatorPage() {
                       </button>
                       {user?.role === "admin" && (
                         <>
-                          <button
-                            type="button"
-                            className={buttonClasses({size: "sm"}, "w-full text-[12px]")}
-                            onClick={() => setEditingUplinkDevice(selectedDevice)}
-                          >
-                            Ubah Kabel LAN &amp; Port
-                          </button>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              className={buttonClasses({size: "sm"}, "w-full text-[12px]")}
+                              onClick={() => setEditingUplinkDevice(selectedDevice)}
+                            >
+                              Ubah Kabel LAN &amp; Port
+                            </button>
+                            <button
+                              type="button"
+                              className={buttonClasses({size: "sm"}, "w-full text-[12px]")}
+                              onClick={() => setReplacingDevice(selectedDevice)}
+                            >
+                              Ganti perangkat
+                            </button>
+                          </div>
                           <div className="grid grid-cols-2 gap-2">
                             <button
                               type="button"
@@ -1705,6 +1736,39 @@ export default function ProblemLocatorPage() {
             setMoveError("");
           }}
           onConfirm={(opts) => void confirmRoomMove(opts)}
+        />
+      )}
+
+      {replacingDevice && (
+        <ReplaceDeviceModal
+          device={replacingDevice}
+          allDevices={devices}
+          onClose={() => setReplacingDevice(null)}
+          onReplaced={async (res, text) => {
+            setReplacingDevice(null);
+            setSelectedDevice(res.replacement);
+            setMessage(text);
+            await load();
+          }}
+        />
+      )}
+
+      {deletingImpactDevice && (
+        <DeviceImpactModal
+          mode="delete"
+          device={deletingImpactDevice}
+          childrenDevices={devices.filter(
+            (d) => !d.archived_at && d.uplink_device_id === deletingImpactDevice.id,
+          )}
+          onCancel={() => setDeletingImpactDevice(null)}
+          onConfirm={async () => {
+            await api(`/devices/${deletingImpactDevice.id}`, {method: "DELETE"});
+            setMessage(`${deletingImpactDevice.name} telah diarsipkan dari Peta & daftar Perangkat.`);
+            setDeletingImpactDevice(null);
+            setSelectedDevice(null);
+            setInspectorOpen(false);
+            await load();
+          }}
         />
       )}
     </>

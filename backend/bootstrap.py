@@ -14,6 +14,7 @@ DEMO_DEVICE_SPECS = (
     {
         "name": "Router Utama",
         "kind": DeviceKind.ROUTER.value,
+        "model_name": "MikroTik RB750Gr3",
         "address": "192.168.1.1",
         "location": "Ruang Server",
         "prometheus_job": "icmp",
@@ -21,11 +22,14 @@ DEMO_DEVICE_SPECS = (
         "network_role": NetworkRole.GATEWAY.value,
         "asset_tag": "RT-RS-01",
         "physical_group": "Rack 01",
+        "port_count": 5,
+        "uplink_type": "isp",
         "notes": "Gateway LAN contoh. Tambahkan kredensial SNMP untuk discovery port dan LLDP/CDP.",
     },
     {
         "name": "Hub Utama",
         "kind": DeviceKind.HUB.value,
+        "model_name": "Switch Unmanaged 8-Port",
         "address": "Tidak ada IP (unmanaged)",
         "location": "Ruang Server",
         "prometheus_job": "none",
@@ -34,17 +38,43 @@ DEMO_DEVICE_SPECS = (
         "network_role": NetworkRole.DISTRIBUTION.value,
         "asset_tag": "HB-RS-01",
         "physical_group": "Rack 01",
+        "port_count": 8,
+        "uplink_type": "device",
+        "uplink_parent_name": "Router Utama",
+        "uplink_port_number": 1,
         "notes": "Hub unmanaged tidak memiliki alamat IP dan tidak dapat melaporkan kondisi port.",
+    },
+    {
+        "name": "Server Proxmox Utama",
+        "kind": DeviceKind.HYPERVISOR.value,
+        "model_name": "Dell PowerEdge R740",
+        "hypervisor_host": "proxmox",
+        "address": "192.168.1.5",
+        "location": "Ruang Server",
+        "prometheus_job": "node",
+        "prometheus_target": "192.168.1.5:9100",
+        "network_role": NetworkRole.ENDPOINT.value,
+        "asset_tag": "HV-RS-01",
+        "physical_group": "Rack 01",
+        "uplink_type": "device",
+        "uplink_parent_name": "Hub Utama",
+        "uplink_port_number": 1,
+        "notes": "Server fisik hypervisor penampung VM layanan.",
     },
     {
         "name": "Access Point",
         "kind": DeviceKind.ACCESS_POINT.value,
+        "model_name": "TP-Link EAP225",
         "address": "192.168.1.2",
         "location": "Ruang Server",
         "prometheus_job": "icmp",
         "prometheus_target": "192.168.1.2",
         "network_role": NetworkRole.ACCESS.value,
         "asset_tag": "AP-RS-01",
+        "port_count": 1,
+        "uplink_type": "device",
+        "uplink_parent_name": "Hub Utama",
+        "uplink_port_number": 2,
         "notes": "Alamat manajemen access point contoh. Tambahkan kredensial SNMP bila tersedia.",
     },
     {
@@ -57,17 +87,23 @@ DEMO_DEVICE_SPECS = (
         "network_role": NetworkRole.ENDPOINT.value,
         "asset_tag": "SRV-RS-01",
         "physical_group": "Rack 01",
+        "hypervisor_host": "proxmox",
+        "parent_name": "Server Proxmox Utama",
         "notes": "Komputer 1 sebagai server monitoring. Jalankan node_exporter pada komputer ini.",
     },
     {
         "name": "Komputer 2",
         "kind": DeviceKind.OTHER.value,
+        "model_name": "PC Workstation",
         "address": "192.168.1.20",
         "location": "Ruang Kerja",
         "prometheus_job": "icmp",
         "prometheus_target": "192.168.1.20",
         "network_role": NetworkRole.ENDPOINT.value,
         "asset_tag": "PC-RK-02",
+        "uplink_type": "device",
+        "uplink_parent_name": "Hub Utama",
+        "uplink_port_number": 3,
         "notes": "Komputer client contoh yang diperiksa melalui ICMP dari server monitoring.",
     },
 )
@@ -317,7 +353,12 @@ def seed_demo_network(db: Session, *, upgrade_legacy_server: bool = False) -> No
     rooms_by_name = _ensure_demo_locations(db)
     existing_devices = {device.name: device for device in db.scalars(select(Device))}
     devices: dict[str, Device] = {}
-    for spec in DEMO_DEVICE_SPECS:
+    for raw_spec in DEMO_DEVICE_SPECS:
+        spec = {
+            k: v
+            for k, v in raw_spec.items()
+            if k not in {"uplink_parent_name", "parent_name"}
+        }
         device = existing_devices.get(spec["name"])
         target_room = rooms_by_name.get(spec["location"])
         if device is None:
@@ -338,6 +379,18 @@ def seed_demo_network(db: Session, *, upgrade_legacy_server: bool = False) -> No
         elif device.room_id is None and target_room is not None:
             device.room_id = target_room.id
         devices[device.name] = device
+    db.flush()
+
+    for raw_spec in DEMO_DEVICE_SPECS:
+        device = devices[raw_spec["name"]]
+        if "uplink_parent_name" in raw_spec and device.uplink_device_id is None:
+            parent_dev = devices.get(raw_spec["uplink_parent_name"])
+            if parent_dev is not None:
+                device.uplink_device_id = parent_dev.id
+        if "parent_name" in raw_spec and device.parent_device_id is None:
+            host_dev = devices.get(raw_spec["parent_name"])
+            if host_dev is not None:
+                device.parent_device_id = host_dev.id
     db.flush()
 
     now = utcnow()

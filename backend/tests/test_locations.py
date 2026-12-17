@@ -181,14 +181,14 @@ def test_split_and_merge_room_moves_devices_atomically(admin_client):
     dev_stay = admin_client.post(
         "/api/v1/devices",
         json={
-            "name": "AP Rapat Barat",
-            "kind": "access_point",
+            "name": "Router Rapat Barat",
+            "kind": "router",
             "address": "10.30.1.1",
             "prometheus_job": "icmp",
             "prometheus_target": "10.30.1.1",
             "room_id": room_a["id"],
             "location": room_a["name"],
-            "port_count": 1,
+            "port_count": 4,
             "uplink_type": "isp",
         },
     ).json()
@@ -391,8 +391,8 @@ def test_delete_floor_cascade_removes_empty_rooms_and_blocks_if_device_present(a
     dev_res = admin_client.post(
         "/api/v1/devices",
         json={
-            "name": "Switch L1",
-            "kind": "switch",
+            "name": "Router L1",
+            "kind": "router",
             "address": "10.99.0.10",
             "room_id": room_busy["id"],
             "location": room_busy["name"],

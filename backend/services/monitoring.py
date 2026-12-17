@@ -15,6 +15,30 @@ SERVICE_KINDS = frozenset(
     }
 )
 
+PHYSICAL_KINDS = frozenset(
+    {
+        DeviceKind.HYPERVISOR.value,
+        DeviceKind.ROUTER.value,
+        DeviceKind.SWITCH.value,
+        DeviceKind.ACCESS_POINT.value,
+        DeviceKind.HUB.value,
+        DeviceKind.CCTV.value,
+        DeviceKind.OTHER.value,
+    }
+)
+
+
+def _is_unplugged_on_map(device: Device) -> bool:
+    return (
+        device.kind in PHYSICAL_KINDS
+        and device.archived_at is None
+        and device.room_id is not None
+        and (
+            device.uplink_type == ""
+            or (device.uplink_type == "device" and device.uplink_device_id is None)
+        )
+    )
+
 
 def get_monitoring_summary(db: Session, *, is_admin: bool = True) -> MonitoringSummary:
     query = (
@@ -28,6 +52,19 @@ def get_monitoring_summary(db: Session, *, is_admin: bool = True) -> MonitoringS
     summary = prometheus_client.summary(devices)
     if not is_admin:
         summary.internet_health = None
+    else:
+        unplugged_devices = list(
+            db.scalars(
+                select(Device).where(
+                    Device.archived_at.is_(None),
+                    Device.room_id.is_not(None),
+                    Device.kind.in_(PHYSICAL_KINDS),
+                )
+            )
+        )
+        unplugged_count = sum(1 for item in unplugged_devices if _is_unplugged_on_map(item))
+        if unplugged_count > 0:
+            summary.firing_alerts += unplugged_count
     return summary
 
 
@@ -127,6 +164,33 @@ def get_alerts(
                 device_kind=device.kind if device is not None else None,
             )
         )
+    if is_admin and state in {None, "firing"}:
+        seen_unplugged = {
+            item.device_id
+            for item in enriched
+            if item.alert_code == "PerangkatTidakTerhubung" and item.device_id is not None
+        }
+        for device in devices:
+            if device.id in seen_unplugged or not _is_unplugged_on_map(device):
+                continue
+            enriched.append(
+                AlertRead(
+                    name="Perangkat tidak terhubung ke sumber jaringan",
+                    alert_code="PerangkatTidakTerhubung",
+                    severity="warning",
+                    state="firing",
+                    instance=device.address or device.name,
+                    summary=(
+                        f"{device.name} terpasang di peta tetapi belum terhubung ke perangkat "
+                        "jaringan induk (nganggur)."
+                    ),
+                    active_since=device.updated_at.isoformat() if device.updated_at else "",
+                    device_id=device.id,
+                    device_name=device.name,
+                    web_name=device.web_name or None,
+                    device_kind=device.kind,
+                )
+            )
     return enriched
 
 

@@ -2,6 +2,7 @@
 
 import {FormEvent, useEffect, useMemo, useState} from "react";
 import {Icon} from "@/components/icons";
+import {DeviceImpactModal} from "@/components/perangkat/device-impact-modal";
 import {EmptyState, StatusBadge} from "@/components/status";
 import {
   DrawerScrim,
@@ -32,6 +33,7 @@ import type {
   DeviceInput,
   DeviceKind,
   DiscoveryResult,
+  DownstreamPortAssignment,
   HypervisorHost,
   Location,
   NetworkPort,
@@ -95,6 +97,7 @@ function buildInitialForm(
     return {
       name: device.name,
       kind: device.kind,
+      model_name: device.model_name ?? "",
       address: device.address,
       location: device.location,
       prometheus_job: device.prometheus_job,
@@ -127,6 +130,7 @@ function buildInitialForm(
   return {
     name: "",
     kind: "switch",
+    model_name: "",
     address: "",
     location: "",
     prometheus_job: "icmp",
@@ -192,6 +196,9 @@ export function DeviceWizardDrawer({
   const [form, setForm] = useState<DeviceInput>(() =>
     buildInitialForm(device, defaultRoomId, defaultCoords),
   );
+  const [placementMode, setPlacementMode] = useState<"map" | "stock">(
+    device ? (device.room_id != null ? "map" : "stock") : "map",
+  );
   const [canMonitor, setCanMonitor] = useState<boolean>(
     device ? device.prometheus_job !== "none" : true,
   );
@@ -207,6 +214,50 @@ export function DeviceWizardDrawer({
   const [savedDevice, setSavedDevice] = useState<Device | null>(device);
   const [discovery, setDiscovery] = useState<DiscoveryResult | null>(null);
   const [portModes, setPortModes] = useState<Record<number, PortExpectation>>({});
+  const [impactModalMode, setImpactModalMode] = useState<"edit" | "stock" | null>(null);
+
+  const downstreamChildren = useMemo(
+    () =>
+      device
+        ? allDevices.filter((item) => !item.archived_at && item.uplink_device_id === device.id)
+        : [],
+    [allDevices, device],
+  );
+
+  const modelCatalog = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        kind: DeviceKind;
+        model_name: string;
+        port_count: number | null;
+        total: number;
+        stockCount: number;
+        mapCount: number;
+      }
+    >();
+    for (const item of allDevices) {
+      if (item.archived_at || SERVICE_KINDS.has(item.kind)) continue;
+      const model = (item.model_name ?? "").trim();
+      if (!model) continue;
+      const key = `${item.kind}::${model.toLowerCase()}::${item.port_count ?? ""}`;
+      const existing = map.get(key) ?? {
+        key,
+        kind: item.kind,
+        model_name: model,
+        port_count: item.port_count ?? null,
+        total: 0,
+        stockCount: 0,
+        mapCount: 0,
+      };
+      existing.total += 1;
+      if (item.room_id == null) existing.stockCount += 1;
+      else existing.mapCount += 1;
+      map.set(key, existing);
+    }
+    return Array.from(map.values()).sort((a, b) => a.model_name.localeCompare(b.model_name));
+  }, [allDevices]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -274,6 +325,7 @@ export function DeviceWizardDrawer({
         (item) =>
           !SERVICE_KINDS.has(item.kind) &&
           !item.archived_at &&
+          item.room_id != null &&
           !descendantDeviceIds.has(item.id),
       ),
     [allDevices, descendantDeviceIds],
@@ -403,11 +455,22 @@ export function DeviceWizardDrawer({
     if (NETWORK_PORT_KINDS.has(form.kind) && (!form.port_count || form.port_count < 1)) {
       return "Perangkat jaringan wajib mengisi jumlah port minimal 1.";
     }
+    if (placementMode === "stock") {
+      return null;
+    }
+    if (!form.room_id) {
+      return "Pilih ruangan lokasi perangkat di Peta, atau simpan sebagai Stok.";
+    }
     if (form.uplink_type !== "isp" && form.uplink_type !== "device") {
       return "Pilih koneksi jaringan perangkat (ISP atau terhubung ke perangkat jaringan).";
     }
-    if (form.uplink_type === "isp" && ispOwner) {
-      return `Koneksi ISP sudah digunakan oleh ${ispOwner.name}.`;
+    if (form.uplink_type === "isp") {
+      if (form.kind !== "router") {
+        return "Hanya perangkat Router / MikroTik yang boleh terhubung langsung ke ISP.";
+      }
+      if (ispOwner) {
+        return `Koneksi ISP sudah digunakan oleh ${ispOwner.name}.`;
+      }
     }
     if (form.uplink_type === "device") {
       if (!form.uplink_device_id) {
@@ -487,22 +550,7 @@ export function DeviceWizardDrawer({
     }
   }
 
-  async function saveAndDiscover() {
-    const step1Error = validateStep1();
-    if (step1Error) {
-      setError(step1Error);
-      setStep(1);
-      return;
-    }
-    if (canMonitor && form.address.trim().length < 2) {
-      setError("Alamat IP atau hostname wajib diisi karena perangkat ini dimonitoring.");
-      return;
-    }
-    if (canMonitor && form.kind === "cctv" && !form.stream_url.trim()) {
-      setError("URL stream RTSP wajib diisi untuk CCTV yang dimonitoring.");
-      return;
-    }
-
+  async function executeSave(downstreamAssignments?: DownstreamPortAssignment[]) {
     setError("");
     setSaving(true);
     const resolvedJob = canMonitor ? form.prometheus_job : "none";
@@ -512,26 +560,39 @@ export function DeviceWizardDrawer({
         defaultMonitoringTarget(form.address, form.kind, resolvedJob);
 
     try {
-      const selectedRoom = locations.find((item) => item.id === form.room_id);
+      const isStock = placementMode === "stock";
+      const selectedRoom = !isStock ? locations.find((item) => item.id === form.room_id) : undefined;
       const payload: DeviceInput = {
         ...form,
+        model_name: (form.model_name ?? "").trim(),
         address: canMonitor ? form.address.trim() : form.address.trim() || "Tidak dimonitor",
-        location: form.location.trim() || selectedRoom?.name || "",
+        location: isStock ? "" : form.location.trim() || selectedRoom?.name || "",
+        room_id: isStock ? null : form.room_id,
+        floorplan_x: isStock ? null : form.floorplan_x,
+        floorplan_y: isStock ? null : form.floorplan_y,
         prometheus_job: resolvedJob,
         prometheus_target: resolvedTarget,
-        is_active: true,
+        is_active: isStock ? false : true,
         credential_profile_id:
           resolvedJob === "icmp" || resolvedJob === "none" ? null : form.credential_profile_id,
-        uplink_device_id: form.uplink_type === "device" ? form.uplink_device_id : null,
-        uplink_port_number: form.uplink_type === "device" ? form.uplink_port_number : null,
+        uplink_type: isStock ? "" : form.uplink_type,
+        uplink_device_id: !isStock && form.uplink_type === "device" ? form.uplink_device_id : null,
+        uplink_port_number:
+          !isStock && form.uplink_type === "device" ? form.uplink_port_number : null,
         port_count: NETWORK_PORT_KINDS.has(form.kind) ? form.port_count : null,
         credential: secret(),
+        ...(downstreamAssignments ? {downstream_assignments: downstreamAssignments} : {}),
       };
       const stored = device
         ? await api<Device>(`/devices/${device.id}`, {method: "PATCH", body: JSON.stringify(payload)})
         : await api<Device>("/devices", {method: "POST", body: JSON.stringify(payload)});
       setSavedDevice(stored);
+      setImpactModalMode(null);
 
+      if (isStock) {
+        await onSaved(`${stored.name} disimpan ke daftar Stok (Tidak ada di peta).`, stored);
+        return;
+      }
       if (!canMonitor || resolvedJob === "none") {
         await onSaved(`${stored.name} tersimpan ke inventaris & peta.`, stored);
         return;
@@ -550,6 +611,38 @@ export function DeviceWizardDrawer({
     } finally {
       setSaving(false);
     }
+  }
+
+  async function saveAndDiscover() {
+    const step1Error = validateStep1();
+    if (step1Error) {
+      setError(step1Error);
+      setStep(1);
+      return;
+    }
+    if (canMonitor && form.address.trim().length < 2) {
+      setError("Alamat IP atau hostname wajib diisi karena perangkat ini dimonitoring.");
+      return;
+    }
+    if (canMonitor && form.kind === "cctv" && !form.stream_url.trim()) {
+      setError("URL stream RTSP wajib diisi untuk CCTV yang dimonitoring.");
+      return;
+    }
+
+    if (device && downstreamChildren.length > 0) {
+      if (placementMode === "stock" && device.room_id != null) {
+        setImpactModalMode("stock");
+        return;
+      }
+      const hasPortChange = form.port_count !== device.port_count;
+      const hasNameChange = form.name.trim() !== device.name;
+      if (hasPortChange || hasNameChange) {
+        setImpactModalMode("edit");
+        return;
+      }
+    }
+
+    await executeSave();
   }
 
   async function finish() {
@@ -685,6 +778,17 @@ export function DeviceWizardDrawer({
             {step === 1 && (
               <IdentityStep
                 form={form}
+                isCreate={!device}
+                placementMode={placementMode}
+                setPlacementMode={(nextMode) => {
+                  setPlacementMode(nextMode);
+                  if (nextMode === "stock") {
+                    setCanMonitor(false);
+                    setField("prometheus_job", "none");
+                    setField("prometheus_target", "not-monitored");
+                  }
+                }}
+                modelCatalog={modelCatalog}
                 locations={locations}
                 ispOwner={ispOwner}
                 eligibleUplinkDevices={eligibleUplinkDevices}
@@ -795,6 +899,18 @@ export function DeviceWizardDrawer({
           </div>
         </footer>
       </section>
+
+      {impactModalMode && device && (
+        <DeviceImpactModal
+          mode={impactModalMode}
+          device={device}
+          childrenDevices={downstreamChildren}
+          nextName={form.name.trim()}
+          nextPortCount={NETWORK_PORT_KINDS.has(form.kind) ? form.port_count : null}
+          onCancel={() => setImpactModalMode(null)}
+          onConfirm={(assignments) => executeSave(assignments)}
+        />
+      )}
     </>
   );
 }
@@ -820,6 +936,10 @@ function SectionHead({
 
 function IdentityStep({
   form,
+  isCreate,
+  placementMode,
+  setPlacementMode,
+  modelCatalog,
   locations,
   ispOwner,
   eligibleUplinkDevices,
@@ -829,6 +949,18 @@ function IdentityStep({
   changeKind,
 }: {
   form: DeviceInput;
+  isCreate: boolean;
+  placementMode: "map" | "stock";
+  setPlacementMode: (mode: "map" | "stock") => void;
+  modelCatalog: Array<{
+    key: string;
+    kind: DeviceKind;
+    model_name: string;
+    port_count: number | null;
+    total: number;
+    stockCount: number;
+    mapCount: number;
+  }>;
   locations: Location[];
   ispOwner: Device | null;
   eligibleUplinkDevices: Device[];
@@ -848,16 +980,90 @@ function IdentityStep({
 
   return (
     <div className={wizardStackClasses}>
+      <section className={wizardSectionClasses} aria-labelledby="placement-mode-title">
+        <SectionHead
+          id="placement-mode-title"
+          title="Status Penempatan"
+          description="Pasang langsung ke Peta (wajib koneksi kabel & ruangan) atau simpan sebagai Stok cadangan."
+        />
+        <div className="grid grid-cols-2 max-[620px]:grid-cols-1 gap-2.5">
+          <button
+            type="button"
+            onClick={() => setPlacementMode("map")}
+            className={cn(
+              "p-3 rounded-lg border text-left transition-colors cursor-pointer",
+              placementMode === "map"
+                ? "bg-blue-50 border-blue-600 ring-1 ring-blue-600"
+                : "bg-white border-line-strong hover:bg-surface-subtle",
+            )}
+          >
+            <strong className="block text-[13px] font-bold text-ink-900">
+              Pasang di Peta (Terpakai)
+            </strong>
+            <small className="block text-[11.5px] text-ink-500 mt-0.5 leading-snug">
+              Wajib pilih ruangan dan sumber koneksi kabel (atau ISP untuk Router)
+            </small>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPlacementMode("stock")}
+            className={cn(
+              "p-3 rounded-lg border text-left transition-colors cursor-pointer",
+              placementMode === "stock"
+                ? "bg-blue-50 border-blue-600 ring-1 ring-blue-600"
+                : "bg-white border-line-strong hover:bg-surface-subtle",
+            )}
+          >
+            <strong className="block text-[13px] font-bold text-ink-900">
+              Simpan sebagai Stok (Belum ada di Peta)
+            </strong>
+            <small className="block text-[11.5px] text-ink-500 mt-0.5 leading-snug">
+              Tidak perlu kabel &amp; ruangan dulu; unit sejenis otomatis digabung di daftar Stok
+            </small>
+          </button>
+        </div>
+      </section>
+
       <section className={wizardSectionClasses} aria-labelledby="identity-section-title">
         <SectionHead
           id="identity-section-title"
-          title="Identitas perangkat"
-          description="Nama, jenis, dan kapasitas port perangkat fisik."
+          title="Identitas &amp; Model Perangkat"
+          description="Pilih model yang sudah ada agar konsisten tanpa duplikasi, atau ketik model baru."
         />
+        {isCreate && modelCatalog.length > 0 && (
+          <div className={wizardSubsectionClasses}>
+            <label htmlFor="model-catalog-select" className={fieldLabelClasses}>
+              Pilih dari jenis / model yang sudah terdaftar (opsional)
+            </label>
+            <select
+              id="model-catalog-select"
+              className={inputClasses}
+              value=""
+              onChange={(event) => {
+                const chosen = modelCatalog.find((m) => m.key === event.target.value);
+                if (!chosen) return;
+                changeKind(chosen.kind);
+                setField("model_name", chosen.model_name);
+                if (chosen.port_count != null) setField("port_count", chosen.port_count);
+                if (!form.name.trim()) {
+                  setField("name", `${chosen.model_name} #${chosen.total + 1}`);
+                }
+              }}
+            >
+              <option value="">-- Gunakan model baru atau pilih dari katalog ({modelCatalog.length}) --</option>
+              {modelCatalog.map((m) => (
+                <option key={m.key} value={m.key}>
+                  {kindLabels[m.kind]} · {m.model_name}
+                  {m.port_count != null ? ` (${m.port_count} port)` : ""} — {m.total} unit ({m.mapCount} di Peta, {m.stockCount} Stok)
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className={formGridClasses}>
-          <div className={cn(fieldClasses, fieldFullClasses)}>
+          <div className={fieldClasses}>
             <label htmlFor="name" className={fieldLabelClasses}>
-              Nama perangkat
+              Nama unit perangkat
             </label>
             <input
               id="name"
@@ -865,7 +1071,19 @@ function IdentityStep({
               required
               value={form.name}
               onChange={(event) => setField("name", event.target.value)}
-              placeholder="Contoh: MikroTik Utama / Switch Lantai 1 / Server Proxmox 01"
+              placeholder="Contoh: MikroTik Utama / AP Lantai 1"
+            />
+          </div>
+          <div className={fieldClasses}>
+            <label htmlFor="model-name" className={fieldLabelClasses}>
+              Model / Tipe perangkat
+            </label>
+            <input
+              id="model-name"
+              className={inputClasses}
+              value={form.model_name ?? ""}
+              onChange={(event) => setField("model_name", event.target.value)}
+              placeholder="Contoh: TP-Link EAP225 / MikroTik RB750Gr3"
             />
           </div>
           <div className={fieldClasses}>
@@ -952,38 +1170,41 @@ function IdentityStep({
         </div>
       </section>
 
-      <section className={wizardSectionClasses} aria-labelledby="uplink-section-title">
-        <SectionHead
-          id="uplink-section-title"
-          title="Terhubung ke mana? (Wajib)"
-          description="Tentukan sumber kabel jaringan perangkat ini agar jalur LAN di Peta selalu akurat."
-        />
-        <div className="grid grid-cols-2 max-[620px]:grid-cols-1 gap-2.5">
-          <button
-            type="button"
-            disabled={Boolean(ispOwner)}
-            onClick={() => {
-              setField("uplink_type", "isp");
-              setField("uplink_device_id", null);
-              setField("uplink_port_number", null);
-              setField("network_role", "gateway");
-            }}
-            className={cn(
-              "p-3 rounded-lg border text-left transition-colors cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed",
-              form.uplink_type === "isp"
-                ? "bg-blue-50 border-blue-600 ring-1 ring-blue-600"
-                : "bg-white border-line-strong hover:bg-surface-subtle",
-            )}
-          >
-            <strong className="block text-[13px] font-bold text-ink-900">
-              Langsung ke ISP (Internet)
-            </strong>
-            <small className="block text-[11.5px] text-ink-500 mt-0.5 leading-snug">
-              {ispOwner
-                ? `Tidak tersedia — sudah dipakai oleh ${ispOwner.name}`
-                : "Hanya 1 perangkat utama (mis. MikroTik / Router) yang terhubung ke ISP"}
-            </small>
-          </button>
+      {placementMode === "map" && (
+        <section className={wizardSectionClasses} aria-labelledby="uplink-section-title">
+          <SectionHead
+            id="uplink-section-title"
+            title="Terhubung ke mana? (Wajib)"
+            description="Tentukan sumber kabel jaringan perangkat ini agar jalur LAN di Peta selalu akurat."
+          />
+          <div className="grid grid-cols-2 max-[620px]:grid-cols-1 gap-2.5">
+            <button
+              type="button"
+              disabled={form.kind !== "router" || Boolean(ispOwner)}
+              onClick={() => {
+                setField("uplink_type", "isp");
+                setField("uplink_device_id", null);
+                setField("uplink_port_number", null);
+                setField("network_role", "gateway");
+              }}
+              className={cn(
+                "p-3 rounded-lg border text-left transition-colors cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed",
+                form.uplink_type === "isp"
+                  ? "bg-blue-50 border-blue-600 ring-1 ring-blue-600"
+                  : "bg-white border-line-strong hover:bg-surface-subtle",
+              )}
+            >
+              <strong className="block text-[13px] font-bold text-ink-900">
+                Langsung ke ISP (Internet)
+              </strong>
+              <small className="block text-[11.5px] text-ink-500 mt-0.5 leading-snug">
+                {form.kind !== "router"
+                  ? "Khusus untuk Router / MikroTik penerima ISP"
+                  : ispOwner
+                    ? `Tidak tersedia — sudah dipakai oleh ${ispOwner.name}`
+                    : "Hanya 1 Router/MikroTik utama yang terhubung langsung ke ISP"}
+              </small>
+            </button>
 
           <button
             type="button"
@@ -1119,53 +1340,57 @@ function IdentityStep({
           </div>
         )}
       </section>
+      )}
 
-      <section className={wizardSectionClasses} aria-labelledby="physical-section-title">
-        <SectionHead
-          id="physical-section-title"
-          title="Lokasi fisik &amp; catatan"
-          description="Menentukan posisi perangkat pada denah gedung/ruangan."
-        />
-        <div className={formGridClasses}>
-          <div className={cn(fieldClasses, fieldFullClasses)}>
-            <label htmlFor="room" className={fieldLabelClasses}>
-              Ruang (Gedung · Lantai · Ruang)
-            </label>
-            <select
-              id="room"
-              className={inputClasses}
-              value={form.room_id ?? ""}
-              onChange={(event) => {
-                const roomId = event.target.value ? Number(event.target.value) : null;
-                setField("room_id", roomId);
-                const room = locations.find((item) => item.id === roomId);
-                if (room) setField("location", room.name);
-              }}
-            >
-              <option value="">Belum dipetakan ke ruangan</option>
-              {locations
-                .filter((item) => item.kind === "room" || item.kind === "floor")
-                .map((item) => (
-                  <option value={item.id} key={item.id}>
-                    {locationPath(item, locations)}
-                    {item.kind === "floor" ? " (Area Umum)" : ""}
-                  </option>
-                ))}
-            </select>
+        <section className={wizardSectionClasses} aria-labelledby="physical-section-title">
+          <SectionHead
+            id="physical-section-title"
+            title="Lokasi fisik &amp; catatan"
+            description="Menentukan posisi perangkat pada denah gedung/ruangan."
+          />
+          <div className={formGridClasses}>
+            {placementMode === "map" && (
+              <div className={cn(fieldClasses, fieldFullClasses)}>
+                <label htmlFor="room" className={fieldLabelClasses}>
+                  Ruang (Gedung · Lantai · Ruang)
+                </label>
+                <select
+                  id="room"
+                  className={inputClasses}
+                  required
+                  value={form.room_id ?? ""}
+                  onChange={(event) => {
+                    const roomId = event.target.value ? Number(event.target.value) : null;
+                    setField("room_id", roomId);
+                    const room = locations.find((item) => item.id === roomId);
+                    if (room) setField("location", room.name);
+                  }}
+                >
+                  <option value="">Pilih ruangan di peta…</option>
+                  {locations
+                    .filter((item) => item.kind === "room" || item.kind === "floor")
+                    .map((item) => (
+                      <option value={item.id} key={item.id}>
+                        {locationPath(item, locations)}
+                        {item.kind === "floor" ? " (Area Umum)" : ""}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+            <div className={cn(fieldClasses, fieldFullClasses)}>
+              <label htmlFor="notes" className={fieldLabelClasses}>
+                Catatan
+              </label>
+              <textarea
+                id="notes"
+                className={textareaClasses}
+                value={form.notes}
+                onChange={(event) => setField("notes", event.target.value)}
+              />
+            </div>
           </div>
-          <div className={cn(fieldClasses, fieldFullClasses)}>
-            <label htmlFor="notes" className={fieldLabelClasses}>
-              Catatan
-            </label>
-            <textarea
-              id="notes"
-              className={textareaClasses}
-              value={form.notes}
-              onChange={(event) => setField("notes", event.target.value)}
-            />
-          </div>
-        </div>
-      </section>
+        </section>
     </div>
   );
 }

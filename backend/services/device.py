@@ -17,7 +17,15 @@ from models.location import Location, LocationKind
 from models.network import NetworkLink
 from models.user import utcnow
 from schemas.credential import CredentialSecret
-from schemas.device import BulkPlacementUpdate, DeviceCreate, DeviceRead, DeviceUpdate
+from schemas.device import (
+    BulkPlacementUpdate,
+    DeviceCreate,
+    DeviceRead,
+    DeviceReplaceRequest,
+    DeviceReplaceResponse,
+    DeviceUpdate,
+    DownstreamPortAssignment,
+)
 from services.network_sync import clear_legacy_observation
 from services.probes import normalize_exporter_target
 
@@ -70,6 +78,7 @@ def redact_device_for_viewer(device: Device) -> DeviceRead:
         id=device.id,
         name=service_name,
         kind=kind,
+        model_name="",
         address="",
         location=device.location,
         prometheus_job="",
@@ -166,7 +175,13 @@ def save_credential_profile(
     return profile
 
 
-def validate_references(values: dict, db: Session, current: Device | None = None) -> None:
+def validate_references(
+    values: dict,
+    db: Session,
+    current: Device | None = None,
+    *,
+    is_create: bool = False,
+) -> None:
     room_id = values.get("room_id")
     if room_id is not None:
         room = db.get(Location, room_id)
@@ -175,8 +190,25 @@ def validate_references(values: dict, db: Session, current: Device | None = None
     profile_id = values.get("credential_profile_id")
     if profile_id is not None and db.get(CredentialProfile, profile_id) is None:
         raise UnprocessableEntityError("Profil kredensial tidak ditemukan")
-    if "parent_device_id" in values:
-        parent_id = values.get("parent_device_id")
+
+    kind = values.get("kind", current.kind if current else None)
+    if kind == DeviceKind.WEBSITE.value and (is_create or "kind" in values):
+        raise UnprocessableEntityError(
+            "Layanan website wajib didaftarkan sebagai VM pada Server Fisik "
+            "yang terdaftar di menu Perangkat"
+        )
+
+    is_vm = kind in {DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}
+    if is_vm or "parent_device_id" in values:
+        parent_id = (
+            values["parent_device_id"]
+            if "parent_device_id" in values
+            else (current.parent_device_id if current else None)
+        )
+        if is_vm and parent_id is None:
+            raise UnprocessableEntityError(
+                "VM wajib terdaftar pada Server Fisik induk yang ada di menu Perangkat"
+            )
         if parent_id is not None:
             if current is not None and parent_id == current.id:
                 raise UnprocessableEntityError(
@@ -218,6 +250,25 @@ def _ensure_no_uplink_cycle(device_id: int, target_id: int, db: Session) -> None
         cursor = parent.uplink_device_id if parent and parent.archived_at is None else None
 
 
+def _ensure_no_active_vms(device: Device, db: Session) -> None:
+    if device.kind != DeviceKind.HYPERVISOR.value:
+        return
+    vms = list(
+        db.scalars(
+            select(Device)
+            .where(Device.parent_device_id == device.id, Device.archived_at.is_(None))
+            .order_by(Device.name)
+        )
+    )
+    if vms:
+        vm_names = ", ".join((vm.web_name or vm.name) for vm in vms[:5])
+        extra = f" (+{len(vms) - 5} lainnya)" if len(vms) > 5 else ""
+        raise UnprocessableEntityError(
+            f"Server fisik {device.name} masih memiliki {len(vms)} VM aktif ({vm_names}{extra}). "
+            "Hapus seluruh VM terlebih dahulu sebelum menghapus atau memindahkan server ini."
+        )
+
+
 def validate_physical_topology_rules(
     values: dict,
     db: Session,
@@ -225,20 +276,14 @@ def validate_physical_topology_rules(
     *,
     is_create: bool = False,
 ) -> None:
-    """Validasi prasyarat gedung, port jaringan, serta aturan depends-on / ISP tunggal."""
+    """Validasi prasyarat gedung, stok vs peta, port jaringan, serta aturan depends-on."""
     kind = values.get("kind", current.kind if current else None)
     if kind not in PHYSICAL_KINDS:
         return
 
-    if is_create:
-        has_building = db.scalar(
-            select(Location.id).where(Location.kind == LocationKind.BUILDING.value).limit(1)
-        )
-        if has_building is None:
-            raise UnprocessableEntityError(
-                "Peta belum memiliki Gedung. Buat minimal satu Gedung di menu Peta "
-                "sebelum mendaftarkan perangkat."
-            )
+    room_id = values["room_id"] if "room_id" in values else (current.room_id if current else None)
+    is_stock = room_id is None
+    was_stock = current is not None and current.room_id is None
 
     port_count = (
         values["port_count"]
@@ -252,6 +297,22 @@ def validate_physical_topology_rules(
         and (port_count is None or port_count < 1)
     ):
         raise UnprocessableEntityError("Perangkat jaringan wajib mengisi jumlah port minimal 1")
+
+    if is_stock:
+        values["uplink_type"] = ""
+        values["uplink_device_id"] = None
+        values["uplink_port_number"] = None
+        return
+
+    if is_create or was_stock:
+        has_building = db.scalar(
+            select(Location.id).where(Location.kind == LocationKind.BUILDING.value).limit(1)
+        )
+        if has_building is None:
+            raise UnprocessableEntityError(
+                "Peta belum memiliki Gedung. Buat minimal satu Gedung di menu Peta "
+                "sebelum memasang perangkat."
+            )
 
     if current is not None and "port_count" in values and port_count is not None:
         children = list(
@@ -289,16 +350,22 @@ def validate_physical_topology_rules(
         else (current.uplink_port_number if current else None)
     )
 
-    if is_create and uplink_type not in {"isp", "device"}:
+    if (is_create or was_stock) and uplink_type not in {"isp", "device"}:
         raise UnprocessableEntityError(
-            "Setiap perangkat fisik wajib menentukan tujuan koneksi (ISP atau perangkat jaringan)"
+            "Setiap perangkat yang dipasang di peta wajib menentukan tujuan koneksi "
+            "(ISP atau perangkat jaringan)"
         )
-    if not is_create and "uplink_type" in values and uplink_type not in {"isp", "device"}:
+    if (
+        not is_create
+        and not was_stock
+        and "uplink_type" in values
+        and uplink_type not in {"isp", "device"}
+    ):
         raise UnprocessableEntityError(
             "Tujuan koneksi perangkat fisik harus berupa ISP atau perangkat jaringan"
         )
 
-    uplink_changed = is_create or any(
+    uplink_changed = is_create or was_stock or any(
         field in values for field in ("uplink_type", "uplink_device_id", "uplink_port_number")
     )
     if not uplink_changed:
@@ -306,6 +373,10 @@ def validate_physical_topology_rules(
 
     current_id = current.id if current is not None else None
     if uplink_type == "isp":
+        if kind != DeviceKind.ROUTER.value:
+            raise UnprocessableEntityError(
+                "Hanya perangkat Router / MikroTik yang boleh terhubung langsung ke ISP."
+            )
         existing_isp = db.scalar(
             select(Device).where(
                 Device.archived_at.is_(None),
@@ -326,8 +397,10 @@ def validate_physical_topology_rules(
         if current_id is not None and uplink_device_id == current_id:
             raise UnprocessableEntityError("Perangkat tidak dapat terhubung ke dirinya sendiri")
         target = db.get(Device, uplink_device_id)
-        if target is None or target.archived_at is not None:
-            raise UnprocessableEntityError("Perangkat jaringan tujuan tidak ditemukan")
+        if target is None or target.archived_at is not None or target.room_id is None:
+            raise UnprocessableEntityError(
+                "Perangkat jaringan tujuan tidak ditemukan atau masih berstatus stok"
+            )
         if current_id is not None:
             _ensure_no_uplink_cycle(current_id, target.id, db)
 
@@ -418,9 +491,11 @@ def create_device(payload: DeviceCreate, db: Session) -> Device:
         )
     if payload.credential is not None:
         values["credential_profile_id"] = save_credential_profile(payload.credential, db).id
-    validate_references(values, db)
+    validate_references(values, db, is_create=True)
     validate_device_semantics(values)
     validate_physical_topology_rules(values, db, is_create=True)
+    if values.get("kind") in PHYSICAL_KINDS and values.get("room_id") is None:
+        values["is_active"] = False
     device = Device(**values)
     db.add(device)
     try:
@@ -454,15 +529,141 @@ def get_device_for_user(
     return redact_device_for_viewer(device)
 
 
+def _apply_downstream_assignments(
+    source_parent_id: int,
+    target_device: Device,
+    target_port_count: int | None,
+    assignments: list[DownstreamPortAssignment],
+    db: Session,
+) -> tuple[list[int], list[int]]:
+    """Terapkan pemetaan ulang port atau pencabutan kabel perangkat hilir secara atomik."""
+    children = list(
+        db.scalars(
+            select(Device).where(
+                Device.uplink_device_id == source_parent_id,
+                Device.archived_at.is_(None),
+            )
+        )
+    )
+    children_by_id = {child.id: child for child in children}
+    seen_ids: set[int] = set()
+    for item in assignments:
+        if item.child_device_id in seen_ids:
+            raise UnprocessableEntityError("Daftar pemetaan perangkat hilir memuat ID duplikat")
+        if item.child_device_id not in children_by_id:
+            raise UnprocessableEntityError(
+                f"Perangkat #{item.child_device_id} tidak terhubung ke perangkat induk ini"
+            )
+        seen_ids.add(item.child_device_id)
+
+    reassigned: list[int] = []
+    unplugged: list[int] = []
+
+    for item in assignments:
+        if item.action == "unplug":
+            child = children_by_id[item.child_device_id]
+            child.uplink_type = ""
+            child.uplink_device_id = None
+            child.uplink_port_number = None
+            sync_uplink_network_link(child, db)
+            unplugged.append(child.id)
+
+    used_ports: set[int] = set()
+    # Hitung port yang tetap terpakai oleh child yang tidak tercantum di assignments
+    for child_id, child in children_by_id.items():
+        if child_id in seen_ids:
+            continue
+        if target_device.id != source_parent_id:
+            child.uplink_device_id = target_device.id
+        if child.uplink_port_number is not None:
+            if target_port_count is not None and (
+                child.uplink_port_number < 1 or child.uplink_port_number > target_port_count
+            ):
+                raise UnprocessableEntityError(
+                    f"Port {child.uplink_port_number} melebihi kapasitas port baru "
+                    f"({target_port_count})"
+                )
+            if child.uplink_port_number in used_ports:
+                raise UnprocessableEntityError(
+                    f"Konflik nomor port {child.uplink_port_number} pada {target_device.name}"
+                )
+            used_ports.add(child.uplink_port_number)
+        sync_uplink_network_link(child, db)
+        reassigned.append(child.id)
+
+    for item in assignments:
+        if item.action != "connect":
+            continue
+        child = children_by_id[item.child_device_id]
+        port_num = item.port_number
+        if target_port_count is not None:
+            if port_num is None:
+                raise UnprocessableEntityError(
+                    f"Pilih nomor port pada {target_device.name} untuk {child.name}"
+                )
+            if port_num < 1 or port_num > target_port_count:
+                raise UnprocessableEntityError(
+                    f"Nomor port untuk {child.name} harus antara 1 sampai {target_port_count}"
+                )
+            if port_num in used_ports:
+                raise UnprocessableEntityError(
+                    f"Port {port_num} pada {target_device.name} "
+                    "digunakan oleh lebih dari satu perangkat"
+                )
+            used_ports.add(port_num)
+        child.uplink_type = "device"
+        child.uplink_device_id = target_device.id
+        child.uplink_port_number = port_num
+        sync_uplink_network_link(child, db)
+        reassigned.append(child.id)
+
+    return reassigned, unplugged
+
+
 def update_device(device_id: int, payload: DeviceUpdate, db: Session) -> Device:
     device = get_device_or_404(device_id, db)
-    values = payload.model_dump(exclude_unset=True, mode="json", exclude={"credential"})
+    values = payload.model_dump(
+        exclude_unset=True, mode="json", exclude={"credential", "downstream_assignments"}
+    )
     if payload.credential is not None:
         values["credential_profile_id"] = save_credential_profile(
             payload.credential, db, device.credential_profile_id
         ).id
+
+    moving_to_stock = (
+        device.kind in PHYSICAL_KINDS
+        and "room_id" in values
+        and values["room_id"] is None
+        and device.room_id is not None
+    )
+    moving_from_stock = (
+        device.kind in PHYSICAL_KINDS
+        and device.room_id is None
+        and values.get("room_id") is not None
+    )
+    if moving_to_stock or (
+        "kind" in values and values["kind"] != DeviceKind.HYPERVISOR.value
+    ):
+        _ensure_no_active_vms(device, db)
+
+    if moving_to_stock:
+        values.setdefault("floorplan_x", None)
+        values.setdefault("floorplan_y", None)
+        values.setdefault("location", "")
+        values.setdefault("is_active", False)
+    elif moving_from_stock:
+        values.setdefault("is_active", True)
+
     validate_references(values, db, device)
     validate_device_semantics(values, device)
+
+    if payload.downstream_assignments is not None:
+        next_port_count = values.get("port_count", device.port_count)
+        _apply_downstream_assignments(
+            device.id, device, next_port_count, payload.downstream_assignments, db
+        )
+        db.flush()
+
     validate_physical_topology_rules(values, db, device, is_create=False)
     if (
         values.get("prometheus_job") == "icmp"
@@ -483,6 +684,14 @@ def update_device(device_id: int, payload: DeviceUpdate, db: Session) -> Device:
         )
     for key, value in values.items():
         setattr(device, key, value)
+    if moving_to_stock:
+        for child in db.scalars(
+            select(Device).where(Device.uplink_device_id == device.id, Device.archived_at.is_(None))
+        ):
+            child.uplink_type = ""
+            child.uplink_device_id = None
+            child.uplink_port_number = None
+            sync_uplink_network_link(child, db)
     if device.kind == DeviceKind.HYPERVISOR.value and "hypervisor_host" in values:
         for child_vm in db.scalars(
             select(Device).where(Device.parent_device_id == device.id, Device.archived_at.is_(None))
@@ -502,6 +711,7 @@ def update_device(device_id: int, payload: DeviceUpdate, db: Session) -> Device:
 
 def delete_device(device_id: int, db: Session) -> None:
     device = get_device_or_404(device_id, db)
+    _ensure_no_active_vms(device, db)
     device.archived_at = datetime.now(UTC)
     device.is_active = False
     device.uplink_type = ""
@@ -522,3 +732,162 @@ def delete_device(device_id: int, db: Session) -> None:
     ):
         link.active = False
     db.commit()
+
+
+def replace_device(
+    device_id: int, payload: DeviceReplaceRequest, db: Session
+) -> DeviceReplaceResponse:
+    """Ganti perangkat terpasang dengan perangkat dari stok atau perangkat baru secara atomik."""
+    old_device = get_device_or_404(device_id, db)
+    if old_device.kind not in PHYSICAL_KINDS:
+        raise UnprocessableEntityError("Hanya perangkat fisik atau jaringan yang dapat diganti")
+
+    active_vms = list(
+        db.scalars(
+            select(Device).where(
+                Device.parent_device_id == old_device.id, Device.archived_at.is_(None)
+            )
+        )
+    )
+    active_children = list(
+        db.scalars(
+            select(Device).where(
+                Device.uplink_device_id == old_device.id, Device.archived_at.is_(None)
+            )
+        )
+    )
+
+    if payload.replacement_source == "stock":
+        if payload.stock_device_id is None:
+            raise UnprocessableEntityError("Pilih perangkat pengganti dari daftar stok")
+        if payload.stock_device_id == old_device.id:
+            raise UnprocessableEntityError("Perangkat tidak dapat digantikan oleh dirinya sendiri")
+        replacement = get_device_or_404(payload.stock_device_id, db)
+        if replacement.kind not in PHYSICAL_KINDS:
+            raise UnprocessableEntityError("Perangkat pengganti harus berupa perangkat fisik")
+        if replacement.room_id is not None:
+            raise UnprocessableEntityError(
+                f"{replacement.name} sudah terpasang di peta dan bukan berstatus stok"
+            )
+    else:
+        if payload.new_device is None:
+            raise UnprocessableEntityError("Isi data perangkat pengganti baru")
+        if payload.new_device.kind.value not in PHYSICAL_KINDS:
+            raise UnprocessableEntityError("Perangkat pengganti harus berupa perangkat fisik")
+        new_values = payload.new_device.model_dump(mode="json", exclude={"credential"})
+        if new_values["prometheus_job"] == "none":
+            new_values["prometheus_target"] = "not-monitored"
+            new_values["monitoring_level"] = "limited"
+        else:
+            new_values["prometheus_target"] = normalize_device_exporter_target(
+                new_values["prometheus_target"],
+                new_values["kind"],
+                new_values["prometheus_job"],
+            )
+        if payload.new_device.credential is not None:
+            new_values["credential_profile_id"] = save_credential_profile(
+                payload.new_device.credential, db
+            ).id
+        validate_references(new_values, db, is_create=True)
+        validate_device_semantics(new_values)
+        replacement = Device(**new_values)
+        db.add(replacement)
+        db.flush()
+
+    if active_vms and replacement.kind != DeviceKind.HYPERVISOR.value:
+        raise UnprocessableEntityError(
+            f"Server fisik {old_device.name} memiliki {len(active_vms)} VM aktif sehingga "
+            "hanya boleh diganti dengan perangkat Server Fisik / Hypervisor."
+        )
+
+    # Salin lokasi fisik & denah dari perangkat lama ke perangkat pengganti
+    replacement.room_id = old_device.room_id
+    replacement.location = old_device.location
+    replacement.floorplan_x = old_device.floorplan_x
+    replacement.floorplan_y = old_device.floorplan_y
+    replacement.physical_group = old_device.physical_group
+    replacement.physical_position = old_device.physical_position
+    replacement.is_active = True
+
+    # Lepas perangkat lama lebih dulu agar port uplink lamanya bebas dipakai pengganti (jika sama)
+    old_device.uplink_type = ""
+    old_device.uplink_device_id = None
+    old_device.uplink_port_number = None
+    if payload.old_device_disposition == "stock":
+        old_device.room_id = None
+        old_device.location = ""
+        old_device.floorplan_x = None
+        old_device.floorplan_y = None
+        old_device.physical_group = ""
+        old_device.physical_position = ""
+        old_device.is_active = False
+    else:
+        old_device.archived_at = datetime.now(UTC)
+        old_device.is_active = False
+    sync_uplink_network_link(old_device, db)
+    db.flush()
+
+    uplink_values = {
+        "kind": replacement.kind,
+        "room_id": replacement.room_id,
+        "port_count": replacement.port_count,
+        "uplink_type": payload.uplink_type,
+        "uplink_media": payload.uplink_media,
+        "uplink_device_id": payload.uplink_device_id,
+        "uplink_port_number": payload.uplink_port_number,
+    }
+    validate_physical_topology_rules(uplink_values, db, replacement, is_create=True)
+    replacement.uplink_type = uplink_values["uplink_type"]
+    replacement.uplink_media = uplink_values["uplink_media"]
+    replacement.uplink_device_id = uplink_values["uplink_device_id"]
+    replacement.uplink_port_number = uplink_values["uplink_port_number"]
+    sync_uplink_network_link(replacement, db)
+
+    if active_vms:
+        for vm in active_vms:
+            vm.parent_device_id = replacement.id
+            vm.hypervisor_host = replacement.hypervisor_host
+
+    reassigned_children: list[int] = []
+    unplugged_children: list[int] = []
+    if active_children:
+        if payload.downstream_assignments:
+            reassigned_children, unplugged_children = _apply_downstream_assignments(
+                old_device.id,
+                replacement,
+                replacement.port_count,
+                payload.downstream_assignments,
+                db,
+            )
+        else:
+            auto_assignments = [
+                DownstreamPortAssignment(
+                    child_device_id=child.id,
+                    action="connect",
+                    port_number=child.uplink_port_number,
+                )
+                for child in active_children
+            ]
+            reassigned_children, unplugged_children = _apply_downstream_assignments(
+                old_device.id,
+                replacement,
+                replacement.port_count,
+                auto_assignments,
+                db,
+            )
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise DuplicateDataError(
+            "Nama perangkat atau label aset sudah digunakan"
+        ) from exc
+    db.refresh(replacement)
+    return DeviceReplaceResponse(
+        replacement=DeviceRead.model_validate(replacement),
+        old_device_id=old_device.id,
+        old_device_disposition=payload.old_device_disposition,
+        reassigned_children=reassigned_children,
+        unplugged_children=unplugged_children,
+    )

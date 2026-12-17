@@ -68,3 +68,51 @@ def viewer_client(client):
     )
     assert response.status_code == 200
     return client
+
+
+def seed_test_host(admin_client, *, hypervisor_host: str = "proxmox") -> dict[str, int]:
+    """Buat Lokasi, Router ISP, dan Server Fisik Hypervisor untuk pengujian."""
+    site = admin_client.post(
+        "/api/v1/locations", json={"name": "Kampus Test", "kind": "site"}
+    ).json()
+    building = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Gedung Test", "kind": "building", "parent_id": site["id"]},
+    ).json()
+    floor = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Lantai 1", "kind": "floor", "parent_id": building["id"]},
+    ).json()
+    room = admin_client.post(
+        "/api/v1/locations",
+        json={"name": "Ruang Server", "kind": "room", "parent_id": floor["id"]},
+    ).json()
+    router = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Router Test ISP",
+            "kind": "router",
+            "address": "10.250.0.1",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.250.0.1",
+            "room_id": room["id"],
+            "port_count": 8,
+            "uplink_type": "isp",
+        },
+    ).json()
+    host = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Server Fisik Test",
+            "kind": "hypervisor",
+            "hypervisor_host": hypervisor_host,
+            "address": "10.250.0.2",
+            "prometheus_job": "node",
+            "prometheus_target": "10.250.0.2:9100",
+            "room_id": room["id"],
+            "uplink_type": "device",
+            "uplink_device_id": router["id"],
+            "uplink_port_number": 1,
+        },
+    ).json()
+    return {"room_id": room["id"], "router_id": router["id"], "host_id": host["id"]}
