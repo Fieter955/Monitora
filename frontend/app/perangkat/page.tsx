@@ -273,10 +273,6 @@ export default function DevicesPage() {
         description="Daftarkan seluruh perangkat fisik jaringan (router, switch, access point, hub, CCTV) serta server fisik penampung VM"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Link className={buttonClasses()} href="/peta">
-              <Icon name="map" />
-              Buka Peta
-            </Link>
             <button
               className={buttonClasses()}
               onClick={() => void load(true)}

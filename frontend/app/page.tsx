@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import {useCallback, useEffect, useMemo, useState} from "react";
-import {PageHeader} from "@/components/app-shell";
-import {kindLabels} from "@/components/device-wizard-drawer";
-import {Icon} from "@/components/icons";
-import {EmptyState, MetricBar, StatusBadge} from "@/components/status";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { PageHeader } from "@/components/app-shell";
+import { kindLabels } from "@/components/device-wizard-drawer";
+import { Icon } from "@/components/icons";
+import { EmptyState, MetricBar, StatusBadge } from "@/components/status";
 import {
   Notice,
   buttonClasses,
@@ -17,9 +17,9 @@ import {
   panelSubtitleClasses,
   panelTitleClasses,
 } from "@/components/ui";
-import {api, formatBytes, formatUptime} from "@/lib/api";
-import {cn} from "@/lib/cn";
-import {getDeviceHierarchy, locationPathForId} from "@/lib/location-map";
+import { api, formatBytes, formatUptime } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { getDeviceHierarchy, locationPathForId } from "@/lib/location-map";
 import type {
   AlertItem,
   Device,
@@ -113,7 +113,7 @@ export default function DashboardPage() {
         }
         actions={
           <button
-            className={buttonClasses({size: "sm"})}
+            className={buttonClasses({ size: "sm" })}
             onClick={() => void loadData(true)}
             disabled={refreshing}
           >
@@ -185,87 +185,87 @@ export default function DashboardPage() {
       </section>
 
       <section className={panelClasses} aria-labelledby="server-health-title">
-          <div className={panelHeaderClasses}>
-            <div>
-              <h2 id="server-health-title" className={panelTitleClasses}>
-                {isAdmin ? "Kesehatan Perangkat & Website" : "Kesehatan layanan website"}
-              </h2>
-              <p className={panelSubtitleClasses}>Diperbarui otomatis setiap 30 detik</p>
-            </div>
-            <Link className={panelLinkClasses} href={isAdmin ? "/perangkat" : "/website"}>
-              {isAdmin ? "Kelola perangkat" : "Lihat semua website"}
-            </Link>
+        <div className={panelHeaderClasses}>
+          <div>
+            <h2 id="server-health-title" className={panelTitleClasses}>
+              {isAdmin ? "Kesehatan Perangkat Jaringan & Website" : "Kesehatan layanan website"}
+            </h2>
+            <p className={panelSubtitleClasses}>Diperbarui otomatis setiap 30 detik</p>
           </div>
-          {monitorableDevices.length === 0 ? (
-            <EmptyState
-              title={isAdmin ? "Belum ada perangkat atau website" : "Belum ada layanan website"}
-              description={
-                isAdmin
-                  ? "Tambahkan perangkat atau website pertama yang bisa dimonitoring melalui menu Perangkat atau Website"
-                  : "Belum ada layanan website yang terdaftar untuk dipantau"
-              }
-            />
-          ) : (
-            <div className="grid">
-              {monitorableDevices.map((device) => {
-                const metric = metrics.get(device.id);
-                const isWebService = device.kind === "website" || Boolean(device.web_name);
-                const isDuplicateType =
-                  !isWebService && (typeCounts.get(deviceTypeKey(device)) ?? 0) > 1;
-                const mapLocation = formatMapLocation(device, locations);
-                const typeLabel = [kindLabels[device.kind], device.model_name?.trim()]
-                  .filter(Boolean)
-                  .join(" · ");
-                return (
-                  <article
-                    className="grid grid-cols-[minmax(180px,1.05fr)_minmax(240px,1.55fr)_110px] max-[620px]:grid-cols-[1fr_auto] gap-5 max-[620px]:gap-3 items-center px-5 py-3.5 border-b border-line last:border-b-0"
-                    key={device.id}
-                  >
-                    <div className="min-w-0">
-                      <Link
-                        href={
-                          isWebService || !isAdmin
-                            ? `/website?device=${device.id}`
-                            : `/perangkat?device=${device.id}`
-                        }
-                        className="no-underline text-inherit"
-                      >
-                        <strong className="block font-medium text-[14px] text-ink-900 cursor-pointer hover:text-blue-700 hover:underline truncate">
-                          {device.web_name || device.name}
-                        </strong>
-                      </Link>
-                      {isWebService ? (
-                        <span className="block text-ink-500 text-[12px] leading-4 mt-0.5 truncate">
-                          {isAdmin ? `Layanan Website · ${device.address}` : "Layanan Website"}
+          <Link className={panelLinkClasses} href={isAdmin ? "/perangkat" : "/website"}>
+            {isAdmin ? "Kelola perangkat" : "Lihat semua website"}
+          </Link>
+        </div>
+        {monitorableDevices.length === 0 ? (
+          <EmptyState
+            title={isAdmin ? "Belum ada perangkat atau website" : "Belum ada layanan website"}
+            description={
+              isAdmin
+                ? "Tambahkan perangkat atau website pertama yang bisa dimonitoring melalui menu Perangkat atau Website"
+                : "Belum ada layanan website yang terdaftar untuk dipantau"
+            }
+          />
+        ) : (
+          <div className="grid">
+            {monitorableDevices.map((device) => {
+              const metric = metrics.get(device.id);
+              const isWebService = device.kind === "website" || Boolean(device.web_name);
+              const isDuplicateType =
+                !isWebService && (typeCounts.get(deviceTypeKey(device)) ?? 0) > 1;
+              const mapLocation = formatMapLocation(device, locations);
+              const typeLabel = [kindLabels[device.kind], device.model_name?.trim()]
+                .filter(Boolean)
+                .join(" · ");
+              return (
+                <article
+                  className="grid grid-cols-[minmax(180px,1.05fr)_minmax(240px,1.55fr)_110px] max-[620px]:grid-cols-[1fr_auto] gap-5 max-[620px]:gap-3 items-center px-5 py-3.5 border-b border-line last:border-b-0"
+                  key={device.id}
+                >
+                  <div className="min-w-0">
+                    <Link
+                      href={
+                        isWebService || !isAdmin
+                          ? `/website?device=${device.id}`
+                          : `/perangkat?device=${device.id}`
+                      }
+                      className="no-underline text-inherit"
+                    >
+                      <strong className="block font-medium text-[14px] text-ink-900 cursor-pointer hover:text-blue-700 hover:underline truncate">
+                        {device.web_name || device.name}
+                      </strong>
+                    </Link>
+                    {isWebService ? (
+                      <span className="block text-ink-500 text-[12px] leading-4 mt-0.5 truncate">
+                        {isAdmin ? `Layanan Website · ${device.address}` : "Layanan Website"}
+                      </span>
+                    ) : isDuplicateType ? (
+                      <div className="mt-0.5 space-y-0.5">
+                        <span className="block text-ink-500 text-[12px] leading-4 truncate">
+                          {typeLabel}
                         </span>
-                      ) : isDuplicateType ? (
-                        <div className="mt-0.5 space-y-0.5">
-                          <span className="block text-ink-500 text-[12px] leading-4 truncate">
-                            {typeLabel}
-                          </span>
-                          <span className="inline-flex items-center gap-1 rounded bg-surface-subtle px-1.5 py-0.5 text-[11.5px] font-medium text-ink-700 border border-line max-w-full truncate">
-                            Lokasi peta: {mapLocation || device.location || "Belum ditempatkan di peta (Stok)"}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="block text-ink-500 text-[12px] leading-4 mt-0.5 truncate">
-                          {mapLocation || device.location || device.address}
+                        <span className="inline-flex items-center gap-1 rounded bg-surface-subtle px-1.5 py-0.5 text-[11.5px] font-medium text-ink-700 border border-line max-w-full truncate">
+                          Lokasi peta: {mapLocation || device.location || "Belum ditempatkan di peta (Stok)"}
                         </span>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-3 gap-3 max-[620px]:col-span-full max-[620px]:row-start-2">
-                      <MetricBar compact label="CPU" value={metric?.cpu_percent ?? null} />
-                      <MetricBar compact label="Memori" value={metric?.memory_percent ?? null} />
-                      <MetricBar compact label="Disk" value={metric?.disk_percent ?? null} />
-                    </div>
-                    <div className="justify-self-end">
-                      <StatusBadge status={metric?.status ?? "unknown"} />
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
+                      </div>
+                    ) : (
+                      <span className="block text-ink-500 text-[12px] leading-4 mt-0.5 truncate">
+                        {mapLocation || device.location || device.address}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 gap-3 max-[620px]:col-span-full max-[620px]:row-start-2">
+                    <MetricBar compact label="CPU" value={metric?.cpu_percent ?? null} />
+                    <MetricBar compact label="Memori" value={metric?.memory_percent ?? null} />
+                    <MetricBar compact label="Disk" value={metric?.disk_percent ?? null} />
+                  </div>
+                  <div className="justify-self-end">
+                    <StatusBadge status={metric?.status ?? "unknown"} />
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
     </>
   );

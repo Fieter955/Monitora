@@ -13,8 +13,8 @@ import {Icon} from "./icons";
 const navigation = [
   {href: "/", label: "Ringkasan", icon: "dashboard" as const},
   {href: "/website", label: "Website", icon: "globe" as const},
-  {href: "/telemetri", label: "Telemetri", icon: "telemetry" as const, adminOnly: true},
-  {href: "/peta", label: "Pencari Gangguan", icon: "map" as const, adminOnly: true},
+  {href: "/telemetri", label: "Perangkat Jaringan", icon: "telemetry" as const, adminOnly: true},
+  {href: "/peta", label: "Denah Interaktif", icon: "map" as const, adminOnly: true},
   // Fitur /topologi dinonaktifkan sementara di frontend (lihat GEMINI.md).
   // {href: "/topologi", label: "Jalur Koneksi", icon: "topology" as const, advanced: true},
   {href: "/perangkat", label: "Perangkat", icon: "devices" as const, adminOnly: true},

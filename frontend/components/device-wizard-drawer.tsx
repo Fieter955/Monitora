@@ -1045,8 +1045,8 @@ function IdentityStep({
                 changeKind(chosen.kind);
                 setField("model_name", chosen.model_name);
                 if (chosen.port_count != null) setField("port_count", chosen.port_count);
-                if (!form.name.trim()) {
-                  setField("name", `${chosen.model_name} #${chosen.total + 1}`);
+                if (!form.name.trim() || form.name.trim() === (form.model_name ?? "").trim()) {
+                  setField("name", chosen.model_name);
                 }
               }}
             >
@@ -1128,18 +1128,6 @@ function IdentityStep({
             </div>
           )}
 
-          <div className={fieldClasses}>
-            <label htmlFor="asset-tag" className={fieldLabelClasses}>
-              Label aset (opsional)
-            </label>
-            <input
-              id="asset-tag"
-              className={inputClasses}
-              value={form.asset_tag ?? ""}
-              onChange={(event) => setField("asset_tag", event.target.value || null)}
-              placeholder="SW-RS-01"
-            />
-          </div>
         </div>
       </section>
 
