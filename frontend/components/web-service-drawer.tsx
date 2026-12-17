@@ -37,14 +37,6 @@ export interface WebServiceDrawerProps {
   onSaved: (message: string) => Promise<void>;
 }
 
-function defaultTarget(address: string, kind: WebRuntimeKind): string {
-  const clean = address.trim();
-  if (!clean) return "";
-  if (kind === "linux_server") return clean.includes(":") ? clean : `${clean}:9100`;
-  if (kind === "windows_server") return clean.includes(":") ? clean : `${clean}:9182`;
-  return clean;
-}
-
 function initialRuntimeKind(device: Device | null): WebRuntimeKind {
   if (!device) return "linux_server";
   if (device.kind === "windows_server") return "windows_server";
@@ -70,7 +62,6 @@ export function WebServiceDrawer({
     return physicalHosts[0]?.hypervisor_host ?? "esxi";
   });
   const [address, setAddress] = useState(device?.address ?? "");
-  const [target, setTarget] = useState(device?.prometheus_target ?? "");
   const [notes, setNotes] = useState(device?.notes ?? "");
   const [isActive, setIsActive] = useState(device?.is_active ?? true);
   const [saving, setSaving] = useState(false);
@@ -83,22 +74,6 @@ export function WebServiceDrawer({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
-
-  function handleKindChange(nextKind: WebRuntimeKind) {
-    const prevDefault = defaultTarget(address, kind);
-    setKind(nextKind);
-    if (!target || target === prevDefault) {
-      setTarget(defaultTarget(address, nextKind));
-    }
-  }
-
-  function handleAddressChange(nextAddress: string) {
-    const prevDefault = defaultTarget(address, kind);
-    setAddress(nextAddress);
-    if (!target || target === prevDefault) {
-      setTarget(defaultTarget(nextAddress, kind));
-    }
-  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -120,15 +95,13 @@ export function WebServiceDrawer({
     }
 
     const resolvedName = cleanWebName.slice(0, 160);
-    const resolvedTarget = (target.trim() || defaultTarget(address, kind)).trim();
 
-    const payload: DeviceInput = {
+    const payload: Omit<DeviceInput, "prometheus_target"> = {
       name: resolvedName,
       kind,
       address: address.trim(),
       location: device?.location ?? "",
       prometheus_job: kind === "linux_server" ? "node" : "windows",
-      prometheus_target: resolvedTarget,
       notes: notes.trim(),
       is_active: isActive,
       room_id: device?.room_id ?? null,
@@ -236,7 +209,7 @@ export function WebServiceDrawer({
                   id="ws-kind"
                   className={inputClasses}
                   value={kind}
-                  onChange={(e) => handleKindChange(e.target.value as WebRuntimeKind)}
+                  onChange={(e) => setKind(e.target.value as WebRuntimeKind)}
                 >
                   <option value="linux_server">VM Linux (Node Exporter)</option>
                   <option value="windows_server">VM Windows (Windows Exporter)</option>
@@ -289,7 +262,7 @@ export function WebServiceDrawer({
                 </div>
               )}
 
-              <div className={fieldClasses}>
+              <div className={cn(fieldClasses, fieldFullClasses)}>
                 <label htmlFor="ws-ip" className={fieldLabelClasses}>
                   Alamat IP VM
                 </label>
@@ -298,27 +271,9 @@ export function WebServiceDrawer({
                   className={inputClasses}
                   required
                   value={address}
-                  onChange={(e) => handleAddressChange(e.target.value)}
+                  onChange={(e) => setAddress(e.target.value)}
                   placeholder="10.10.1.12"
                 />
-              </div>
-              <div className={fieldClasses}>
-                <label htmlFor="ws-target" className={fieldLabelClasses}>
-                  Target Exporter
-                </label>
-                <input
-                  id="ws-target"
-                  className={inputClasses}
-                  required
-                  value={target}
-                  onChange={(e) => setTarget(e.target.value)}
-                  placeholder={kind === "linux_server" ? "10.10.1.12:9100" : "10.10.1.12:9182"}
-                />
-                <small className={fieldHintClasses}>
-                  {kind === "linux_server"
-                    ? "Otomatis port :9100 untuk Node Exporter."
-                    : "Otomatis port :9182 untuk Windows Exporter."}
-                </small>
               </div>
               <div className={cn(fieldClasses, fieldFullClasses)}>
                 <label htmlFor="ws-notes" className={fieldLabelClasses}>

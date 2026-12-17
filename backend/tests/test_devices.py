@@ -203,6 +203,52 @@ def test_exporter_targets_are_normalized_on_create_and_update(admin_client):
     assert windows_custom.json()["prometheus_target"] == "192.168.0.61:9200"
 
 
+def test_exporter_targets_auto_derived_when_omitted_for_linux_and_windows(admin_client):
+    infra = seed_test_host(admin_client)
+    linux_payload = {
+        k: v for k, v in DEVICE.items() if k != "prometheus_target"
+    }
+    linux = admin_client.post(
+        "/api/v1/devices",
+        json={
+            **linux_payload,
+            "name": "Website Linux Auto",
+            "kind": "linux_server",
+            "address": "10.10.2.10",
+            "prometheus_job": "node",
+            "parent_device_id": infra["host_id"],
+        },
+    )
+    assert linux.status_code == 201
+    assert linux.json()["prometheus_target"] == "10.10.2.10:9100"
+
+    windows = admin_client.post(
+        "/api/v1/devices",
+        json={
+            **linux_payload,
+            "name": "Website Windows Auto",
+            "kind": "windows_server",
+            "address": "10.10.2.20",
+            "prometheus_job": "windows",
+            "parent_device_id": infra["host_id"],
+        },
+    )
+    assert windows.status_code == 201
+    assert windows.json()["prometheus_target"] == "10.10.2.20:9182"
+
+    # Ubah alamat IP dan OS tanpa mengirim prometheus_target
+    switched = admin_client.patch(
+        f"/api/v1/devices/{linux.json()['id']}",
+        json={
+            "kind": "windows_server",
+            "prometheus_job": "windows",
+            "address": "10.10.2.15",
+        },
+    )
+    assert switched.status_code == 200
+    assert switched.json()["prometheus_target"] == "10.10.2.15:9182"
+
+
 def test_physical_hypervisor_hosts_and_parent_vm_linking(admin_client):
     site = admin_client.post(
         "/api/v1/locations", json={"name": "Kampus Utama", "kind": "site"}

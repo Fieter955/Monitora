@@ -230,6 +230,7 @@ export function DeviceWizardDrawer({
       {
         key: string;
         kind: DeviceKind;
+        name: string;
         model_name: string;
         port_count: number | null;
         total: number;
@@ -239,12 +240,14 @@ export function DeviceWizardDrawer({
     >();
     for (const item of allDevices) {
       if (item.archived_at || SERVICE_KINDS.has(item.kind)) continue;
+      const name = item.name.trim();
       const model = (item.model_name ?? "").trim();
-      if (!model) continue;
-      const key = `${item.kind}::${model.toLowerCase()}::${item.port_count ?? ""}`;
+      if (!name && !model) continue;
+      const key = `${item.kind}::${name.toLowerCase()}::${model.toLowerCase()}::${item.port_count ?? ""}`;
       const existing = map.get(key) ?? {
         key,
         kind: item.kind,
+        name: name || model,
         model_name: model,
         port_count: item.port_count ?? null,
         total: 0,
@@ -256,7 +259,9 @@ export function DeviceWizardDrawer({
       else existing.mapCount += 1;
       map.set(key, existing);
     }
-    return Array.from(map.values()).sort((a, b) => a.model_name.localeCompare(b.model_name));
+    return Array.from(map.values()).sort(
+      (a, b) => a.name.localeCompare(b.name) || a.model_name.localeCompare(b.model_name),
+    );
   }, [allDevices]);
 
   useEffect(() => {
@@ -266,6 +271,25 @@ export function DeviceWizardDrawer({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
+
+  useEffect(() => {
+    if (!device || device.room_id == null || device.prometheus_job !== "snmp") return;
+    let cancelled = false;
+    api<DiscoveryResult>(`/devices/${device.id}/discovery`)
+      .then((result) => {
+        if (cancelled || result.ports.length === 0) return;
+        setDiscovery((current) => current ?? result);
+        setPortModes((current) =>
+          Object.keys(current).length > 0
+            ? current
+            : Object.fromEntries(result.ports.map((port) => [port.id, port.expectation])),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [device]);
 
   const ispOwner = useMemo(
     () =>
@@ -650,7 +674,7 @@ export function DeviceWizardDrawer({
     setSaving(true);
     setError("");
     try {
-      if (form.network_role === "gateway" && form.prometheus_job === "snmp") {
+      if ((form.network_role === "gateway" || form.uplink_type === "isp") && form.prometheus_job === "snmp") {
         await api(`/devices/${savedDevice.id}`, {
           method: "PATCH",
           body: JSON.stringify({
@@ -747,6 +771,7 @@ export function DeviceWizardDrawer({
                   )}
                   aria-current={isCurrent ? "step" : undefined}
                   disabled={isDisabled}
+                  title={isDisabled ? "Tersedia setelah discovery port SNMP selesai" : undefined}
                   onClick={() => goToStep(item.id)}
                 >
                   <span
@@ -955,6 +980,7 @@ function IdentityStep({
   modelCatalog: Array<{
     key: string;
     kind: DeviceKind;
+    name: string;
     model_name: string;
     port_count: number | null;
     total: number;
@@ -969,6 +995,7 @@ function IdentityStep({
   setField: <K extends keyof DeviceInput>(key: K, value: DeviceInput[K]) => void;
   changeKind: (kind: DeviceKind) => void;
 }) {
+  const [selectedCatalogKey, setSelectedCatalogKey] = useState("");
   const isNetworkPortDevice = NETWORK_PORT_KINDS.has(form.kind);
   const selectedTarget =
     form.uplink_type === "device" && form.uplink_device_id != null
@@ -1038,23 +1065,22 @@ function IdentityStep({
             <select
               id="model-catalog-select"
               className={inputClasses}
-              value=""
+              value={selectedCatalogKey}
               onChange={(event) => {
                 const chosen = modelCatalog.find((m) => m.key === event.target.value);
                 if (!chosen) return;
+                setSelectedCatalogKey(chosen.key);
                 changeKind(chosen.kind);
+                setField("name", chosen.name);
                 setField("model_name", chosen.model_name);
                 if (chosen.port_count != null) setField("port_count", chosen.port_count);
-                if (!form.name.trim() || form.name.trim() === (form.model_name ?? "").trim()) {
-                  setField("name", chosen.model_name);
-                }
               }}
             >
               <option value="">-- Gunakan model baru atau pilih dari katalog ({modelCatalog.length}) --</option>
               {modelCatalog.map((m) => (
                 <option key={m.key} value={m.key}>
-                  {kindLabels[m.kind]} · {m.model_name}
-                  {m.port_count != null ? ` (${m.port_count} port)` : ""} — {m.total} unit ({m.mapCount} di Peta, {m.stockCount} Stok)
+                  {m.model_name ? `${m.name} - ${m.model_name}` : m.name} ({kindLabels[m.kind]}
+                  {m.port_count != null ? `, ${m.port_count} port` : ""}) — {m.total} unit ({m.mapCount} di Peta, {m.stockCount} Stok)
                 </option>
               ))}
             </select>
@@ -1377,11 +1403,6 @@ function AccessStep({
   setCredential: React.Dispatch<React.SetStateAction<CredentialSecret>>;
   testResult: string;
 }) {
-  const autoTarget = defaultMonitoringTarget(form.address, form.kind, form.prometheus_job);
-  const activeTarget = form.prometheus_target.trim() || autoTarget;
-  const hasCustomTarget = Boolean(autoTarget) && activeTarget !== autoTarget;
-  const [showAdvanced, setShowAdvanced] = useState(hasCustomTarget);
-
   return (
     <div className={wizardStackClasses}>
       <section className={wizardSectionClasses} aria-labelledby="monitor-question-title">
@@ -1511,33 +1532,6 @@ function AccessStep({
                   description="Monitora otomatis memeriksa apakah komputer/client ini sedang menyala atau mati menggunakan alamat IP."
                 />
               )}
-
-              <div className={cn(fieldClasses, fieldFullClasses)}>
-                <button
-                  type="button"
-                  onClick={() => setShowAdvanced((v) => !v)}
-                  className="justify-self-start py-0 px-0 text-[12px] font-semibold text-blue-700 bg-transparent border-0 cursor-pointer hover:underline"
-                >
-                  {showAdvanced ? "Sembunyikan target lanjutan" : "Atur target monitoring secara manual (opsional)"}
-                </button>
-                {showAdvanced && (
-                  <div className="mt-2 grid gap-1.5">
-                    <label htmlFor="target" className={fieldLabelClasses}>
-                      Target monitoring
-                    </label>
-                    <input
-                      id="target"
-                      className={inputClasses}
-                      value={form.prometheus_target}
-                      onChange={(event) => setField("prometheus_target", event.target.value)}
-                      placeholder={autoTarget || "192.168.1.1"}
-                    />
-                    <small className={fieldHintClasses}>
-                      Otomatis diisi oleh sistem: <code>{autoTarget || "—"}</code>
-                    </small>
-                  </div>
-                )}
-              </div>
             </div>
           </section>
 

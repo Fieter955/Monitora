@@ -20,7 +20,6 @@ import {
   tabItemClasses,
   tablePrimaryClasses,
   tableRowClasses,
-  tableSecondaryClasses,
   tableWrapClasses,
   tdClasses,
   thClasses,
@@ -356,11 +355,6 @@ function AlertsContent() {
                                 </span>
                               )}
                             </div>
-                            <span className={tableSecondaryClasses}>
-                              {alert.state === "pending"
-                                ? "Menunggu durasi aturan"
-                                : "Sedang aktif"}
-                            </span>
                           </td>
                           <td className={tdClasses}>
                             {targetTitle ? (

@@ -491,8 +491,14 @@ def create_device(payload: DeviceCreate, db: Session) -> Device:
         values["prometheus_target"] = "not-monitored"
         values["monitoring_level"] = "limited"
     else:
+        raw_target = values["prometheus_target"]
+        if (
+            values["kind"] in {DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}
+            and raw_target in {"", "not-monitored"}
+        ):
+            raw_target = values["address"]
         values["prometheus_target"] = normalize_device_exporter_target(
-            values["prometheus_target"], values["kind"], values["prometheus_job"]
+            raw_target, values["kind"], values["prometheus_job"]
         )
     if payload.credential is not None and values["prometheus_job"] != "none":
         values["credential_profile_id"] = save_credential_profile(payload.credential, db).id
@@ -683,16 +689,32 @@ def update_device(device_id: int, payload: DeviceUpdate, db: Session) -> Device:
     ):
         values["credential_profile_id"] = None
         clear_legacy_observation(db, device.id, source="librenms")
-    if values.get("prometheus_job") == "none":
+    effective_job = values.get("prometheus_job", device.prometheus_job)
+    if effective_job == "none":
         values["prometheus_target"] = "not-monitored"
         values["monitoring_level"] = "limited"
         values["credential_profile_id"] = None
         clear_legacy_observation(db, device.id, source="librenms")
     elif "prometheus_target" in values:
+        raw_target = values["prometheus_target"]
+        if (
+            effective_kind in {DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}
+            and raw_target in {"", "not-monitored"}
+        ):
+            raw_target = values.get("address", device.address)
         values["prometheus_target"] = normalize_device_exporter_target(
-            values["prometheus_target"],
-            values.get("kind", device.kind),
-            values.get("prometheus_job", device.prometheus_job),
+            raw_target,
+            effective_kind,
+            effective_job,
+        )
+    elif (
+        effective_kind in {DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}
+        and ("address" in values or "kind" in values or "prometheus_job" in values)
+    ):
+        values["prometheus_target"] = normalize_device_exporter_target(
+            values.get("address", device.address),
+            effective_kind,
+            effective_job,
         )
     for key, value in values.items():
         setattr(device, key, value)
