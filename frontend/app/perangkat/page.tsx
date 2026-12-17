@@ -1,19 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import {useCallback, useEffect, useMemo, useState} from "react";
-import {PageHeader} from "@/components/app-shell";
-import {DeviceHealthDrawer} from "@/components/device-health-drawer";
-import {DeviceWizardDrawer, kindLabels} from "@/components/device-wizard-drawer";
-import {Icon} from "@/components/icons";
-import {DeviceImpactModal} from "@/components/perangkat/device-impact-modal";
-import {ReplaceDeviceModal} from "@/components/perangkat/replace-device-modal";
-import {EmptyState} from "@/components/status";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { PageHeader } from "@/components/app-shell";
+import { DeviceHealthDrawer } from "@/components/device-health-drawer";
+import { DeviceWizardDrawer, kindLabels } from "@/components/device-wizard-drawer";
+import { Icon } from "@/components/icons";
+import { DeviceImpactModal } from "@/components/perangkat/device-impact-modal";
+import { ReplaceDeviceModal } from "@/components/perangkat/replace-device-modal";
+import { EmptyState } from "@/components/status";
 import {
   Notice,
   buttonClasses,
   dataTableClasses,
   iconButtonClasses,
+  inputClasses,
   panelClasses,
   panelHeaderClasses,
   panelSubtitleClasses,
@@ -28,14 +29,15 @@ import {
   tdClasses,
   thClasses,
 } from "@/components/ui";
-import {api, ApiError} from "@/lib/api";
-import {cn} from "@/lib/cn";
-import {locationPathForId} from "@/lib/location-map";
-import type {Device, Location, SystemCapabilities, User} from "@/lib/types";
+import { api, ApiError } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { locationPathForId } from "@/lib/location-map";
+import type { Device, Location, SystemCapabilities, User } from "@/lib/types";
 
 const NETWORK_PORT_KINDS = new Set(["router", "switch", "access_point", "hub"]);
 
 type InventoryTab = "all" | "mapped" | "stock";
+type MonitoringFilter = "all" | "monitored" | "unmonitored";
 
 interface DeviceGroupRow {
   key: string;
@@ -79,6 +81,7 @@ export default function DevicesPage() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<InventoryTab>("all");
+  const [monitoringFilter, setMonitoringFilter] = useState<MonitoringFilter>("all");
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const [editing, setEditing] = useState<Device | null | undefined>(undefined);
   const [replacingDevice, setReplacingDevice] = useState<Device | null>(null);
@@ -196,8 +199,36 @@ export default function DevicesPage() {
     return map;
   }, [devices]);
 
-  const allGroupedRows = useMemo(() => groupByModel(physicalDevices), [physicalDevices]);
-  const stockGroupedRows = useMemo(() => groupByModel(stockDevices), [stockDevices]);
+  const matchesMonitoringFilter = useCallback(
+    (device: Device) => {
+      if (monitoringFilter === "monitored") return device.prometheus_job !== "none";
+      if (monitoringFilter === "unmonitored") return device.prometheus_job === "none";
+      return true;
+    },
+    [monitoringFilter],
+  );
+
+  const filteredPhysicalDevices = useMemo(
+    () => physicalDevices.filter(matchesMonitoringFilter),
+    [physicalDevices, matchesMonitoringFilter],
+  );
+  const filteredMappedDevices = useMemo(
+    () => mappedDevices.filter(matchesMonitoringFilter),
+    [mappedDevices, matchesMonitoringFilter],
+  );
+  const filteredStockDevices = useMemo(
+    () => stockDevices.filter(matchesMonitoringFilter),
+    [stockDevices, matchesMonitoringFilter],
+  );
+
+  const allGroupedRows = useMemo(
+    () => groupByModel(filteredPhysicalDevices),
+    [filteredPhysicalDevices],
+  );
+  const stockGroupedRows = useMemo(
+    () => groupByModel(filteredStockDevices),
+    [filteredStockDevices],
+  );
 
   function toggleGroup(key: string) {
     setExpandedGroups((prev) => {
@@ -232,7 +263,7 @@ export default function DevicesPage() {
       return;
     }
     try {
-      await api(`/devices/${device.id}`, {method: "DELETE"});
+      await api(`/devices/${device.id}`, { method: "DELETE" });
       setMessage(`${device.name} telah diarsipkan.`);
       await load();
     } catch (reason) {
@@ -256,7 +287,7 @@ export default function DevicesPage() {
           description="Gunakan menu Website atau Telemetri untuk memantau status layanan web"
         />
         <div className="mt-4">
-          <Link className={buttonClasses({variant: "primary"})} href="/website">
+          <Link className={buttonClasses({ variant: "primary" })} href="/website">
             <Icon name="globe" />
             Buka Layanan Website
           </Link>
@@ -283,7 +314,7 @@ export default function DevicesPage() {
             </button>
             {isAdmin && (
               <button
-                className={buttonClasses({variant: "primary"})}
+                className={buttonClasses({ variant: "primary" })}
                 onClick={() => setEditing(null)}
                 disabled={!hasBuilding}
                 title={
@@ -314,7 +345,7 @@ export default function DevicesPage() {
           title={`${unpluggedDevices.length} perangkat di peta tidak terhubung ke sumber jaringan (nganggur)`}
           description="Perangkat yang kabelnya terlepas atau dicabut otomatis memicu alert resmi. Klik Edit pada perangkat terkait untuk mencolokkan kabel kembali."
           action={
-            <Link className={buttonClasses({size: "sm"})} href="/alert">
+            <Link className={buttonClasses({ size: "sm" })} href="/alert">
               Lihat di Alert →
             </Link>
           }
@@ -328,7 +359,7 @@ export default function DevicesPage() {
           title="Peta Gedung belum didefinisikan"
           description="Perangkat hanya dapat ditambahkan setelah peta memiliki minimal satu Gedung agar perangkat terhubung dengan lokasi dan topologi LAN."
           action={
-            <Link className={buttonClasses({variant: "primary", size: "sm"})} href="/peta">
+            <Link className={buttonClasses({ variant: "primary", size: "sm" })} href="/peta">
               <Icon name="map" />
               Buat Gedung di Peta
             </Link>
@@ -374,7 +405,7 @@ export default function DevicesPage() {
       </div>
 
       <section className={panelClasses} aria-labelledby="device-table-title">
-        <div className={panelHeaderClasses}>
+        <div className={cn(panelHeaderClasses, "flex-wrap")}>
           <div>
             <h2 id="device-table-title" className={panelTitleClasses}>
               {activeTab === "mapped"
@@ -385,30 +416,48 @@ export default function DevicesPage() {
             </h2>
             <p className={panelSubtitleClasses}>
               {activeTab === "mapped"
-                ? `${mappedDevices.length} perangkat terpasang · ditampilkan per unit sesuai lokasi peta`
+                ? `${filteredMappedDevices.length} perangkat terpasang · ditampilkan per unit sesuai lokasi peta`
                 : activeTab === "stock"
-                  ? `${stockDevices.length} unit stok tersedia · unit dengan jenis & model sama digabung`
-                  : `${physicalDevices.length} perangkat fisik terdaftar · sinkron otomatis dengan Peta`}
+                  ? `${filteredStockDevices.length} unit stok tersedia · unit dengan jenis & model sama digabung`
+                  : `${filteredPhysicalDevices.length} perangkat fisik terdaftar · sinkron otomatis dengan Peta`}
             </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <select
+              className={cn(inputClasses, "w-auto min-w-[180px] bg-surface")}
+              aria-label="Filter status pemantauan"
+              value={monitoringFilter}
+              onChange={(e) => setMonitoringFilter(e.target.value as MonitoringFilter)}
+            >
+              <option value="all">Semua</option>
+              <option value="monitored">Monitoring</option>
+              <option value="unmonitored">Tidak dimonitoring</option>
+            </select>
           </div>
         </div>
         {loading ? (
           <div className="min-h-[126px] flex items-center justify-center gap-3 p-6 text-ink-600 text-left">
             Memuat inventaris…
           </div>
-        ) : (activeTab === "mapped" ? mappedDevices : activeTab === "stock" ? stockDevices : physicalDevices).length === 0 ? (
+        ) : (activeTab === "mapped" ? filteredMappedDevices : activeTab === "stock" ? filteredStockDevices : filteredPhysicalDevices).length === 0 ? (
           <EmptyState
             title={
-              activeTab === "stock"
-                ? "Belum ada stok perangkat"
-                : activeTab === "mapped"
-                  ? "Belum ada perangkat terpasang di peta"
-                  : "Inventaris perangkat fisik masih kosong"
+              monitoringFilter !== "all" &&
+              (activeTab === "mapped" ? mappedDevices : activeTab === "stock" ? stockDevices : physicalDevices).length > 0
+                ? "Tidak ada perangkat yang cocok"
+                : activeTab === "stock"
+                  ? "Belum ada stok perangkat"
+                  : activeTab === "mapped"
+                    ? "Belum ada perangkat terpasang di peta"
+                    : "Inventaris perangkat fisik masih kosong"
             }
             description={
-              hasBuilding
-                ? "Tambahkan perangkat fisik baru sebagai terpasang di peta atau simpan sebagai stok"
-                : "Mulai dengan membuat Gedung & Ruangan pada menu Peta terlebih dahulu"
+              monitoringFilter !== "all" &&
+              (activeTab === "mapped" ? mappedDevices : activeTab === "stock" ? stockDevices : physicalDevices).length > 0
+                ? "Tidak ada perangkat dengan status pemantauan yang dipilih pada tab ini"
+                : hasBuilding
+                  ? "Tambahkan perangkat fisik baru sebagai terpasang di peta atau simpan sebagai stok"
+                  : "Mulai dengan membuat Gedung & Ruangan pada menu Peta terlebih dahulu"
             }
           />
         ) : (
@@ -430,15 +479,15 @@ export default function DevicesPage() {
               </thead>
               <tbody>
                 {(activeTab === "mapped"
-                  ? mappedDevices.map((d) => ({
-                      key: `mapped:${d.id}`,
-                      items: [d],
-                      isGrouped: false,
-                      label: d.name,
-                      modelName: d.model_name ?? "",
-                      kind: d.kind,
-                      portCount: d.port_count ?? null,
-                    }))
+                  ? filteredMappedDevices.map((d) => ({
+                    key: `mapped:${d.id}`,
+                    items: [d],
+                    isGrouped: false,
+                    label: d.name,
+                    modelName: d.model_name ?? "",
+                    kind: d.kind,
+                    portCount: d.port_count ?? null,
+                  }))
                   : activeTab === "stock"
                     ? stockGroupedRows
                     : allGroupedRows
@@ -498,7 +547,7 @@ export default function DevicesPage() {
                               {stockInGroup > 0 && (
                                 <button
                                   type="button"
-                                  className={buttonClasses({size: "sm"})}
+                                  className={buttonClasses({ size: "sm" })}
                                   onClick={() => setEditing(firstStock)}
                                 >
                                   Pasang ke Peta
@@ -506,7 +555,7 @@ export default function DevicesPage() {
                               )}
                               <button
                                 type="button"
-                                className={buttonClasses({size: "sm"})}
+                                className={buttonClasses({ size: "sm" })}
                                 onClick={() => toggleGroup(group.key)}
                               >
                                 {isExpanded ? "Tutup" : `Rincian (${group.items.length})`}
@@ -568,7 +617,7 @@ export default function DevicesPage() {
           childrenDevices={childrenByDevice.get(deletingImpactDevice.id) ?? []}
           onCancel={() => setDeletingImpactDevice(null)}
           onConfirm={async () => {
-            await api(`/devices/${deletingImpactDevice.id}`, {method: "DELETE"});
+            await api(`/devices/${deletingImpactDevice.id}`, { method: "DELETE" });
             setMessage(`${deletingImpactDevice.name} telah diarsipkan.`);
             setDeletingImpactDevice(null);
             await load();
@@ -609,13 +658,6 @@ export default function DevicesPage() {
               )}
             >
               {device.name}
-            </span>
-            <span className={tableSecondaryClasses}>
-              {device.address &&
-              device.address.trim() !== "" &&
-              device.address !== "Tidak dimonitor"
-                ? device.address
-                : "-"}
             </span>
           </button>
         </td>
@@ -696,7 +738,7 @@ export default function DevicesPage() {
         <td className={tdClasses}>
           {isStock ? (
             <span className="inline-block px-2 py-0.5 rounded-md bg-surface-subtle text-ink-700 text-[12px] font-medium">
-              Stok (Tidak ada di peta)
+              Belum Dipakai di Peta
             </span>
           ) : (
             <Link
@@ -712,7 +754,7 @@ export default function DevicesPage() {
             <div className={tableActionsClasses}>
               {!isStock && (
                 <button
-                  className={buttonClasses({size: "sm"})}
+                  className={buttonClasses({ size: "sm" })}
                   onClick={() => setReplacingDevice(device)}
                   title="Ganti perangkat ini dengan unit stok atau perangkat baru"
                 >
