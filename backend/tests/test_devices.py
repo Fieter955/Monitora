@@ -39,12 +39,18 @@ def test_viewer_cannot_change_inventory(viewer_client):
     assert response.status_code == 403
 
 
-def test_duplicate_device_name_is_rejected(admin_client):
+def test_duplicate_device_name_is_allowed(admin_client):
     infra = seed_test_host(admin_client)
     payload = {**DEVICE, "parent_device_id": infra["host_id"]}
-    assert admin_client.post("/api/v1/devices", json=payload).status_code == 201
-    response = admin_client.post("/api/v1/devices", json=payload)
-    assert response.status_code == 409
+    first = admin_client.post("/api/v1/devices", json=payload)
+    assert first.status_code == 201
+    second = admin_client.post(
+        "/api/v1/devices",
+        json={**payload, "address": "10.10.0.13", "prometheus_target": "10.10.0.13:9100"},
+    )
+    assert second.status_code == 201
+    assert first.json()["id"] != second.json()["id"]
+    assert first.json()["name"] == second.json()["name"]
 
 
 def test_http_discovery_exposes_active_devices_only(admin_client):

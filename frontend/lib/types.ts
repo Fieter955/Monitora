@@ -406,9 +406,30 @@ export interface AlertItem {
   device_name?: string | null;
   web_name?: string | null;
   device_kind?: DeviceKind | null;
+  requires_human_validation?: boolean;
 }
 
-export type AlertProblemCategory = "network" | "web" | "server" | "cctv" | "other";
+export type AlertValidationAction =
+  | "mark_normal"
+  | "set_ports_required"
+  | "set_ports_spare"
+  | "move_to_stock";
+
+export interface AlertValidationItem {
+  id: number;
+  alert_code: string;
+  instance: string;
+  device_id: number | null;
+  device_name: string;
+  match_summary: string;
+  action_taken: AlertValidationAction | string;
+  reason: string;
+  validated_by_username: string;
+  validated_at: string;
+  is_active: boolean;
+}
+
+export type AlertProblemCategory = "network" | "server" | "cctv" | "other";
 
 export interface AlertResolutionOption {
   id: number;

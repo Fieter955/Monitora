@@ -9,6 +9,7 @@ from models.alert_playbook import (  # noqa: F401
     AlertProblemType,
     AlertResolutionOption,
 )
+from models.alert_validation import AlertValidation  # noqa: F401
 from models.credential import CredentialProfile  # noqa: F401
 from models.device import Device  # noqa: F401
 from models.location import Location, MapLayout  # noqa: F401

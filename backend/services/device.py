@@ -166,9 +166,22 @@ def save_credential_profile(
     secret = payload.model_dump(exclude={"name", "kind"}, exclude_none=True)
     profile = db.get(CredentialProfile, profile_id) if profile_id else None
     if profile is None:
+        base_name = payload.name.strip()
+        candidate_name = base_name
+        suffix = 2
+        while (
+            db.scalar(
+                select(CredentialProfile.id).where(CredentialProfile.name == candidate_name)
+            )
+            is not None
+        ):
+            candidate_name = f"{base_name} ({suffix})"
+            suffix += 1
         profile = CredentialProfile(name="", kind="", encrypted_payload="")
         db.add(profile)
-    profile.name = payload.name.strip()
+        profile.name = candidate_name
+    else:
+        profile.name = payload.name.strip()
     profile.kind = payload.kind.value
     profile.encrypted_payload = encrypt_credentials(secret)
     db.flush()
@@ -516,7 +529,7 @@ def create_device(payload: DeviceCreate, db: Session) -> Device:
     except IntegrityError as exc:
         db.rollback()
         raise DuplicateDataError(
-            "Nama perangkat atau label aset sudah digunakan"
+            "Label aset sudah digunakan"
         ) from exc
     db.refresh(device)
     return device
@@ -737,7 +750,7 @@ def update_device(device_id: int, payload: DeviceUpdate, db: Session) -> Device:
     except IntegrityError as exc:
         db.rollback()
         raise DuplicateDataError(
-            "Nama perangkat atau label aset sudah digunakan"
+            "Label aset sudah digunakan"
         ) from exc
     db.refresh(device)
     return device
@@ -920,7 +933,7 @@ def replace_device(
     except IntegrityError as exc:
         db.rollback()
         raise DuplicateDataError(
-            "Nama perangkat atau label aset sudah digunakan"
+            "Label aset sudah digunakan"
         ) from exc
     db.refresh(replacement)
     return DeviceReplaceResponse(

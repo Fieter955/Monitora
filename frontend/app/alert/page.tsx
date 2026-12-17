@@ -4,6 +4,7 @@ import Link from "next/link";
 import {useRouter, useSearchParams} from "next/navigation";
 import {Suspense, useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {AlertGuideModal} from "@/components/alerts/alert-guide-modal";
+import {AlertValidationModal} from "@/components/alerts/alert-validation-modal";
 import {PlaybookCatalog} from "@/components/alerts/playbook-catalog";
 import {PageHeader} from "@/components/app-shell";
 import {Icon} from "@/components/icons";
@@ -24,11 +25,18 @@ import {
   tdClasses,
   thClasses,
 } from "@/components/ui";
-import {api} from "@/lib/api";
+import {ApiError, api} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import type {AlertItem, AlertProblemType, Device, DeviceHealth, User} from "@/lib/types";
+import type {
+  AlertItem,
+  AlertProblemType,
+  AlertValidationItem,
+  Device,
+  DeviceHealth,
+  User,
+} from "@/lib/types";
 
-type AlertPageTab = "active" | "playbooks";
+type AlertPageTab = "active" | "playbooks" | "validations";
 
 function AlertsContent() {
   const router = useRouter();
@@ -40,6 +48,7 @@ function AlertsContent() {
   const [activeTab, setActiveTab] = useState<AlertPageTab>("active");
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [playbooks, setPlaybooks] = useState<AlertProblemType[]>([]);
+  const [validations, setValidations] = useState<AlertValidationItem[]>([]);
   const [user, setUser] = useState<User | null>(null);
   const [focusedContext, setFocusedContext] = useState<{
     deviceId: number;
@@ -49,6 +58,9 @@ function AlertsContent() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [guideAlert, setGuideAlert] = useState<AlertItem | null>(null);
+  const [validateAlertTarget, setValidateAlertTarget] = useState<AlertItem | null>(null);
+  const [revokingId, setRevokingId] = useState<number | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const firstFocusedRowRef = useRef<HTMLTableRowElement | null>(null);
 
   const focusedDevice =
@@ -66,14 +78,18 @@ function AlertsContent() {
       const meData = await api<User>("/auth/me").catch(() => null);
       if (meData) setUser(meData);
       const adminMode = meData?.role === "admin";
-      const [alertData, playbookData] = await Promise.all([
+      const [alertData, playbookData, validationData] = await Promise.all([
         api<AlertItem[]>("/monitoring/alerts"),
         api<AlertProblemType[]>(
           adminMode ? "/alerts/playbooks?include_inactive=true" : "/alerts/playbooks",
         ).catch(() => []),
+        adminMode
+          ? api<AlertValidationItem[]>("/monitoring/alerts/validations").catch(() => [])
+          : Promise.resolve([]),
       ]);
       setAlerts(alertData);
       setPlaybooks(playbookData);
+      setValidations(validationData);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -202,6 +218,21 @@ function AlertsContent() {
             {playbooks.length}
           </span>
         </button>
+
+        {isAdmin && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "validations"}
+            className={tabItemClasses(activeTab === "validations")}
+            onClick={() => setActiveTab("validations")}
+          >
+            Validasi Wajar
+            <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-surface-subtle border border-line text-[11px] font-semibold text-ink-700 tabular-nums">
+              {validations.length}
+            </span>
+          </button>
+        )}
       </div>
 
       {activeTab === "active" && (
@@ -390,6 +421,15 @@ function AlertsContent() {
                           </td>
                           <td className={tdClasses}>
                             <div className="flex justify-end gap-2 flex-wrap">
+                              {isAdmin && alert.requires_human_validation && (
+                                <button
+                                  type="button"
+                                  className={buttonClasses({size: "sm", variant: "primary"})}
+                                  onClick={() => setValidateAlertTarget(alert)}
+                                >
+                                  Validasi Wajar
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className={buttonClasses({size: "sm"})}
@@ -435,12 +475,132 @@ function AlertsContent() {
         />
       )}
 
+      {activeTab === "validations" && isAdmin && (
+        <section className={panelClasses} aria-labelledby="validation-list-title">
+          <div className={panelHeaderClasses}>
+            <div>
+              <h2 id="validation-list-title" className={panelTitleClasses}>
+                Daftar alert yang divalidasi wajar
+              </h2>
+              <p className={panelSubtitleClasses}>
+                Alert di bawah ini disembunyikan dari daftar aktif karena telah dikonfirmasi wajar oleh operator
+              </p>
+            </div>
+          </div>
+
+          {validationError && (
+            <div className="px-5 pt-4">
+              <Notice tone="danger" mark="!" title="Gagal memproses" description={validationError} />
+            </div>
+          )}
+
+          {validations.length === 0 ? (
+            <EmptyState
+              title="Belum ada alert yang divalidasi wajar"
+              description="Gunakan tombol Validasi Wajar pada alert yang memerlukan konfirmasi manusia"
+            />
+          ) : (
+            <div className={tableWrapClasses}>
+              <table className={dataTableClasses}>
+                <thead>
+                  <tr>
+                    <th scope="col" className={thClasses}>
+                      Alert
+                    </th>
+                    <th scope="col" className={thClasses}>
+                      Target
+                    </th>
+                    <th scope="col" className={thClasses}>
+                      Catatan Validasi
+                    </th>
+                    <th scope="col" className={thClasses}>
+                      Divalidasi Oleh
+                    </th>
+                    <th scope="col" className={thClasses}>
+                      <span className="sr-only">Aksi</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {validations.map((item) => (
+                    <tr key={item.id} className={tableRowClasses}>
+                      <td className={tdClasses}>
+                        <code className="px-1.5 py-0.5 rounded bg-surface-subtle border border-line font-mono text-[12px] text-ink-800">
+                          {item.alert_code}
+                        </code>
+                      </td>
+                      <td className={tdClasses}>
+                        <span className={tablePrimaryClasses}>
+                          {item.device_name || item.instance || "—"}
+                        </span>
+                        {item.match_summary && (
+                          <span className="block text-[12px] text-ink-500 mt-0.5">
+                            {item.match_summary}
+                          </span>
+                        )}
+                      </td>
+                      <td className={tdClasses}>{item.reason || "—"}</td>
+                      <td className={tdClasses}>
+                        <span className="text-[13px] text-ink-700">
+                          {item.validated_by_username || "Admin"}
+                        </span>
+                        <span className="block text-[12px] text-ink-500 tabular-nums">
+                          {new Intl.DateTimeFormat("id-ID", {
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                          }).format(new Date(item.validated_at))}
+                        </span>
+                      </td>
+                      <td className={tdClasses}>
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            className={buttonClasses({size: "sm"})}
+                            disabled={revokingId === item.id}
+                            onClick={async () => {
+                              setRevokingId(item.id);
+                              setValidationError(null);
+                              try {
+                                await api(`/monitoring/alerts/validations/${item.id}`, {
+                                  method: "DELETE",
+                                });
+                                await load(true);
+                              } catch (err) {
+                                setValidationError(
+                                  err instanceof ApiError
+                                    ? err.message
+                                    : "Gagal mencabut status validasi.",
+                                );
+                              } finally {
+                                setRevokingId(null);
+                              }
+                            }}
+                          >
+                            {revokingId === item.id ? "Memproses…" : "Pantau Lagi"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
       <AlertGuideModal
         alert={guideAlert}
         playbooks={playbooks}
         isAdmin={isAdmin}
         onClose={() => setGuideAlert(null)}
         onManagePlaybooks={() => setActiveTab("playbooks")}
+      />
+
+      <AlertValidationModal
+        alert={validateAlertTarget}
+        onClose={() => setValidateAlertTarget(null)}
+        onValidated={() => void load(true)}
       />
     </>
   );

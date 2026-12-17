@@ -5,6 +5,11 @@ from sqlalchemy.orm import Session
 
 from models.device import Device, DeviceKind
 from schemas.monitoring import AlertRead, MonitoringSummary
+from services.alert_validation import (
+    is_alert_validated,
+    list_alert_validations,
+    requires_human_validation,
+)
 from services.prometheus import prometheus_client
 
 SERVICE_KINDS = frozenset(
@@ -67,7 +72,17 @@ def get_monitoring_summary(db: Session, *, is_admin: bool = True) -> MonitoringS
                 )
             )
         )
-        unplugged_count = sum(1 for item in unplugged_devices if _is_unplugged_on_map(item))
+        validations = list_alert_validations(db, active_only=True)
+        validated_unplugged_ids = {
+            v.device_id
+            for v in validations
+            if v.alert_code == "PerangkatTidakTerhubung" and v.device_id is not None
+        }
+        unplugged_count = sum(
+            1
+            for item in unplugged_devices
+            if _is_unplugged_on_map(item) and item.id not in validated_unplugged_ids
+        )
         if unplugged_count > 0:
             summary.firing_alerts += unplugged_count
     return summary
@@ -142,6 +157,7 @@ def get_alerts(
 
     devices = list(db.scalars(select(Device).where(Device.archived_at.is_(None))))
     devices_by_id = {device.id: device for device in devices}
+    validations = list_alert_validations(db, active_only=True)
     enriched: list[AlertRead] = []
     for item in filtered:
         device = _resolve_alert_device(item, devices, devices_by_id)
@@ -154,21 +170,23 @@ def get_alerts(
         else:
             instance_value = item.instance
 
-        enriched.append(
-            AlertRead(
-                name=item.name,
-                alert_code=item.alert_code,
-                severity=item.severity,
-                state=item.state,
-                instance=instance_value,
-                summary=item.summary,
-                active_since=item.active_since,
-                device_id=device.id if device is not None else item.device_id,
-                device_name=device.name if device is not None else None,
-                web_name=(device.web_name or None) if device is not None else None,
-                device_kind=device.kind if device is not None else None,
-            )
+        alert_read = AlertRead(
+            name=item.name,
+            alert_code=item.alert_code,
+            severity=item.severity,
+            state=item.state,
+            instance=instance_value,
+            summary=item.summary,
+            active_since=item.active_since,
+            device_id=device.id if device is not None else item.device_id,
+            device_name=device.name if device is not None else None,
+            web_name=(device.web_name or None) if device is not None else None,
+            device_kind=device.kind if device is not None else None,
+            requires_human_validation=requires_human_validation(item.alert_code),
         )
+        if is_alert_validated(alert_read, validations):
+            continue
+        enriched.append(alert_read)
     if is_admin and state in {None, "firing"}:
         seen_unplugged = {
             item.device_id
@@ -178,24 +196,26 @@ def get_alerts(
         for device in devices:
             if device.id in seen_unplugged or not _is_unplugged_on_map(device):
                 continue
-            enriched.append(
-                AlertRead(
-                    name="Perangkat tidak terhubung ke sumber jaringan",
-                    alert_code="PerangkatTidakTerhubung",
-                    severity="warning",
-                    state="firing",
-                    instance=device.address or device.name,
-                    summary=(
-                        f"{device.name} terpasang di peta tetapi belum terhubung ke perangkat "
-                        "jaringan induk (nganggur)."
-                    ),
-                    active_since=device.updated_at.isoformat() if device.updated_at else "",
-                    device_id=device.id,
-                    device_name=device.name,
-                    web_name=device.web_name or None,
-                    device_kind=device.kind,
-                )
+            unplugged_alert = AlertRead(
+                name="Perangkat tidak terhubung ke sumber jaringan",
+                alert_code="PerangkatTidakTerhubung",
+                severity="warning",
+                state="firing",
+                instance=device.address or device.name,
+                summary=(
+                    f"{device.name} terpasang di peta tetapi belum terhubung ke perangkat "
+                    "jaringan induk (nganggur)."
+                ),
+                active_since=device.updated_at.isoformat() if device.updated_at else "",
+                device_id=device.id,
+                device_name=device.name,
+                web_name=device.web_name or None,
+                device_kind=device.kind,
+                requires_human_validation=True,
             )
+            if is_alert_validated(unplugged_alert, validations):
+                continue
+            enriched.append(unplugged_alert)
     return enriched
 
 

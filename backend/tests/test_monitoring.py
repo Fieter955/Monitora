@@ -5,7 +5,7 @@ import httpx
 from test_devices import DEVICE
 
 from models.device import Device, DeviceKind
-from schemas.monitoring import DeviceMetric, MonitoringSummary
+from schemas.monitoring import AlertRead, DeviceMetric, MonitoringSummary
 from services.prometheus import PrometheusClient, prometheus_client
 from tests.conftest import seed_test_host
 
@@ -395,5 +395,118 @@ def test_summary_excludes_unmonitorable_devices(admin_client, monkeypatch):
     device_ids = [item["device_id"] for item in body["devices"]]
     assert unmanaged_id not in device_ids
     assert body["total_devices"] == 1
+
+
+def test_human_validation_hides_and_restores_eligible_alerts(admin_client, monkeypatch):
+    infra = seed_test_host(admin_client)
+    unplugged = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Switch Gudang",
+            "kind": "switch",
+            "address": "192.168.0.211",
+            "prometheus_job": "icmp",
+            "prometheus_target": "192.168.0.211",
+            "room_id": infra["room_id"],
+            "port_count": 8,
+            "uplink_type": "device",
+            "uplink_device_id": infra["router_id"],
+            "uplink_port_number": 2,
+        },
+    )
+    assert unplugged.status_code == 201
+    unplugged_id = unplugged.json()["id"]
+
+    monkeypatch.setattr(
+        prometheus_client,
+        "alerts",
+        lambda: [
+            AlertRead(
+                name="Perangkat tidak terhubung ke sumber jaringan",
+                alert_code="PerangkatTidakTerhubung",
+                severity="warning",
+                state="firing",
+                instance="192.168.0.211",
+                summary="Switch Gudang belum terhubung ke sumber jaringan",
+                device_id=unplugged_id,
+            ),
+            AlertRead(
+                name="Service Windows berhenti",
+                alert_code="ServiceWindowsBerhenti",
+                severity="warning",
+                state="firing",
+                instance="192.168.0.50:9182",
+                summary="Service Windows Spooler pada 192.168.0.50:9182 berhenti",
+            ),
+            AlertRead(
+                name="Penggunaan CPU tinggi",
+                alert_code="PenggunaanCPUtinggi",
+                severity="warning",
+                state="firing",
+                instance="192.168.0.50:9100",
+                summary="CPU 192.168.0.50:9100 berada di atas 80%",
+            ),
+        ],
+    )
+
+    res = admin_client.get("/api/v1/monitoring/alerts")
+    assert res.status_code == 200
+    items = res.json()
+    by_code = {item["alert_code"]: item for item in items}
+    assert "ServiceWindowsBerhenti" in by_code, f"Got items: {items}"
+    assert by_code["ServiceWindowsBerhenti"]["requires_human_validation"] is True
+    assert by_code["PerangkatTidakTerhubung"]["requires_human_validation"] is True
+    assert by_code["PenggunaanCPUtinggi"]["requires_human_validation"] is False
+
+    # Alert objektif (CPU tinggi) ditolak dari alur validasi wajar
+    reject = admin_client.post(
+        "/api/v1/monitoring/alerts/validate",
+        json={
+            "alert_code": "PenggunaanCPUtinggi",
+            "instance": "192.168.0.50:9100",
+            "action": "mark_normal",
+            "reason": "Coba abaikan CPU",
+        },
+    )
+    assert reject.status_code == 422
+
+    # Validasi wajar untuk ServiceWindowsBerhenti
+    val_win = admin_client.post(
+        "/api/v1/monitoring/alerts/validate",
+        json={
+            "alert_code": "ServiceWindowsBerhenti",
+            "instance": "192.168.0.50:9182",
+            "summary": "Service Windows Spooler pada 192.168.0.50:9182 berhenti",
+            "action": "mark_normal",
+            "reason": "Spooler sengaja dimatikan",
+        },
+    )
+    assert val_win.status_code == 201
+    win_validation_id = val_win.json()["id"]
+
+    # Validasi PerangkatTidakTerhubung dengan aksi move_to_stock
+    val_unplugged = admin_client.post(
+        "/api/v1/monitoring/alerts/validate",
+        json={
+            "alert_code": "PerangkatTidakTerhubung",
+            "instance": "192.168.0.211",
+            "device_id": unplugged_id,
+            "action": "move_to_stock",
+            "reason": "Dipindah ke gudang stok",
+        },
+    )
+    assert val_unplugged.status_code == 201
+
+    after = admin_client.get("/api/v1/monitoring/alerts").json()
+    assert [item["alert_code"] for item in after] == ["PenggunaanCPUtinggi"]
+
+    # Cabut validasi ServiceWindowsBerhenti -> muncul kembali
+    revoke = admin_client.delete(f"/api/v1/monitoring/alerts/validations/{win_validation_id}")
+    assert revoke.status_code == 204
+    restored = admin_client.get("/api/v1/monitoring/alerts").json()
+    assert {item["alert_code"] for item in restored} == {
+        "ServiceWindowsBerhenti",
+        "PenggunaanCPUtinggi",
+    }
 
 

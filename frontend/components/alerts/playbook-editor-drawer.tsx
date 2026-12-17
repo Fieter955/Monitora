@@ -39,7 +39,6 @@ interface PlaybookEditorDrawerProps {
 
 const CATEGORY_OPTIONS: Array<{value: AlertProblemCategory; label: string}> = [
   {value: "network", label: "Jaringan & Koneksi"},
-  {value: "web", label: "Layanan Web & SSL"},
   {value: "server", label: "Server & Resource"},
   {value: "cctv", label: "CCTV & Lainnya"},
   {value: "other", label: "Lainnya"},

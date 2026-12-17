@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class DeviceMetric(BaseModel):
@@ -61,6 +61,45 @@ class AlertRead(BaseModel):
     device_name: str | None = None
     web_name: str | None = None
     device_kind: str | None = None
+    requires_human_validation: bool = False
+
+
+AlertValidationAction = Literal[
+    "mark_normal",
+    "set_ports_required",
+    "set_ports_spare",
+    "move_to_stock",
+]
+
+
+class AlertValidateRequest(BaseModel):
+    alert_code: str = Field(min_length=1, max_length=120)
+    instance: str = Field(default="", max_length=255)
+    device_id: int | None = Field(default=None, ge=1)
+    summary: str = Field(default="", max_length=500)
+    action: AlertValidationAction = "mark_normal"
+    reason: str = Field(default="", max_length=1000)
+
+    @field_validator("alert_code", "instance", "summary", "reason")
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        return value.strip()
+
+
+class AlertValidationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    alert_code: str
+    instance: str
+    device_id: int | None = None
+    device_name: str
+    match_summary: str
+    action_taken: str
+    reason: str
+    validated_by_username: str
+    validated_at: datetime
+    is_active: bool
 
 
 class DiscoveryTargetGroup(BaseModel):

@@ -294,11 +294,11 @@ DEFAULT_ALERT_PLAYBOOKS: tuple[dict, ...] = (
             ),
         ),
     },
-    # --- Kategori: Layanan Web & SSL (2) ---
+    # --- Kategori: Lainnya / Layanan Web (2) ---
     {
         "alert_code": "WebsiteTidakTersedia",
         "title": "Website tidak tersedia",
-        "category": AlertProblemCategory.WEB.value,
+        "category": AlertProblemCategory.OTHER.value,
         "default_severity": "critical",
         "description": (
             "Pemeriksaan HTTP/HTTPS (Blackbox probe) gagal menjangkau website atau "
@@ -355,7 +355,7 @@ DEFAULT_ALERT_PLAYBOOKS: tuple[dict, ...] = (
     {
         "alert_code": "SertifikatSegeraBerakhir",
         "title": "Sertifikat segera berakhir",
-        "category": AlertProblemCategory.WEB.value,
+        "category": AlertProblemCategory.OTHER.value,
         "default_severity": "warning",
         "description": "Masa berlaku sertifikat TLS/SSL website tersisa kurang dari 14 hari.",
         "sort_order": 100,
@@ -685,6 +685,16 @@ DEFAULT_ALERT_PLAYBOOKS: tuple[dict, ...] = (
 def ensure_default_playbooks(db: Session) -> None:
     existing_codes = set(db.scalars(select(AlertProblemType.alert_code)))
     added = False
+    legacy_web = list(
+        db.scalars(
+            select(AlertProblemType).where(
+                AlertProblemType.category == AlertProblemCategory.WEB.value
+            )
+        )
+    )
+    for item in legacy_web:
+        item.category = AlertProblemCategory.OTHER.value
+        added = True
     for item in DEFAULT_ALERT_PLAYBOOKS:
         if item["alert_code"] in existing_codes:
             continue

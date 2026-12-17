@@ -1,14 +1,25 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
-from api.deps import get_current_user, get_db
+from api.deps import get_current_user, get_db, require_admin
 from models.user import User, UserRole
-from schemas.monitoring import AlertRead, DiscoveryTargetGroup, MonitoringSummary
+from schemas.monitoring import (
+    AlertRead,
+    AlertValidateRequest,
+    AlertValidationRead,
+    DiscoveryTargetGroup,
+    MonitoringSummary,
+)
 from schemas.telemetry import (
     HypervisorFilter,
     TelemetryCategory,
     TelemetryDashboardRead,
     TelemetryRangeKey,
+)
+from services.alert_validation import (
+    list_alert_validations,
+    revoke_alert_validation,
+    validate_alert,
 )
 from services.monitoring import (
     get_alerts,
@@ -46,6 +57,40 @@ def alerts(
 ) -> list[AlertRead]:
     is_admin = current_user.role == UserRole.ADMIN.value
     return get_alerts(db, state, is_admin=is_admin)[offset : offset + limit]
+
+
+@router.get("/alerts/validations", response_model=list[AlertValidationRead])
+def alert_validations(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> list[AlertValidationRead]:
+    return list_alert_validations(db, active_only=True)
+
+
+@router.post(
+    "/alerts/validate",
+    response_model=AlertValidationRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def validate_active_alert(
+    payload: AlertValidateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+) -> AlertValidationRead:
+    return validate_alert(db, payload, user=current_user)
+
+
+@router.delete(
+    "/alerts/validations/{validation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_alert_validation(
+    validation_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> Response:
+    revoke_alert_validation(db, validation_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/telemetry", response_model=TelemetryDashboardRead)

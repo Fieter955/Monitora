@@ -36,14 +36,12 @@ interface PlaybookCatalogProps {
 const CATEGORY_TABS: Array<{key: "all" | AlertProblemCategory; label: string}> = [
   {key: "all", label: "Semua"},
   {key: "network", label: "Jaringan & Koneksi"},
-  {key: "web", label: "Layanan Web & SSL"},
   {key: "server", label: "Server & Resource"},
   {key: "cctv", label: "CCTV & Lainnya"},
 ];
 
 const CATEGORY_LABEL: Record<AlertProblemCategory, string> = {
   network: "Jaringan & Koneksi",
-  web: "Layanan Web & SSL",
   server: "Server & Resource",
   cctv: "CCTV",
   other: "Lainnya",

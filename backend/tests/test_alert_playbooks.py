@@ -17,6 +17,7 @@ def test_default_playbooks_are_seeded_with_options(admin_client):
     assert "WebsiteTidakTersedia" in codes
     assert "PerangkatJaringanTidakTerjangkau" in codes
     assert "StreamCCTVTerputus" in codes
+    assert all(item["category"] != "web" for item in items)
     assert all(len(item["options"]) >= 3 for item in items)
 
 

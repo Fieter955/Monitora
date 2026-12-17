@@ -465,11 +465,7 @@ export function DeviceWizardDrawer({
         ? { ...credential, name: credential.name || `Akses ${form.name}` }
         : undefined;
     }
-    if (form.prometheus_job !== "snmp") {
-      return undefined;
-    }
-    if (credential.kind === "snmp_v2c" && !credential.community) return undefined;
-    return { ...credential, name: credential.name || `Akses ${form.name}` };
+    return undefined;
   }
 
   function validateStep1(): string | null {
@@ -1527,6 +1523,9 @@ function AccessStep({
                       Lengkap (SNMP) — Pantau kondisi tiap port, trafik kabel, CPU &amp; RAM
                     </option>
                   </select>
+                  <small className={fieldHintClasses}>
+                    Jika perangkat memiliki dan mengaktifkan fitur SNMP, pilih Lengkap (SNMP). Jika tidak, cukup pilih Mudah (Ping/ICMP).
+                  </small>
                 </div>
               )}
 
@@ -1575,79 +1574,6 @@ function AccessStep({
                     value={credential.password}
                     onChange={(value) => setCredential((current) => ({ ...current, password: value }))}
                   />
-                </div>
-              </div>
-            </section>
-          )}
-
-          {form.prometheus_job === "snmp" && (
-            <section className={wizardSectionClasses} aria-labelledby="snmp-section-title">
-              <SectionHead
-                id="snmp-section-title"
-                title="Kredensial SNMP (opsional)"
-                description="Isi community string jika perangkat memakai community khusus selain default."
-              />
-              <div className={wizardSubsectionClasses}>
-                <div className={formGridClasses}>
-                  <div className={fieldClasses}>
-                    <label htmlFor="snmp-kind" className={fieldLabelClasses}>
-                      Versi SNMP
-                    </label>
-                    <select
-                      id="snmp-kind"
-                      className={inputClasses}
-                      value={credential.kind}
-                      onChange={(event) =>
-                        setCredential((current) => ({
-                          ...current,
-                          kind: event.target.value as CredentialSecret["kind"],
-                        }))
-                      }
-                    >
-                      <option value="snmp_v2c">SNMP v2c</option>
-                      <option value="snmp_v3">SNMP v3</option>
-                    </select>
-                  </div>
-                  {credential.kind === "snmp_v2c" ? (
-                    <SecretField
-                      id="community"
-                      label="Community read-only"
-                      password
-                      value={credential.community}
-                      onChange={(value) =>
-                        setCredential((current) => ({ ...current, community: value }))
-                      }
-                    />
-                  ) : (
-                    <>
-                      <SecretField
-                        id="snmp-user"
-                        label="Username SNMPv3"
-                        value={credential.username}
-                        onChange={(value) =>
-                          setCredential((current) => ({ ...current, username: value }))
-                        }
-                      />
-                      <SecretField
-                        id="snmp-pass"
-                        label="Auth password"
-                        password
-                        value={credential.password}
-                        onChange={(value) =>
-                          setCredential((current) => ({ ...current, password: value }))
-                        }
-                      />
-                      <SecretField
-                        id="privacy-pass"
-                        label="Privacy password"
-                        password
-                        value={credential.privacy_password}
-                        onChange={(value) =>
-                          setCredential((current) => ({ ...current, privacy_password: value }))
-                        }
-                      />
-                    </>
-                  )}
                 </div>
               </div>
             </section>
