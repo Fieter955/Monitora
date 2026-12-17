@@ -1079,8 +1079,13 @@ function IdentityStep({
               <option value="">-- Gunakan model baru atau pilih dari katalog ({modelCatalog.length}) --</option>
               {modelCatalog.map((m) => (
                 <option key={m.key} value={m.key}>
-                  {m.model_name ? `${m.name} - ${m.model_name}` : m.name} ({kindLabels[m.kind]}
-                  {m.port_count != null ? `, ${m.port_count} port` : ""}) — {m.total} unit ({m.mapCount} di Peta, {m.stockCount} Stok)
+                  {[
+                    m.name,
+                    m.model_name,
+                    m.port_count != null ? `${m.port_count} port` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" - ")}
                 </option>
               ))}
             </select>
