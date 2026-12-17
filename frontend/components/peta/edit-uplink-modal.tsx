@@ -1,7 +1,7 @@
 "use client";
 
 import {FormEvent, useEffect, useMemo, useState} from "react";
-import {kindLabels} from "@/components/device-wizard-drawer";
+import {formatUplinkCandidateOption, kindLabels} from "@/components/device-wizard-drawer";
 import {Icon} from "@/components/icons";
 import {
   buttonClasses,
@@ -304,12 +304,7 @@ export function EditUplinkModal({
                     const isFull = cap != null && used >= cap;
                     return (
                       <option key={candidate.id} value={candidate.id} disabled={isFull}>
-                        {candidate.name} ({kindLabels[candidate.kind]})
-                        {cap != null
-                          ? isFull
-                            ? ` — PENUH (${used}/${cap})`
-                            : ` — ${used}/${cap} port`
-                          : ""}
+                        {formatUplinkCandidateOption(candidate, used)}
                       </option>
                     );
                   })}

@@ -1,7 +1,7 @@
 "use client";
 
 import {FormEvent, useEffect, useMemo, useState} from "react";
-import {kindLabels} from "@/components/device-wizard-drawer";
+import {formatUplinkCandidateOption, kindLabels} from "@/components/device-wizard-drawer";
 import {Icon} from "@/components/icons";
 import {
   Notice,
@@ -606,7 +606,7 @@ export function ReplaceDeviceModal({
                       <option value="">Pilih perangkat induk…</option>
                       {eligibleUplinkTargets.map((t) => (
                         <option key={t.id} value={t.id}>
-                          {t.name}
+                          {formatUplinkCandidateOption(t)}
                         </option>
                       ))}
                     </select>

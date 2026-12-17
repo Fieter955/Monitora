@@ -54,6 +54,26 @@ export const kindLabels: Record<DeviceKind, string> = {
   other: "Komputer / Client",
 };
 
+/** Memformat label perangkat induk dengan lokasi dan IP agar unit bernama sama mudah dibedakan. */
+export function formatUplinkCandidateOption(
+  candidate: Device,
+  usedPorts?: number,
+  locations?: Location[],
+): string {
+  const room =
+    candidate.room_id != null && locations
+      ? locations.find((item) => item.id === candidate.room_id)
+      : undefined;
+  const locText = room ? locationPath(room, locations!) : candidate.location.trim();
+  const details = [kindLabels[candidate.kind], locText, candidate.address.trim()].filter(Boolean);
+  const base = `${candidate.name} (${details.join(" · ")})`;
+  if (candidate.port_count == null || usedPorts == null) return base;
+  const isFull = usedPorts >= candidate.port_count;
+  return isFull
+    ? `${base} — PENUH (${usedPorts}/${candidate.port_count} port)`
+    : `${base} — ${usedPorts}/${candidate.port_count} port`;
+}
+
 const PHYSICAL_KIND_OPTIONS: DeviceKind[] = [
   "hypervisor",
   "router",
@@ -1275,12 +1295,7 @@ function IdentityStep({
                       const isFull = cap != null && used >= cap;
                       return (
                         <option key={candidate.id} value={candidate.id} disabled={isFull}>
-                          {candidate.name} ({kindLabels[candidate.kind]})
-                          {cap != null
-                            ? isFull
-                              ? ` — PENUH (${used}/${cap} port)`
-                              : ` — ${used}/${cap} port`
-                            : ""}
+                          {formatUplinkCandidateOption(candidate, used, locations)}
                         </option>
                       );
                     })}
@@ -1322,6 +1337,13 @@ function IdentityStep({
                         },
                       )}
                     </select>
+                    <small className={fieldHintClasses}>
+                      {formatUplinkCandidateOption(
+                        selectedTarget,
+                        connectedCountByDevice.get(selectedTarget.id) ?? 0,
+                        locations,
+                      )}
+                    </small>
                   </div>
                 )}
               </div>
