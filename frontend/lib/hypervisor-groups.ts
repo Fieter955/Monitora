@@ -116,11 +116,10 @@ export function groupByPhysicalHost<T>(
   for (const host of physicalHosts) {
     const bucketItems = bucketsByHostId.get(host.id);
     if (!bucketItems?.length) continue;
-    const platform = hypervisorPlatformLabel(host.hypervisor_host);
     result.push({
       key: `host-${host.id}`,
       label: host.name,
-      description: [platform, host.address].filter(Boolean).join(" · "),
+      description: "Server fisik penampung VM",
       hostDevice: host,
       isOther: false,
       items: bucketItems,

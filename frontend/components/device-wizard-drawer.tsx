@@ -1,9 +1,9 @@
 "use client";
 
-import {FormEvent, useEffect, useMemo, useState} from "react";
-import {Icon} from "@/components/icons";
-import {DeviceImpactModal} from "@/components/perangkat/device-impact-modal";
-import {EmptyState, StatusBadge} from "@/components/status";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Icon } from "@/components/icons";
+import { DeviceImpactModal } from "@/components/perangkat/device-impact-modal";
+import { EmptyState, StatusBadge } from "@/components/status";
 import {
   DrawerScrim,
   Notice,
@@ -25,8 +25,8 @@ import {
   inputClasses,
   textareaClasses,
 } from "@/components/ui";
-import {api, ApiError} from "@/lib/api";
-import {cn} from "@/lib/cn";
+import { api, ApiError } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import type {
   CredentialSecret,
   Device,
@@ -68,9 +68,9 @@ const NETWORK_PORT_KINDS = new Set<DeviceKind>(["router", "switch", "access_poin
 const SERVICE_KINDS = new Set<DeviceKind>(["linux_server", "windows_server", "website"]);
 
 const wizardSteps = [
-  {id: 1, label: "Identitas & Kabel", subtitle: "Identitas, lokasi, dan koneksi jaringan"},
-  {id: 2, label: "Pemantauan", subtitle: "Pengaturan pemantauan yang mudah"},
-  {id: 3, label: "Port", subtitle: "Konfirmasi fungsi port"},
+  { id: 1, label: "Identitas & Kabel", subtitle: "Identitas, lokasi, dan koneksi jaringan" },
+  { id: 2, label: "Pemantauan", subtitle: "Pengaturan pemantauan yang mudah" },
+  { id: 3, label: "Port", subtitle: "Konfirmasi fungsi port" },
 ] as const;
 
 export interface DeviceWizardDrawerProps {
@@ -78,7 +78,7 @@ export interface DeviceWizardDrawerProps {
   locations: Location[];
   allDevices?: Device[];
   defaultRoomId?: number | null;
-  defaultCoords?: {x: number; y: number} | null;
+  defaultCoords?: { x: number; y: number } | null;
   onClose: () => void;
   onSaved: (message: string, saved?: Device) => Promise<void>;
 }
@@ -91,7 +91,7 @@ const wizardSubsectionClasses =
 function buildInitialForm(
   device: Device | null,
   defaultRoomId?: number | null,
-  defaultCoords?: {x: number; y: number} | null,
+  defaultCoords?: { x: number; y: number } | null,
 ): DeviceInput {
   if (device) {
     return {
@@ -332,7 +332,7 @@ export function DeviceWizardDrawer({
   );
 
   function setField<K extends keyof DeviceInput>(key: K, value: DeviceInput[K]) {
-    setForm((current) => ({...current, [key]: value}));
+    setForm((current) => ({ ...current, [key]: value }));
   }
 
   function changeAddress(nextAddress: string) {
@@ -438,14 +438,14 @@ export function DeviceWizardDrawer({
     if (!canMonitor || form.prometheus_job === "none") return undefined;
     if (form.kind === "cctv") {
       return credential.username || credential.password
-        ? {...credential, name: credential.name || `Akses ${form.name}`}
+        ? { ...credential, name: credential.name || `Akses ${form.name}` }
         : undefined;
     }
     if (form.prometheus_job !== "snmp") {
       return undefined;
     }
     if (credential.kind === "snmp_v2c" && !credential.community) return undefined;
-    return {...credential, name: credential.name || `Akses ${form.name}`};
+    return { ...credential, name: credential.name || `Akses ${form.name}` };
   }
 
   function validateStep1(): string | null {
@@ -532,7 +532,7 @@ export function DeviceWizardDrawer({
       form.prometheus_target.trim() ||
       defaultMonitoringTarget(form.address, form.kind, form.prometheus_job);
     try {
-      const result = await api<{message: string}>("/devices/test-connection", {
+      const result = await api<{ message: string }>("/devices/test-connection", {
         method: "POST",
         body: JSON.stringify({
           address: form.address,
@@ -557,7 +557,7 @@ export function DeviceWizardDrawer({
     const resolvedTarget = !canMonitor
       ? "not-monitored"
       : form.prometheus_target.trim() ||
-        defaultMonitoringTarget(form.address, form.kind, resolvedJob);
+      defaultMonitoringTarget(form.address, form.kind, resolvedJob);
 
     try {
       const isStock = placementMode === "stock";
@@ -581,11 +581,11 @@ export function DeviceWizardDrawer({
           !isStock && form.uplink_type === "device" ? form.uplink_port_number : null,
         port_count: NETWORK_PORT_KINDS.has(form.kind) ? form.port_count : null,
         credential: secret(),
-        ...(downstreamAssignments ? {downstream_assignments: downstreamAssignments} : {}),
+        ...(downstreamAssignments ? { downstream_assignments: downstreamAssignments } : {}),
       };
       const stored = device
-        ? await api<Device>(`/devices/${device.id}`, {method: "PATCH", body: JSON.stringify(payload)})
-        : await api<Device>("/devices", {method: "POST", body: JSON.stringify(payload)});
+        ? await api<Device>(`/devices/${device.id}`, { method: "PATCH", body: JSON.stringify(payload) })
+        : await api<Device>("/devices", { method: "POST", body: JSON.stringify(payload) });
       setSavedDevice(stored);
       setImpactModalMode(null);
 
@@ -598,7 +598,7 @@ export function DeviceWizardDrawer({
         return;
       }
 
-      const result = await api<DiscoveryResult>(`/devices/${stored.id}/discover`, {method: "POST"});
+      const result = await api<DiscoveryResult>(`/devices/${stored.id}/discover`, { method: "POST" });
       if (resolvedJob !== "snmp" || result.ports.length === 0) {
         await onSaved(`${stored.name} tersimpan dan pemantauan telah diaktifkan.`, stored);
         return;
@@ -703,7 +703,7 @@ export function DeviceWizardDrawer({
     <>
       <DrawerScrim label="Tutup formulir" onClick={onClose} />
       <section
-        className={drawerClasses({wide: true})}
+        className={drawerClasses({ wide: true })}
         role="dialog"
         aria-modal="true"
         aria-labelledby="device-form-title"
@@ -841,9 +841,9 @@ export function DeviceWizardDrawer({
               step === 1
                 ? onClose
                 : () => {
-                    setError("");
-                    setStep(step - 1);
-                  }
+                  setError("");
+                  setStep(step - 1);
+                }
             }
           >
             {step === 1 ? "Batal" : "Kembali"}
@@ -852,7 +852,7 @@ export function DeviceWizardDrawer({
           <div className={drawerFooterGroupClasses}>
             {step === 1 && (
               <button
-                className={buttonClasses({variant: "primary"})}
+                className={buttonClasses({ variant: "primary" })}
                 type="button"
                 onClick={goToAccess}
               >
@@ -871,7 +871,7 @@ export function DeviceWizardDrawer({
                   </button>
                 )}
                 <button
-                  className={buttonClasses({variant: "primary"})}
+                  className={buttonClasses({ variant: "primary" })}
                   type="submit"
                   form="device-wizard-form"
                   disabled={saving}
@@ -888,7 +888,7 @@ export function DeviceWizardDrawer({
             )}
             {step === 3 && (
               <button
-                className={buttonClasses({variant: "primary"})}
+                className={buttonClasses({ variant: "primary" })}
                 type="button"
                 onClick={() => void finish()}
                 disabled={saving}
@@ -1071,7 +1071,7 @@ function IdentityStep({
               required
               value={form.name}
               onChange={(event) => setField("name", event.target.value)}
-              placeholder="Contoh: MikroTik Utama / AP Lantai 1"
+              placeholder="Contoh: MikroTik Utama"
             />
           </div>
           <div className={fieldClasses}>
@@ -1103,33 +1103,6 @@ function IdentityStep({
               ))}
             </select>
           </div>
-
-          {form.kind === "hypervisor" && (
-            <div className={fieldClasses}>
-              <label htmlFor="hypervisor-platform" className={fieldLabelClasses}>
-                Platform server fisik
-              </label>
-              <select
-                id="hypervisor-platform"
-                className={inputClasses}
-                value={form.hypervisor_host}
-                onChange={(event) => {
-                  const platform = event.target.value as HypervisorHost;
-                  setField("hypervisor_host", platform);
-                  const suggestedJob = defaultJobForKind("hypervisor", platform);
-                  setField("prometheus_job", suggestedJob);
-                  setField(
-                    "prometheus_target",
-                    defaultMonitoringTarget(form.address, "hypervisor", suggestedJob),
-                  );
-                }}
-              >
-                <option value="proxmox">Proxmox VE</option>
-                <option value="esxi">VMware ESXi</option>
-                <option value="">Baremetal / Lainnya</option>
-              </select>
-            </div>
-          )}
 
           {isNetworkPortDevice && (
             <div className={fieldClasses}>
@@ -1206,191 +1179,191 @@ function IdentityStep({
               </small>
             </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setField("uplink_type", "device");
-              if (form.network_role === "gateway" && form.kind !== "router") {
-                setField("network_role", defaultRoleForKind(form.kind, "device"));
-              }
-            }}
-            className={cn(
-              "p-3 rounded-lg border text-left transition-colors cursor-pointer",
-              form.uplink_type === "device"
-                ? "bg-blue-50 border-blue-600 ring-1 ring-blue-600"
-                : "bg-white border-line-strong hover:bg-surface-subtle",
-            )}
-          >
-            <strong className="block text-[13px] font-bold text-ink-900">
-              Colok ke Perangkat Jaringan
-            </strong>
-            <small className="block text-[11.5px] text-ink-500 mt-0.5 leading-snug">
-              Pilih router, switch, atau hub induk dan nomor port yang dipakai
-            </small>
-          </button>
-        </div>
-
-        {(form.uplink_type === "isp" || form.uplink_type === "device") && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-line bg-surface-subtle">
-            <span className="text-[12px] font-semibold text-ink-700">Media koneksi</span>
-            <div className="inline-flex rounded-md border border-line bg-surface p-0.5 gap-0.5" role="group" aria-label="Pilih media koneksi">
-              <button
-                type="button"
-                onClick={() => setField("uplink_media", "lan")}
-                className={cn(
-                  "px-2.5 py-1 rounded text-[11.5px] font-bold cursor-pointer border-0 transition-colors",
-                  (form.uplink_media ?? "lan") === "lan"
-                    ? "bg-red-600 text-white"
-                    : "bg-transparent text-ink-600 hover:bg-surface-subtle",
-                )}
-              >
-                Kabel LAN
-              </button>
-              <button
-                type="button"
-                onClick={() => setField("uplink_media", "fiber")}
-                className={cn(
-                  "px-2.5 py-1 rounded text-[11.5px] font-bold cursor-pointer border-0 transition-colors",
-                  form.uplink_media === "fiber"
-                    ? "bg-amber-500 text-white"
-                    : "bg-transparent text-ink-600 hover:bg-surface-subtle",
-                )}
-              >
-                Fiber Optik
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setField("uplink_type", "device");
+                if (form.network_role === "gateway" && form.kind !== "router") {
+                  setField("network_role", defaultRoleForKind(form.kind, "device"));
+                }
+              }}
+              className={cn(
+                "p-3 rounded-lg border text-left transition-colors cursor-pointer",
+                form.uplink_type === "device"
+                  ? "bg-blue-50 border-blue-600 ring-1 ring-blue-600"
+                  : "bg-white border-line-strong hover:bg-surface-subtle",
+              )}
+            >
+              <strong className="block text-[13px] font-bold text-ink-900">
+                Colok ke Perangkat Jaringan
+              </strong>
+              <small className="block text-[11.5px] text-ink-500 mt-0.5 leading-snug">
+                Pilih router, switch, atau hub induk dan nomor port yang dipakai
+              </small>
+            </button>
           </div>
-        )}
 
-        {form.uplink_type === "device" && (
-          <div className={wizardSubsectionClasses}>
-            <div className={formGridClasses}>
-              <div className={cn(fieldClasses, fieldFullClasses)}>
-                <label htmlFor="uplink-device" className={fieldLabelClasses}>
-                  Perangkat induk tujuan
-                </label>
-                <select
-                  id="uplink-device"
-                  className={inputClasses}
-                  required
-                  value={form.uplink_device_id ?? ""}
-                  onChange={(event) => {
-                    const nextId = event.target.value ? Number(event.target.value) : null;
-                    setField("uplink_device_id", nextId);
-                    setField("uplink_port_number", null);
-                  }}
+          {(form.uplink_type === "isp" || form.uplink_type === "device") && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-line bg-surface-subtle">
+              <span className="text-[12px] font-semibold text-ink-700">Media koneksi</span>
+              <div className="inline-flex rounded-md border border-line bg-surface p-0.5 gap-0.5" role="group" aria-label="Pilih media koneksi">
+                <button
+                  type="button"
+                  onClick={() => setField("uplink_media", "lan")}
+                  className={cn(
+                    "px-2.5 py-1 rounded text-[11.5px] font-bold cursor-pointer border-0 transition-colors",
+                    (form.uplink_media ?? "lan") === "lan"
+                      ? "bg-red-600 text-white"
+                      : "bg-transparent text-ink-600 hover:bg-surface-subtle",
+                  )}
                 >
-                  <option value="">Pilih perangkat tujuan…</option>
-                  {eligibleUplinkDevices.map((candidate) => {
-                    const used = connectedCountByDevice.get(candidate.id) ?? 0;
-                    const cap = candidate.port_count;
-                    const isFull = cap != null && used >= cap;
-                    return (
-                      <option key={candidate.id} value={candidate.id} disabled={isFull}>
-                        {candidate.name} ({kindLabels[candidate.kind]})
-                        {cap != null
-                          ? isFull
-                            ? ` — PENUH (${used}/${cap} port)`
-                            : ` — ${used}/${cap} port`
-                          : ""}
-                      </option>
-                    );
-                  })}
-                </select>
-                {eligibleUplinkDevices.length === 0 && (
-                  <small className="text-[12px] text-warning font-medium">
-                    Belum ada perangkat jaringan induk. Daftarkan Router / MikroTik yang terhubung ke ISP terlebih dahulu.
-                  </small>
-                )}
+                  Kabel LAN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setField("uplink_media", "fiber")}
+                  className={cn(
+                    "px-2.5 py-1 rounded text-[11.5px] font-bold cursor-pointer border-0 transition-colors",
+                    form.uplink_media === "fiber"
+                      ? "bg-amber-500 text-white"
+                      : "bg-transparent text-ink-600 hover:bg-surface-subtle",
+                  )}
+                >
+                  Fiber Optik
+                </button>
               </div>
+            </div>
+          )}
 
-              {selectedTarget && selectedTarget.port_count != null && (
+          {form.uplink_type === "device" && (
+            <div className={wizardSubsectionClasses}>
+              <div className={formGridClasses}>
                 <div className={cn(fieldClasses, fieldFullClasses)}>
-                  <label htmlFor="uplink-port-number" className={fieldLabelClasses}>
-                    Pilih Port di {selectedTarget.name}
+                  <label htmlFor="uplink-device" className={fieldLabelClasses}>
+                    Perangkat induk tujuan
                   </label>
                   <select
-                    id="uplink-port-number"
+                    id="uplink-device"
                     className={inputClasses}
                     required
-                    value={form.uplink_port_number ?? ""}
-                    onChange={(event) =>
-                      setField(
-                        "uplink_port_number",
-                        event.target.value ? Number(event.target.value) : null,
-                      )
-                    }
+                    value={form.uplink_device_id ?? ""}
+                    onChange={(event) => {
+                      const nextId = event.target.value ? Number(event.target.value) : null;
+                      setField("uplink_device_id", nextId);
+                      setField("uplink_port_number", null);
+                    }}
                   >
-                    <option value="">Pilih nomor port kosong…</option>
-                    {Array.from({length: selectedTarget.port_count}, (_, idx) => idx + 1).map(
-                      (portNum) => {
-                        const occupant = targetOccupiedPorts.get(portNum);
-                        return (
-                          <option key={portNum} value={portNum} disabled={Boolean(occupant)}>
-                            Port {portNum}
-                            {occupant ? ` — Terpakai oleh ${occupant.name}` : " — Kosong"}
-                          </option>
-                        );
-                      },
-                    )}
+                    <option value="">Pilih perangkat tujuan…</option>
+                    {eligibleUplinkDevices.map((candidate) => {
+                      const used = connectedCountByDevice.get(candidate.id) ?? 0;
+                      const cap = candidate.port_count;
+                      const isFull = cap != null && used >= cap;
+                      return (
+                        <option key={candidate.id} value={candidate.id} disabled={isFull}>
+                          {candidate.name} ({kindLabels[candidate.kind]})
+                          {cap != null
+                            ? isFull
+                              ? ` — PENUH (${used}/${cap} port)`
+                              : ` — ${used}/${cap} port`
+                            : ""}
+                        </option>
+                      );
+                    })}
                   </select>
+                  {eligibleUplinkDevices.length === 0 && (
+                    <small className="text-[12px] text-warning font-medium">
+                      Belum ada perangkat jaringan induk. Daftarkan Router / MikroTik yang terhubung ke ISP terlebih dahulu.
+                    </small>
+                  )}
                 </div>
-              )}
+
+                {selectedTarget && selectedTarget.port_count != null && (
+                  <div className={cn(fieldClasses, fieldFullClasses)}>
+                    <label htmlFor="uplink-port-number" className={fieldLabelClasses}>
+                      Pilih Port di {selectedTarget.name}
+                    </label>
+                    <select
+                      id="uplink-port-number"
+                      className={inputClasses}
+                      required
+                      value={form.uplink_port_number ?? ""}
+                      onChange={(event) =>
+                        setField(
+                          "uplink_port_number",
+                          event.target.value ? Number(event.target.value) : null,
+                        )
+                      }
+                    >
+                      <option value="">Pilih nomor port kosong…</option>
+                      {Array.from({ length: selectedTarget.port_count }, (_, idx) => idx + 1).map(
+                        (portNum) => {
+                          const occupant = targetOccupiedPorts.get(portNum);
+                          return (
+                            <option key={portNum} value={portNum} disabled={Boolean(occupant)}>
+                              Port {portNum}
+                              {occupant ? ` — Terpakai oleh ${occupant.name}` : " — Kosong"}
+                            </option>
+                          );
+                        },
+                      )}
+                    </select>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        )}
-      </section>
+          )}
+        </section>
       )}
 
-        <section className={wizardSectionClasses} aria-labelledby="physical-section-title">
-          <SectionHead
-            id="physical-section-title"
-            title="Lokasi fisik &amp; catatan"
-            description="Menentukan posisi perangkat pada denah gedung/ruangan."
-          />
-          <div className={formGridClasses}>
-            {placementMode === "map" && (
-              <div className={cn(fieldClasses, fieldFullClasses)}>
-                <label htmlFor="room" className={fieldLabelClasses}>
-                  Ruang (Gedung · Lantai · Ruang)
-                </label>
-                <select
-                  id="room"
-                  className={inputClasses}
-                  required
-                  value={form.room_id ?? ""}
-                  onChange={(event) => {
-                    const roomId = event.target.value ? Number(event.target.value) : null;
-                    setField("room_id", roomId);
-                    const room = locations.find((item) => item.id === roomId);
-                    if (room) setField("location", room.name);
-                  }}
-                >
-                  <option value="">Pilih ruangan di peta…</option>
-                  {locations
-                    .filter((item) => item.kind === "room" || item.kind === "floor")
-                    .map((item) => (
-                      <option value={item.id} key={item.id}>
-                        {locationPath(item, locations)}
-                        {item.kind === "floor" ? " (Area Umum)" : ""}
-                      </option>
-                    ))}
-                </select>
-              </div>
-            )}
+      <section className={wizardSectionClasses} aria-labelledby="physical-section-title">
+        <SectionHead
+          id="physical-section-title"
+          title="Lokasi fisik &amp; catatan"
+          description="Menentukan posisi perangkat pada denah gedung/ruangan."
+        />
+        <div className={formGridClasses}>
+          {placementMode === "map" && (
             <div className={cn(fieldClasses, fieldFullClasses)}>
-              <label htmlFor="notes" className={fieldLabelClasses}>
-                Catatan
+              <label htmlFor="room" className={fieldLabelClasses}>
+                Ruang (Gedung · Lantai · Ruang)
               </label>
-              <textarea
-                id="notes"
-                className={textareaClasses}
-                value={form.notes}
-                onChange={(event) => setField("notes", event.target.value)}
-              />
+              <select
+                id="room"
+                className={inputClasses}
+                required
+                value={form.room_id ?? ""}
+                onChange={(event) => {
+                  const roomId = event.target.value ? Number(event.target.value) : null;
+                  setField("room_id", roomId);
+                  const room = locations.find((item) => item.id === roomId);
+                  if (room) setField("location", room.name);
+                }}
+              >
+                <option value="">Pilih ruangan di peta…</option>
+                {locations
+                  .filter((item) => item.kind === "room" || item.kind === "floor")
+                  .map((item) => (
+                    <option value={item.id} key={item.id}>
+                      {locationPath(item, locations)}
+                      {item.kind === "floor" ? " (Area Umum)" : ""}
+                    </option>
+                  ))}
+              </select>
             </div>
+          )}
+          <div className={cn(fieldClasses, fieldFullClasses)}>
+            <label htmlFor="notes" className={fieldLabelClasses}>
+              Catatan
+            </label>
+            <textarea
+              id="notes"
+              className={textareaClasses}
+              value={form.notes}
+              onChange={(event) => setField("notes", event.target.value)}
+            />
           </div>
-        </section>
+        </div>
+      </section>
     </div>
   );
 }
@@ -1606,14 +1579,14 @@ function AccessStep({
                     id="camera-user"
                     label="Username kamera (opsional)"
                     value={credential.username}
-                    onChange={(value) => setCredential((current) => ({...current, username: value}))}
+                    onChange={(value) => setCredential((current) => ({ ...current, username: value }))}
                   />
                   <SecretField
                     id="camera-password"
                     label="Password kamera (opsional)"
                     password
                     value={credential.password}
-                    onChange={(value) => setCredential((current) => ({...current, password: value}))}
+                    onChange={(value) => setCredential((current) => ({ ...current, password: value }))}
                   />
                 </div>
               </div>
@@ -1655,7 +1628,7 @@ function AccessStep({
                       password
                       value={credential.community}
                       onChange={(value) =>
-                        setCredential((current) => ({...current, community: value}))
+                        setCredential((current) => ({ ...current, community: value }))
                       }
                     />
                   ) : (
@@ -1665,7 +1638,7 @@ function AccessStep({
                         label="Username SNMPv3"
                         value={credential.username}
                         onChange={(value) =>
-                          setCredential((current) => ({...current, username: value}))
+                          setCredential((current) => ({ ...current, username: value }))
                         }
                       />
                       <SecretField
@@ -1674,7 +1647,7 @@ function AccessStep({
                         password
                         value={credential.password}
                         onChange={(value) =>
-                          setCredential((current) => ({...current, password: value}))
+                          setCredential((current) => ({ ...current, password: value }))
                         }
                       />
                       <SecretField
@@ -1683,7 +1656,7 @@ function AccessStep({
                         password
                         value={credential.privacy_password}
                         onChange={(value) =>
-                          setCredential((current) => ({...current, privacy_password: value}))
+                          setCredential((current) => ({ ...current, privacy_password: value }))
                         }
                       />
                     </>
@@ -1765,7 +1738,7 @@ function PortConfirmation({
   function markActiveAsRequired() {
     if (!discovery) return;
     setPortModes((current) => {
-      const next = {...current};
+      const next = { ...current };
       for (const port of discovery.ports) {
         if (port.oper_status === "up") next[port.id] = "required";
       }
@@ -1886,7 +1859,7 @@ function PortConfirmation({
                   isWan={gateway && port.if_index != null && wanIfIndex === port.if_index}
                   mode={portModes[port.id] ?? "spare"}
                   onChange={(mode) =>
-                    setPortModes((current) => ({...current, [port.id]: mode}))
+                    setPortModes((current) => ({ ...current, [port.id]: mode }))
                   }
                 />
               ))}

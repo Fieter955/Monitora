@@ -43,7 +43,12 @@ def _is_unplugged_on_map(device: Device) -> bool:
 def get_monitoring_summary(db: Session, *, is_admin: bool = True) -> MonitoringSummary:
     query = (
         select(Device)
-        .where(Device.is_active.is_(True), Device.archived_at.is_(None))
+        .where(
+            Device.is_active.is_(True),
+            Device.archived_at.is_(None),
+            Device.prometheus_job != "none",
+            Device.prometheus_target != "not-monitored",
+        )
         .order_by(Device.name)
     )
     if not is_admin:
@@ -226,55 +231,21 @@ def get_discovery_targets(
 
 
 def get_node_discovery(db: Session) -> list[dict]:
-    return get_discovery_targets(
-        db, {DeviceKind.LINUX_SERVER.value, DeviceKind.HYPERVISOR.value}, "node"
-    )
+    return get_discovery_targets(db, {DeviceKind.LINUX_SERVER.value}, "node")
 
 
 def get_windows_discovery(db: Session) -> list[dict]:
-    return get_discovery_targets(
-        db, {DeviceKind.WINDOWS_SERVER.value, DeviceKind.HYPERVISOR.value}, "windows"
-    )
+    return get_discovery_targets(db, {DeviceKind.WINDOWS_SERVER.value}, "windows")
 
 
 def get_blackbox_discovery(db: Session) -> list[dict]:
-    results = get_discovery_targets(db, {DeviceKind.WEBSITE.value}, "blackbox")
-    seen_targets = {item["targets"][0] for item in results if item.get("targets")}
-
-    vm_services = list(
-        db.scalars(
-            select(Device)
-            .where(
-                Device.is_active.is_(True),
-                Device.archived_at.is_(None),
-                Device.kind.in_({DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}),
-                Device.web_url != "",
-            )
-            .order_by(Device.name)
-        )
-    )
-    for device in vm_services:
-        if device.web_url in seen_targets:
-            continue
-        seen_targets.add(device.web_url)
-        results.append(
-            {
-                "targets": [device.web_url],
-                "labels": {
-                    "device_id": str(device.id),
-                    "device_name": device.web_name or device.name,
-                    "location": device.location or "-",
-                },
-            }
-        )
-    return results
+    return get_discovery_targets(db, {DeviceKind.WEBSITE.value}, "blackbox")
 
 
 def get_icmp_discovery(db: Session) -> list[dict]:
     return get_discovery_targets(
         db,
         {
-            DeviceKind.HYPERVISOR.value,
             DeviceKind.ROUTER.value,
             DeviceKind.SWITCH.value,
             DeviceKind.ACCESS_POINT.value,
@@ -288,7 +259,6 @@ def get_snmp_discovery(db: Session) -> list[dict]:
     return get_discovery_targets(
         db,
         {
-            DeviceKind.HYPERVISOR.value,
             DeviceKind.ROUTER.value,
             DeviceKind.SWITCH.value,
             DeviceKind.ACCESS_POINT.value,

@@ -43,7 +43,7 @@ def test_summary_combines_inventory_and_monitoring(admin_client, monkeypatch):
     response = admin_client.get("/api/v1/monitoring/summary")
 
     assert response.status_code == 200
-    assert response.json()["online_devices"] == 3
+    assert response.json()["online_devices"] == 2
     vm_metric = next(
         m for m in response.json()["devices"] if m["device_id"] == created.json()["id"]
     )
@@ -365,4 +365,35 @@ def test_monitoring_alerts_enriches_web_name_and_matches_ip(admin_client, monkey
     assert len(viewer_alerts) == 1
     assert viewer_alerts[0]["web_name"] == "Portal Informasi BTP"
     assert viewer_alerts[0]["instance"] == "Portal Informasi BTP"
+
+
+def test_summary_excludes_unmonitorable_devices(admin_client, monkeypatch):
+    infra = seed_test_host(admin_client)
+    unmanaged = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Hub Pasif Ruang Rapat",
+            "kind": "hub",
+            "address": "",
+            "prometheus_job": "none",
+            "prometheus_target": "not-monitored",
+            "room_id": infra["room_id"],
+            "port_count": 8,
+            "uplink_type": "device",
+            "uplink_device_id": infra["router_id"],
+            "uplink_port_number": 2,
+        },
+    )
+    assert unmanaged.status_code == 201
+    unmanaged_id = unmanaged.json()["id"]
+
+    monkeypatch.setattr(prometheus_client, "summary", fake_summary)
+
+    response = admin_client.get("/api/v1/monitoring/summary")
+    assert response.status_code == 200
+    body = response.json()
+    device_ids = [item["device_id"] for item in body["devices"]]
+    assert unmanaged_id not in device_ids
+    assert body["total_devices"] == 1
+
 

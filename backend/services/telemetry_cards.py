@@ -195,7 +195,7 @@ def fetch_service_cards(
         host_raw = up_map.get(target) if is_vm else None
         host_up = (host_raw == 1.0) if host_raw is not None else None
 
-        web_target = target if device.kind == DeviceKind.WEBSITE.value else device.web_url
+        web_target = target if device.kind == DeviceKind.WEBSITE.value else None
         web_raw = probe_map.get(web_target) if web_target else None
         web_online = (web_raw == 1.0) if web_raw is not None else None
         web_latency = (

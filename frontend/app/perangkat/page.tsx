@@ -30,7 +30,6 @@ import {
 } from "@/components/ui";
 import {api, ApiError} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import {hypervisorPlatformLabel} from "@/lib/hypervisor-groups";
 import {locationPathForId} from "@/lib/location-map";
 import type {Device, Location, SystemCapabilities, User} from "@/lib/types";
 
@@ -633,8 +632,7 @@ export default function DevicesPage() {
           <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
             {device.kind === "hypervisor" && (
               <span className="inline-block px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[11px] font-semibold">
-                {hypervisorPlatformLabel(device.hypervisor_host)}
-                {hostedVms > 0 ? ` · ${hostedVms} VM` : ""}
+                {hostedVms > 0 ? `${hostedVms} VM aktif` : "Wadah VM"}
               </span>
             )}
             {isNetworkPortDevice && device.port_count != null && (

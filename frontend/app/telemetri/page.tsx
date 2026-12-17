@@ -32,14 +32,12 @@ import type {
 import {useLiveTelemetry} from "@/lib/use-live-telemetry";
 
 const NETWORK_KIND_ORDER: Record<string, number> = {
-  hypervisor: 0,
-  router: 1,
-  switch: 2,
-  access_point: 3,
+  router: 0,
+  switch: 1,
+  access_point: 2,
 };
 
 const NETWORK_KIND_LABEL: Record<string, string> = {
-  hypervisor: "Server Fisik / Hypervisor",
   router: "Router / Gateway",
   switch: "Switch",
   access_point: "Access Point",
@@ -104,7 +102,7 @@ function TelemetryContent() {
         (d) =>
           d.is_active &&
           d.prometheus_job !== "none" &&
-          ["hypervisor", "router", "switch", "access_point"].includes(d.kind),
+          ["router", "switch", "access_point"].includes(d.kind),
       ),
     [devices],
   );

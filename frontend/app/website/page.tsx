@@ -19,16 +19,12 @@ import {WebServiceDrawer} from "@/components/web-service-drawer";
 import {api} from "@/lib/api";
 import {cn} from "@/lib/cn";
 import {
-  HYPERVISOR_OPTIONS,
   groupByPhysicalHost,
-  hypervisorPlatformLabel,
 } from "@/lib/hypervisor-groups";
 import {LOAD_BADGE_MAP, formatGb} from "@/lib/telemetry-ui";
 import type {
   Device,
-  DeviceMetric,
   HypervisorFilter,
-  MonitoringSummary,
   TelemetryServiceCard,
   User,
 } from "@/lib/types";
@@ -42,7 +38,6 @@ function WebsitePageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [devices, setDevices] = useState<Device[]>([]);
-  const [summary, setSummary] = useState<MonitoringSummary | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [hostFilter, setHostFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
@@ -69,11 +64,6 @@ function WebsitePageContent() {
     ]);
     setDevices(deviceData);
     setUser(currentUser);
-    if (currentUser.role === "admin") {
-      api<MonitoringSummary>("/monitoring/summary")
-        .then(setSummary)
-        .catch(() => null);
-    }
   }, []);
 
   useEffect(() => {
@@ -85,10 +75,6 @@ function WebsitePageContent() {
   const physicalHosts = useMemo(
     () => devices.filter((d) => d.kind === "hypervisor"),
     [devices],
-  );
-  const hostMetricsById = useMemo(
-    () => new Map<number, DeviceMetric>(summary?.devices.map((item) => [item.device_id, item])),
-    [summary],
   );
 
   const selectedParentDeviceId = hostFilter.startsWith("host:")
@@ -284,24 +270,6 @@ function WebsitePageContent() {
               <MetricBar compact label={storageLabel} value={card.storage_used_percent} />
             </div>
           )}
-
-          {card.web_online !== null && (
-            <div className="flex items-center justify-between text-[12px] leading-4">
-              <span className="text-ink-500">Respon HTTP</span>
-              <strong className="inline-flex items-center gap-1.5 font-medium tabular-nums text-ink-800">
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "size-1.5 rounded-full shrink-0",
-                    card.web_online ? "bg-success" : "bg-danger",
-                  )}
-                />
-                {card.web_online
-                  ? `Online${card.web_latency_ms != null ? ` · ${card.web_latency_ms} ms` : ""}`
-                  : "Tidak dapat diakses"}
-              </strong>
-            </div>
-          )}
         </div>
 
         <div className="flex items-center justify-between gap-2 pt-3 border-t border-line">
@@ -367,7 +335,7 @@ function WebsitePageContent() {
         description={
           isAdmin
             ? "Kelola layanan website kantor, kapasitas penyimpanan, dan posisi server induk"
-            : "Pantau kondisi, beban kapasitas, dan kecepatan respon setiap layanan website kantor"
+            : "Pantau kondisi dan beban kapasitas setiap layanan website kantor"
         }
         actions={
           <>
@@ -468,22 +436,11 @@ function WebsitePageContent() {
                   onChange={(e) => setHostFilter(e.target.value)}
                 >
                   <option value="all">Semua server induk</option>
-                  {physicalHosts.length > 0 && (
-                    <optgroup label="Server Fisik Terdaftar">
-                      {physicalHosts.map((host) => (
-                        <option key={host.id} value={`host:${host.id}`}>
-                          {host.name} ({hypervisorPlatformLabel(host.hypervisor_host)})
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  <optgroup label="Kelompok Platform">
-                    {HYPERVISOR_OPTIONS.filter((opt) => opt.key !== "all").map((opt) => (
-                      <option key={opt.key} value={opt.key}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </optgroup>
+                  {physicalHosts.map((host) => (
+                    <option key={host.id} value={`host:${host.id}`}>
+                      {host.name}
+                    </option>
+                  ))}
                 </select>
               )}
             </div>
@@ -503,7 +460,7 @@ function WebsitePageContent() {
                 title="Belum ada layanan website"
                 description={
                   isAdmin
-                    ? 'Klik "Tambah Website" untuk mendaftarkan VM atau URL website pertama'
+                    ? 'Klik "Tambah Website" untuk mendaftarkan VM pertama'
                     : "Belum ada layanan website yang terdaftar atau cocok dengan pencarian"
                 }
               />
@@ -511,28 +468,11 @@ function WebsitePageContent() {
           ) : shouldGroupByHost ? (
             <div className="grid gap-8" aria-label="Daftar layanan website per server induk">
               {groupedCards.map((group) => {
-                const hostMetric = group.hostDevice
-                  ? hostMetricsById.get(group.hostDevice.id)
-                  : undefined;
-                const hostSummaryText = group.hostDevice
-                  ? [
-                      group.description,
-                      hostMetric
-                        ? `Host: ${hostMetric.status === "online" ? "Online" : hostMetric.status === "offline" ? "Offline" : "Menunggu"}`
-                        : null,
-                      hostMetric?.cpu_percent != null ? `CPU ${hostMetric.cpu_percent}%` : null,
-                      hostMetric?.memory_percent != null ? `RAM ${hostMetric.memory_percent}%` : null,
-                      hostMetric?.disk_percent != null ? `Disk ${hostMetric.disk_percent}%` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")
-                  : group.description;
-
                 return (
                   <section key={group.key} aria-label={group.label}>
                     <SectionDividerHeader
                       title={group.label}
-                      description={hostSummaryText}
+                      description={group.description}
                       countLabel={`${group.items.length} layanan`}
                       icon={group.isOther ? "globe" : "devices"}
                       actions={
@@ -541,7 +481,7 @@ function WebsitePageContent() {
                             href={`/perangkat?device=${group.hostDevice.id}`}
                             className="text-[12px] font-semibold text-blue-700 no-underline hover:underline"
                           >
-                            Detail Host →
+                            Detail Server →
                           </Link>
                         ) : undefined
                       }

@@ -169,20 +169,6 @@ export function ServiceDetailView({
                 {serviceCard.status_summary}
               </span>
             </div>
-            {serviceCard.web_online !== null && (
-              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium tabular-nums text-ink-800">
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "size-1.5 rounded-full shrink-0",
-                    serviceCard.web_online ? "bg-success" : "bg-danger",
-                  )}
-                />
-                {serviceCard.web_online
-                  ? `Online${serviceCard.web_latency_ms != null ? ` · ${serviceCard.web_latency_ms} ms` : ""}`
-                  : "Tidak dapat diakses"}
-              </span>
-            )}
           </div>
 
           <div className="grid grid-cols-3 max-[760px]:grid-cols-1 gap-4">

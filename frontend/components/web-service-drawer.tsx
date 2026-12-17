@@ -26,7 +26,6 @@ import {
 } from "@/components/ui";
 import {api, ApiError} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import {hypervisorPlatformLabel} from "@/lib/hypervisor-groups";
 import type {Device, DeviceInput, HypervisorHost} from "@/lib/types";
 
 type WebRuntimeKind = "linux_server" | "windows_server";
@@ -63,12 +62,6 @@ export function WebServiceDrawer({
 }: WebServiceDrawerProps) {
   const [kind, setKind] = useState<WebRuntimeKind>(() => initialRuntimeKind(device));
   const [webName, setWebName] = useState(device ? device.web_name || device.name : "");
-  const [vmName, setVmName] = useState(device ? device.name : "");
-  const [webUrl, setWebUrl] = useState(
-    device
-      ? device.web_url || (device.kind === "website" ? device.prometheus_target : "")
-      : "",
-  );
   const [parentDeviceId, setParentDeviceId] = useState<number | null>(
     device?.parent_device_id ?? (device ? null : (physicalHosts[0]?.id ?? null)),
   );
@@ -115,7 +108,6 @@ export function WebServiceDrawer({
       return;
     }
 
-    const cleanUrl = webUrl.trim();
     if (parentDeviceId == null) {
       setError(
         "Pilih Server Fisik induk yang terdaftar di menu Perangkat. Tambahkan Server Fisik terlebih dahulu jika belum tersedia.",
@@ -127,7 +119,7 @@ export function WebServiceDrawer({
       return;
     }
 
-    const resolvedName = (vmName.trim() || cleanWebName).slice(0, 160);
+    const resolvedName = cleanWebName.slice(0, 160);
     const resolvedTarget = (target.trim() || defaultTarget(address, kind)).trim();
 
     const payload: DeviceInput = {
@@ -152,7 +144,7 @@ export function WebServiceDrawer({
       wan_if_name: "",
       wan_if_index: null,
       web_name: cleanWebName,
-      web_url: cleanUrl,
+      web_url: "",
       hypervisor_host: hypervisorHost,
       parent_device_id: parentDeviceId,
       port_count: device?.port_count ?? null,
@@ -197,7 +189,7 @@ export function WebServiceDrawer({
               {device ? "Edit Layanan Website" : "Tambah Layanan Website"}
             </h2>
             <p className={drawerSubtitleClasses(true)}>
-              Satu aplikasi web per VM, atau cek ketersediaan URL eksternal.
+              Satu layanan VM per server fisik induk yang dipantau melalui exporter.
             </p>
           </div>
           <button
@@ -270,7 +262,7 @@ export function WebServiceDrawer({
                   <option value="">Pilih Server Fisik terdaftar…</option>
                   {physicalHosts.map((host) => (
                     <option key={host.id} value={host.id}>
-                      {host.name} ({hypervisorPlatformLabel(host.hypervisor_host)})
+                      {host.name}
                     </option>
                   ))}
                 </select>
@@ -296,22 +288,6 @@ export function WebServiceDrawer({
                   />
                 </div>
               )}
-
-              <div className={cn(fieldClasses, fieldFullClasses)}>
-                <label htmlFor="ws-web-url" className={fieldLabelClasses}>
-                  URL Website (opsional)
-                </label>
-                <input
-                  id="ws-web-url"
-                  className={inputClasses}
-                  value={webUrl}
-                  onChange={(e) => setWebUrl(e.target.value)}
-                  placeholder="https://simpeg.kantor.go.id"
-                />
-                <small className={fieldHintClasses}>
-                  Jika diisi, status online &amp; waktu respon HTTP web ikut dipantau otomatis.
-                </small>
-              </div>
 
               <div className={fieldClasses}>
                 <label htmlFor="ws-ip" className={fieldLabelClasses}>
@@ -344,19 +320,6 @@ export function WebServiceDrawer({
                     : "Otomatis port :9182 untuk Windows Exporter."}
                 </small>
               </div>
-              <div className={cn(fieldClasses, fieldFullClasses)}>
-                <label htmlFor="ws-vm-name" className={fieldLabelClasses}>
-                  Nama Teknis VM (opsional)
-                </label>
-                <input
-                  id="ws-vm-name"
-                  className={inputClasses}
-                  value={vmName}
-                  onChange={(e) => setVmName(e.target.value)}
-                  placeholder="Contoh: vm-simpeg-01 (default sama dengan Nama Website)"
-                />
-              </div>
-
               <div className={cn(fieldClasses, fieldFullClasses)}>
                 <label htmlFor="ws-notes" className={fieldLabelClasses}>
                   Catatan (opsional)

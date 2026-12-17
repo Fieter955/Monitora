@@ -226,19 +226,19 @@ def test_service_cards_unified_storage_and_hypervisor_filter(admin_client, monke
     assert cards[0]["storage_used_percent"] == 90.0
     assert cards[0]["storage_used_gb"] == 72.0
     assert cards[0]["storage_total_gb"] == 80.0
-    assert cards[0]["web_online"] is True
-    assert cards[0]["web_latency_ms"] == 85.2
+    assert cards[0]["web_online"] is None
+    assert cards[0]["web_latency_ms"] is None
     assert cards[0]["os_kind"] == "linux_server"
-    assert cards[0]["hypervisor_host"] == "esxi"
+    assert cards[0]["parent_device_id"] == infra_esxi["host_id"]
     assert cards[1]["load_level"] == "normal"
     assert cards[1]["storage_used_percent"] == 50.0
     assert cards[1]["storage_used_gb"] == 50.0
     assert cards[1]["storage_total_gb"] == 100.0
     assert cards[1]["os_kind"] == "windows_server"
-    assert cards[1]["hypervisor_host"] == "proxmox"
+    assert cards[1]["parent_device_id"] == infra_proxmox["id"]
 
     esxi_res = admin_client.get(
-        "/api/v1/monitoring/telemetry?category=services&range_key=6h&hypervisor=esxi"
+        f"/api/v1/monitoring/telemetry?category=services&range_key=6h&parent_device_id={infra_esxi['host_id']}"
     )
     assert esxi_res.status_code == 200
     assert [c["service_name"] for c in esxi_res.json()["services"]] == ["SIMPEG"]

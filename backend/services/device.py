@@ -482,14 +482,19 @@ def normalize_device_exporter_target(target: str, kind: str, job: str) -> str:
 
 def create_device(payload: DeviceCreate, db: Session) -> Device:
     values = payload.model_dump(mode="json", exclude={"credential"})
-    if values["prometheus_job"] == "none":
+    if values["kind"] == DeviceKind.HYPERVISOR.value:
+        values["hypervisor_host"] = ""
+        values["prometheus_job"] = "none"
+        values["prometheus_target"] = "not-monitored"
+        values["monitoring_level"] = "limited"
+    elif values["prometheus_job"] == "none":
         values["prometheus_target"] = "not-monitored"
         values["monitoring_level"] = "limited"
     else:
         values["prometheus_target"] = normalize_device_exporter_target(
             values["prometheus_target"], values["kind"], values["prometheus_job"]
         )
-    if payload.credential is not None:
+    if payload.credential is not None and values["prometheus_job"] != "none":
         values["credential_profile_id"] = save_credential_profile(payload.credential, db).id
     validate_references(values, db, is_create=True)
     validate_device_semantics(values)
@@ -655,6 +660,13 @@ def update_device(device_id: int, payload: DeviceUpdate, db: Session) -> Device:
         values.setdefault("is_active", True)
 
     validate_references(values, db, device)
+    effective_kind = values.get("kind", device.kind)
+    if effective_kind == DeviceKind.HYPERVISOR.value:
+        values["hypervisor_host"] = ""
+        values["prometheus_job"] = "none"
+        values["prometheus_target"] = "not-monitored"
+        values["monitoring_level"] = "limited"
+        values["credential_profile_id"] = None
     validate_device_semantics(values, device)
 
     if payload.downstream_assignments is not None:
@@ -775,7 +787,12 @@ def replace_device(
         if payload.new_device.kind.value not in PHYSICAL_KINDS:
             raise UnprocessableEntityError("Perangkat pengganti harus berupa perangkat fisik")
         new_values = payload.new_device.model_dump(mode="json", exclude={"credential"})
-        if new_values["prometheus_job"] == "none":
+        if new_values["kind"] == DeviceKind.HYPERVISOR.value:
+            new_values["hypervisor_host"] = ""
+            new_values["prometheus_job"] = "none"
+            new_values["prometheus_target"] = "not-monitored"
+            new_values["monitoring_level"] = "limited"
+        elif new_values["prometheus_job"] == "none":
             new_values["prometheus_target"] = "not-monitored"
             new_values["monitoring_level"] = "limited"
         else:
@@ -784,7 +801,7 @@ def replace_device(
                 new_values["kind"],
                 new_values["prometheus_job"],
             )
-        if payload.new_device.credential is not None:
+        if payload.new_device.credential is not None and new_values["prometheus_job"] != "none":
             new_values["credential_profile_id"] = save_credential_profile(
                 payload.new_device.credential, db
             ).id

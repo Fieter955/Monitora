@@ -108,8 +108,6 @@ def _web_targets(devices: list[Device], selected: Device | None) -> list[str]:
     for item in candidates:
         if item.kind == DeviceKind.WEBSITE.value and item.prometheus_target:
             targets.append(item.prometheus_target)
-        elif item.web_url:
-            targets.append(item.web_url)
     return targets
 
 

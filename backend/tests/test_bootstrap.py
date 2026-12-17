@@ -18,7 +18,7 @@ def test_bootstrap_seeds_simple_lan_and_is_idempotent(monkeypatch):
         assert {device.name for device in devices} == {
             "Router Utama",
             "Hub Utama",
-            "Server Proxmox Utama",
+            "Server Fisik Utama",
             "Access Point",
             "Server Monitoring",
             "Komputer 2",

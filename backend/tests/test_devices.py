@@ -80,20 +80,11 @@ def test_vm_web_metadata_and_blackbox_auto_discovery(admin_client):
     body = created.json()
     assert body["web_name"] == "SIMPEG"
     assert body["web_url"] == "https://simpeg.kantor.go.id"
-    assert body["hypervisor_host"] == "esxi"
+    assert body["hypervisor_host"] == ""
 
     blackbox = admin_client.get("/internal/prometheus/discovery/blackbox")
     assert blackbox.status_code == 200
-    assert blackbox.json() == [
-        {
-            "targets": ["https://simpeg.kantor.go.id"],
-            "labels": {
-                "device_id": str(body["id"]),
-                "device_name": "SIMPEG",
-                "location": "Ruang Server",
-            },
-        }
-    ]
+    assert blackbox.json() == []
 
     for bad_url in (
         "http://localhost:8000",
@@ -251,7 +242,7 @@ def test_physical_hypervisor_hosts_and_parent_vm_linking(admin_client):
     proxmox = admin_client.post(
         "/api/v1/devices",
         json={
-            "name": "Server Proxmox 01",
+            "name": "Server Fisik 01",
             "kind": "hypervisor",
             "hypervisor_host": "proxmox",
             "address": "192.168.0.11",
@@ -264,25 +255,11 @@ def test_physical_hypervisor_hosts_and_parent_vm_linking(admin_client):
         },
     )
     assert proxmox.status_code == 201
-    assert proxmox.json()["prometheus_target"] == "192.168.0.11:9100"
+    # Server Fisik tidak dimonitor dan platform dikosongkan
+    assert proxmox.json()["prometheus_job"] == "none"
+    assert proxmox.json()["prometheus_target"] == "not-monitored"
+    assert proxmox.json()["hypervisor_host"] == ""
     proxmox_id = proxmox.json()["id"]
-
-    esxi = admin_client.post(
-        "/api/v1/devices",
-        json={
-            "name": "Server ESXi 01",
-            "kind": "hypervisor",
-            "hypervisor_host": "esxi",
-            "address": "192.168.0.12",
-            "prometheus_job": "snmp",
-            "prometheus_target": "192.168.0.12",
-            "room_id": no_building_room_id,
-            "uplink_type": "device",
-            "uplink_device_id": router_id,
-            "uplink_port_number": 2,
-        },
-    )
-    assert esxi.status_code == 201
 
     node_targets = {
         item["targets"][0]
@@ -292,8 +269,8 @@ def test_physical_hypervisor_hosts_and_parent_vm_linking(admin_client):
         item["targets"][0]
         for item in admin_client.get("/internal/prometheus/discovery/snmp").json()
     }
-    assert "192.168.0.11:9100" in node_targets
-    assert "192.168.0.12" in snmp_targets
+    assert "192.168.0.11:9100" not in node_targets
+    assert "192.168.0.11" not in snmp_targets
 
     vm = admin_client.post(
         "/api/v1/devices",
@@ -306,7 +283,7 @@ def test_physical_hypervisor_hosts_and_parent_vm_linking(admin_client):
     )
     assert vm.status_code == 201
     assert vm.json()["parent_device_id"] == proxmox_id
-    assert vm.json()["hypervisor_host"] == "proxmox"
+    assert vm.json()["hypervisor_host"] == ""
 
     # Non-hypervisor cannot be set as parent_device_id
     bad_parent = admin_client.post(

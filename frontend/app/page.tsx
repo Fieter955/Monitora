@@ -3,6 +3,7 @@
 import Link from "next/link";
 import {useCallback, useEffect, useMemo, useState} from "react";
 import {PageHeader} from "@/components/app-shell";
+import {kindLabels} from "@/components/device-wizard-drawer";
 import {Icon} from "@/components/icons";
 import {EmptyState, MetricBar, StatusBadge} from "@/components/status";
 import {
@@ -18,9 +19,11 @@ import {
 } from "@/components/ui";
 import {api, formatBytes, formatUptime} from "@/lib/api";
 import {cn} from "@/lib/cn";
+import {getDeviceHierarchy, locationPathForId} from "@/lib/location-map";
 import type {
   AlertItem,
   Device,
+  Location,
   MonitoringSummary,
   Topology,
   User,
@@ -30,6 +33,7 @@ export default function DashboardPage() {
   const [user, setUser] = useState<User | null>(null);
   const [summary, setSummary] = useState<MonitoringSummary | null>(null);
   const [devices, setDevices] = useState<Device[]>([]);
+  const [locations, setLocations] = useState<Location[]>([]);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [topology, setTopology] = useState<Topology | null>(null);
   const [loading, setLoading] = useState(true);
@@ -38,17 +42,19 @@ export default function DashboardPage() {
   const loadData = useCallback(async (quiet = false) => {
     if (quiet) setRefreshing(true);
     try {
-      const [meData, summaryData, deviceData, alertData, topologyData] =
+      const [meData, summaryData, deviceData, locationData, alertData, topologyData] =
         await Promise.all([
           api<User>("/auth/me"),
           api<MonitoringSummary>("/monitoring/summary"),
           api<Device[]>("/devices"),
+          api<Location[]>("/locations"),
           api<AlertItem[]>("/monitoring/alerts"),
           api<Topology>("/topology"),
         ]);
       setUser(meData);
       setSummary(summaryData);
       setDevices(deviceData);
+      setLocations(locationData);
       setAlerts(alertData);
       setTopology(topologyData);
     } finally {
@@ -71,7 +77,26 @@ export default function DashboardPage() {
     [summary],
   );
   const isAdmin = user?.role === "admin";
-  const activeDevices = devices.filter((device) => device.is_active);
+  const monitorableDevices = useMemo(
+    () =>
+      devices.filter(
+        (device) =>
+          device.is_active &&
+          !device.archived_at &&
+          device.prometheus_job !== "none" &&
+          device.prometheus_target !== "not-monitored",
+      ),
+    [devices],
+  );
+  const typeCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const device of monitorableDevices) {
+      if (device.kind === "website" || Boolean(device.web_name)) continue;
+      const key = deviceTypeKey(device);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [monitorableDevices]);
   const problemNodes =
     topology?.nodes.filter((node) => node.status === "critical" || node.status === "warning") ??
     [];
@@ -171,20 +196,26 @@ export default function DashboardPage() {
               {isAdmin ? "Kelola perangkat" : "Lihat semua website"}
             </Link>
           </div>
-          {activeDevices.length === 0 ? (
+          {monitorableDevices.length === 0 ? (
             <EmptyState
               title={isAdmin ? "Belum ada perangkat atau website" : "Belum ada layanan website"}
               description={
                 isAdmin
-                  ? "Tambahkan perangkat atau website pertama melalui menu Perangkat atau Website"
+                  ? "Tambahkan perangkat atau website pertama yang bisa dimonitoring melalui menu Perangkat atau Website"
                   : "Belum ada layanan website yang terdaftar untuk dipantau"
               }
             />
           ) : (
             <div className="grid">
-              {activeDevices.slice(0, 8).map((device) => {
+              {monitorableDevices.map((device) => {
                 const metric = metrics.get(device.id);
                 const isWebService = device.kind === "website" || Boolean(device.web_name);
+                const isDuplicateType =
+                  !isWebService && (typeCounts.get(deviceTypeKey(device)) ?? 0) > 1;
+                const mapLocation = formatMapLocation(device, locations);
+                const typeLabel = [kindLabels[device.kind], device.model_name?.trim()]
+                  .filter(Boolean)
+                  .join(" · ");
                 return (
                   <article
                     className="grid grid-cols-[minmax(180px,1.05fr)_minmax(240px,1.55fr)_110px] max-[620px]:grid-cols-[1fr_auto] gap-5 max-[620px]:gap-3 items-center px-5 py-3.5 border-b border-line last:border-b-0"
@@ -203,13 +234,24 @@ export default function DashboardPage() {
                           {device.web_name || device.name}
                         </strong>
                       </Link>
-                      <span className="block text-ink-500 text-[12px] leading-4 mt-0.5 truncate">
-                        {isWebService
-                          ? isAdmin
-                            ? `Layanan Website · ${device.address}`
-                            : "Layanan Website"
-                          : device.location || device.address}
-                      </span>
+                      {isWebService ? (
+                        <span className="block text-ink-500 text-[12px] leading-4 mt-0.5 truncate">
+                          {isAdmin ? `Layanan Website · ${device.address}` : "Layanan Website"}
+                        </span>
+                      ) : isDuplicateType ? (
+                        <div className="mt-0.5 space-y-0.5">
+                          <span className="block text-ink-500 text-[12px] leading-4 truncate">
+                            {typeLabel}
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded bg-surface-subtle px-1.5 py-0.5 text-[11.5px] font-medium text-ink-700 border border-line max-w-full truncate">
+                            Lokasi peta: {mapLocation || device.location || "Belum ditempatkan di peta (Stok)"}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="block text-ink-500 text-[12px] leading-4 mt-0.5 truncate">
+                          {mapLocation || device.location || device.address}
+                        </span>
+                      )}
                     </div>
                     <div className="grid grid-cols-3 gap-3 max-[620px]:col-span-full max-[620px]:row-start-2">
                       <MetricBar compact label="CPU" value={metric?.cpu_percent ?? null} />
@@ -278,6 +320,21 @@ function SummaryCell({
       {content}
     </div>
   );
+}
+
+function deviceTypeKey(device: Device): string {
+  const cleanModel = (device.model_name ?? "").trim().toLowerCase();
+  return cleanModel ? `${device.kind}::${cleanModel}` : device.kind;
+}
+
+function formatMapLocation(device: Device, locations: Location[]): string {
+  if (device.room_id == null) return "";
+  const hierarchy = getDeviceHierarchy(device.room_id, locations);
+  const parts = [hierarchy.building?.name, hierarchy.floor?.name, hierarchy.room?.name].filter(
+    Boolean,
+  );
+  if (parts.length > 0) return parts.join(" · ");
+  return locationPathForId(device.room_id, locations).join(" · ");
 }
 
 function internetTitle(cause: NonNullable<MonitoringSummary["internet_health"]>["cause"]) {

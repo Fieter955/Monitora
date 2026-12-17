@@ -269,47 +269,92 @@ export function UPlotChart({
       <div ref={containerRef} className="w-full overflow-hidden" />
       <div
         className={cn(
-          "mt-3 border-t border-line pt-2.5 flex flex-wrap gap-2",
-          compact ? "max-h-24 overflow-y-auto" : "max-h-40 overflow-y-auto",
+          "mt-3 border border-line rounded-lg overflow-x-auto overflow-y-auto",
+          compact ? "max-h-32" : "max-h-56",
         )}
       >
-        {panel.series.map((s, idx) => {
-          const color = SERIES_PALETTE[idx % SERIES_PALETTE.length];
-          const hidden = hiddenKeys.has(s.key);
-          const hoveredVal =
-            hoverIdx != null && hoverIdx >= 0 && hoverIdx < s.values.length
-              ? s.values[hoverIdx]
-              : s.last;
-          const summaryTitle = `Avg ${formatMetricValue(s.mean, panel.unit)} · Maks ${formatMetricValue(s.max, panel.unit)} (klik untuk sembunyikan/tampilkan)`;
-          return (
-            <button
-              key={s.key}
-              type="button"
-              onClick={() => toggleSeries(s.key)}
-              className={cn(
-                "inline-flex items-center gap-2 px-2.5 py-1 rounded-md border-0 bg-surface-subtle/70 text-left text-[12px] leading-4 cursor-pointer transition-colors duration-150 hover:bg-surface-subtle",
-                hidden && "opacity-45",
+        <table className="w-full border-collapse bg-surface text-[12px]">
+          <thead className="sticky top-0 z-10 bg-surface-subtle border-b border-line">
+            <tr>
+              <th className="px-3 py-2 text-left font-medium text-ink-500 whitespace-nowrap">
+                Seri
+              </th>
+              <th className="px-3 py-2 text-right font-medium text-ink-500 whitespace-nowrap">
+                Saat Ini
+              </th>
+              {!compact && (
+                <>
+                  <th className="px-3 py-2 text-right font-medium text-ink-500 whitespace-nowrap max-[560px]:hidden">
+                    Rata-rata
+                  </th>
+                  <th className="px-3 py-2 text-right font-medium text-ink-500 whitespace-nowrap max-[560px]:hidden">
+                    Maks
+                  </th>
+                </>
               )}
-              title={summaryTitle}
-            >
-              <span
-                aria-hidden="true"
-                className="size-2 shrink-0 rounded-[2px]"
-                style={{backgroundColor: color}}
-              />
-              <span className="font-medium text-ink-700 break-words">{s.label}</span>
-              <strong className="font-mono tabular-nums text-ink-900 font-medium shrink-0">
-                {formatMetricValue(hoveredVal, panel.unit)}
-              </strong>
-              {!compact && panel.series.length === 1 && (
-                <span className="font-mono tabular-nums text-ink-500 max-[620px]:hidden">
-                  (Avg {formatMetricValue(s.mean, panel.unit)} · Maks{" "}
-                  {formatMetricValue(s.max, panel.unit)})
-                </span>
-              )}
-            </button>
-          );
-        })}
+            </tr>
+          </thead>
+          <tbody>
+            {panel.series.map((s, idx) => {
+              const color = SERIES_PALETTE[idx % SERIES_PALETTE.length];
+              const hidden = hiddenKeys.has(s.key);
+              const hoveredVal =
+                hoverIdx != null && hoverIdx >= 0 && hoverIdx < s.values.length
+                  ? s.values[hoverIdx]
+                  : s.last;
+              return (
+                <tr
+                  key={s.key}
+                  onClick={() => toggleSeries(s.key)}
+                  className={cn(
+                    "border-b border-line last:border-b-0 cursor-pointer transition-colors duration-150 hover:bg-[#f8fafc]",
+                    hidden && "opacity-45",
+                  )}
+                  title="Klik untuk sembunyikan/tampilkan seri pada grafik"
+                >
+                  <td className="px-3 py-1.5 align-middle">
+                    <button
+                      type="button"
+                      aria-pressed={!hidden}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleSeries(s.key);
+                      }}
+                      className="flex items-center gap-2 w-full text-left bg-transparent border-0 p-0 cursor-pointer"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="size-2 shrink-0 rounded-[2px]"
+                        style={{backgroundColor: color}}
+                      />
+                      <span
+                        className={cn(
+                          "font-medium text-ink-700 break-words",
+                          hidden && "line-through",
+                        )}
+                      >
+                        {s.label}
+                      </span>
+                    </button>
+                  </td>
+                  <td className="px-3 py-1.5 text-right font-mono tabular-nums font-medium text-ink-900 whitespace-nowrap align-middle">
+                    {formatMetricValue(hoveredVal, panel.unit)}
+                  </td>
+                  {!compact && (
+                    <>
+                      <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-600 whitespace-nowrap align-middle max-[560px]:hidden">
+                        {formatMetricValue(s.mean, panel.unit)}
+                      </td>
+                      <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-600 whitespace-nowrap align-middle max-[560px]:hidden">
+                        {formatMetricValue(s.max, panel.unit)}
+                      </td>
+                    </>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </div>
   );
