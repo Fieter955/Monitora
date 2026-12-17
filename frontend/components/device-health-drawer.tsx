@@ -442,10 +442,10 @@ function formatDate(value: string | null | undefined) {
 
 function getTelemetryDeviceUrl(device: Device): string {
   if (["linux_server", "windows_server", "website"].includes(device.kind)) {
-    return `/telemetri?tab=services&device=${device.id}`;
+    return `/website?device=${device.id}`;
   }
   if (["router", "switch", "access_point", "hypervisor"].includes(device.kind)) {
-    return `/telemetri?tab=network&device=${device.id}`;
+    return `/telemetri?device=${device.id}`;
   }
-  return "/telemetri?tab=services";
+  return "/telemetri";
 }

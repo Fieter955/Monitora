@@ -229,7 +229,7 @@ function AlertsContent() {
                 <div className="flex items-center gap-2">
                   <Link
                     className={buttonClasses({size: "sm", variant: "primary"})}
-                    href={`/telemetri?tab=services&device=${focusedDeviceId}`}
+                    href={`/website?device=${focusedDeviceId}`}
                   >
                     Lihat Grafik
                   </Link>
@@ -407,7 +407,7 @@ function AlertsContent() {
                                 (isService || !isAdmin ? (
                                   <Link
                                     className={buttonClasses({size: "sm"})}
-                                    href={`/telemetri?tab=services&device=${alert.device_id}`}
+                                    href={`/website?device=${alert.device_id}`}
                                   >
                                     Lihat Grafik
                                   </Link>

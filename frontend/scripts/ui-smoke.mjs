@@ -42,7 +42,7 @@ try {
   await page.getByLabel("Cari layanan website").waitFor();
 
   await page.goto(`${baseUrl}/telemetri`, {waitUntil: "domcontentloaded"});
-  await page.getByRole("heading", {name: "Telemetri Grafik & Jaringan"}).waitFor();
+  await page.getByRole("heading", {name: "Telemetri Perangkat Jaringan"}).waitFor();
   await page.getByRole("button", {name: "Live 15m"}).waitFor();
 
   await page.goto(`${baseUrl}/peta`, {waitUntil: "domcontentloaded"});
@@ -124,7 +124,7 @@ try {
   await page.getByRole("heading", {name: "Layanan Website"}).waitFor();
 
   await page.goto(`${baseUrl}/telemetri`, {waitUntil: "domcontentloaded"});
-  await page.getByRole("heading", {name: "Telemetri Grafik & Jaringan"}).waitFor();
+  await page.getByRole("heading", {name: "Telemetri Perangkat Jaringan"}).waitFor();
   await page.getByRole("button", {name: "Live 15m"}).waitFor();
 
   await page.goto(`${baseUrl}/peta`, {waitUntil: "domcontentloaded"});

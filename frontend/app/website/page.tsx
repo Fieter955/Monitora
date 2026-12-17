@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import {useRouter} from "next/navigation";
-import {useCallback, useEffect, useMemo, useState} from "react";
+import {useRouter, useSearchParams} from "next/navigation";
+import {Suspense, useCallback, useEffect, useMemo, useState} from "react";
 import {PageHeader} from "@/components/app-shell";
 import {Icon} from "@/components/icons";
 import {EmptyState, MetricBar} from "@/components/status";
+import {ServiceDetailView} from "@/components/telemetry/service-detail-view";
 import {
   Notice,
   SectionDividerHeader,
@@ -22,36 +23,24 @@ import {
   groupByPhysicalHost,
   hypervisorPlatformLabel,
 } from "@/lib/hypervisor-groups";
+import {LOAD_BADGE_MAP, formatGb} from "@/lib/telemetry-ui";
 import type {
   Device,
   DeviceMetric,
   HypervisorFilter,
   MonitoringSummary,
-  ServiceLoadLevel,
   TelemetryServiceCard,
   User,
 } from "@/lib/types";
 import {useLiveTelemetry} from "@/lib/use-live-telemetry";
 
-const LOAD_BADGE_MAP: Record<ServiceLoadLevel, {label: string; classes: string}> = {
-  normal: {label: "Normal", classes: "text-success bg-success-bg"},
-  busy: {label: "Mulai Padat", classes: "text-warning bg-warning-bg"},
-  full: {label: "Penuh", classes: "text-danger bg-danger-bg"},
-  down: {label: "Gangguan", classes: "text-danger bg-danger-bg"},
-  unknown: {label: "Menunggu", classes: "text-ink-600 bg-surface-subtle"},
-};
-
-function formatGb(val: number | null): string {
-  if (val == null) return "—";
-  return new Intl.NumberFormat("id-ID", {maximumFractionDigits: 1}).format(val);
-}
-
 function isServiceDevice(device: Device): boolean {
   return ["linux_server", "windows_server", "website"].includes(device.kind);
 }
 
-export default function WebsitePage() {
+function WebsitePageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [devices, setDevices] = useState<Device[]>([]);
   const [summary, setSummary] = useState<MonitoringSummary | null>(null);
   const [user, setUser] = useState<User | null>(null);
@@ -59,6 +48,25 @@ export default function WebsitePage() {
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Device | null | undefined>(undefined);
   const [message, setMessage] = useState("");
+  const rawDeviceParam = searchParams.get("device");
+  const initialDeviceParam =
+    rawDeviceParam && /^\d+$/.test(rawDeviceParam) ? Number(rawDeviceParam) : null;
+  const [selectedChartDeviceId, setSelectedChartDeviceId] = useState<number | null>(
+    initialDeviceParam,
+  );
+
+  useEffect(() => {
+    if (initialDeviceParam != null) {
+      setSelectedChartDeviceId(initialDeviceParam);
+    }
+  }, [initialDeviceParam]);
+
+  function closeChartDetail() {
+    setSelectedChartDeviceId(null);
+    if (searchParams.get("device")) {
+      router.replace("/website", {scroll: false});
+    }
+  }
 
   const loadMetadata = useCallback(async () => {
     const [deviceData, currentUser] = await Promise.all([
@@ -314,14 +322,17 @@ export default function WebsitePage() {
                 <Icon name="arrow-right" />
               </Link>
             )}
-            <Link
-              href={`/telemetri?tab=services&device=${card.device_id}`}
-              onClick={(e) => e.stopPropagation()}
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-blue-700 no-underline hover:underline hover:underline-offset-4"
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedChartDeviceId(card.device_id);
+              }}
+              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-blue-700 bg-transparent border-0 p-0 cursor-pointer hover:underline hover:underline-offset-4"
             >
               <span>Lihat Grafik</span>
               {!hasIssue && <Icon name="arrow-right" />}
-            </Link>
+            </button>
           </div>
           {isAdmin && dev && (
             <div className="flex items-center gap-0.5">
@@ -404,126 +415,140 @@ export default function WebsitePage() {
         />
       )}
 
-      <section
-        className="mb-4 flex flex-wrap items-center justify-between gap-3"
-        aria-label="Filter layanan website"
-      >
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
-          <div className="relative min-w-[220px] flex-1 max-w-[320px]">
-            <Icon
-              name="search"
-              className="text-ink-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-            />
-            <input
-              type="text"
-              className={cn(inputClasses, "pl-9 bg-surface")}
-              aria-label="Cari layanan website"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={isAdmin ? "Cari nama, VM, atau IP" : "Cari nama layanan"}
-            />
-          </div>
-
-          {isAdmin && (
-            <select
-              className={cn(inputClasses, "w-auto min-w-[180px] bg-surface")}
-              aria-label="Filter server induk"
-              value={hostFilter}
-              onChange={(e) => setHostFilter(e.target.value)}
-            >
-              <option value="all">Semua server induk</option>
-              {physicalHosts.length > 0 && (
-                <optgroup label="Server Fisik Terdaftar">
-                  {physicalHosts.map((host) => (
-                    <option key={host.id} value={`host:${host.id}`}>
-                      {host.name} ({hypervisorPlatformLabel(host.hypervisor_host)})
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              <optgroup label="Kelompok Platform">
-                {HYPERVISOR_OPTIONS.filter((opt) => opt.key !== "all").map((opt) => (
-                  <option key={opt.key} value={opt.key}>
-                    {opt.label}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-          )}
-        </div>
-
-        <p className="m-0 text-[13px] text-ink-500 tabular-nums">
-          {mergedCards.length} layanan · urut beban tertinggi
-        </p>
-      </section>
-
-      {loading && !data ? (
-        <section className={panelClasses}>
-          <div className="p-8 text-center text-ink-600">Memuat layanan website…</div>
-        </section>
-      ) : mergedCards.length === 0 ? (
-        <section className={panelClasses}>
-          <EmptyState
-            title="Belum ada layanan website"
-            description={
-              isAdmin
-                ? 'Klik "Tambah Website" untuk mendaftarkan VM atau URL website pertama'
-                : "Belum ada layanan website yang terdaftar atau cocok dengan pencarian"
-            }
-          />
-        </section>
-      ) : shouldGroupByHost ? (
-        <div className="grid gap-8" aria-label="Daftar layanan website per server induk">
-          {groupedCards.map((group) => {
-            const hostMetric = group.hostDevice
-              ? hostMetricsById.get(group.hostDevice.id)
-              : undefined;
-            const hostSummaryText = group.hostDevice
-              ? [
-                  group.description,
-                  hostMetric
-                    ? `Host: ${hostMetric.status === "online" ? "Online" : hostMetric.status === "offline" ? "Offline" : "Menunggu"}`
-                    : null,
-                  hostMetric?.cpu_percent != null ? `CPU ${hostMetric.cpu_percent}%` : null,
-                  hostMetric?.memory_percent != null ? `RAM ${hostMetric.memory_percent}%` : null,
-                  hostMetric?.disk_percent != null ? `Disk ${hostMetric.disk_percent}%` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : group.description;
-
-            return (
-              <section key={group.key} aria-label={group.label}>
-                <SectionDividerHeader
-                  title={group.label}
-                  description={hostSummaryText}
-                  countLabel={`${group.items.length} layanan`}
-                  icon={group.isOther ? "globe" : "devices"}
-                  actions={
-                    group.hostDevice ? (
-                      <Link
-                        href={`/perangkat?device=${group.hostDevice.id}`}
-                        className="text-[12px] font-semibold text-blue-700 no-underline hover:underline"
-                      >
-                        Detail Host →
-                      </Link>
-                    ) : undefined
-                  }
-                />
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(310px,1fr))] gap-4">
-                  {group.items.map(renderServiceCard)}
-                </div>
-              </section>
-            );
-          })}
-        </div>
+      {selectedChartDeviceId != null ? (
+        <ServiceDetailView
+          deviceId={selectedChartDeviceId}
+          fallbackTitle={
+            deviceById.get(selectedChartDeviceId)?.web_name ||
+            deviceById.get(selectedChartDeviceId)?.name
+          }
+          isAdmin={isAdmin}
+          onClose={closeChartDetail}
+        />
       ) : (
-        <section
-          className="grid grid-cols-[repeat(auto-fill,minmax(310px,1fr))] gap-4"
-          aria-label="Daftar layanan website"
-        >
-          {mergedCards.map(renderServiceCard)}
-        </section>
+        <>
+          <section
+            className="mb-4 flex flex-wrap items-center justify-between gap-3"
+            aria-label="Filter layanan website"
+          >
+            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
+              <div className="relative min-w-[220px] flex-1 max-w-[320px]">
+                <Icon
+                  name="search"
+                  className="text-ink-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                />
+                <input
+                  type="text"
+                  className={cn(inputClasses, "pl-9 bg-surface")}
+                  aria-label="Cari layanan website"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={isAdmin ? "Cari nama, VM, atau IP" : "Cari nama layanan"}
+                />
+              </div>
+
+              {isAdmin && (
+                <select
+                  className={cn(inputClasses, "w-auto min-w-[180px] bg-surface")}
+                  aria-label="Filter server induk"
+                  value={hostFilter}
+                  onChange={(e) => setHostFilter(e.target.value)}
+                >
+                  <option value="all">Semua server induk</option>
+                  {physicalHosts.length > 0 && (
+                    <optgroup label="Server Fisik Terdaftar">
+                      {physicalHosts.map((host) => (
+                        <option key={host.id} value={`host:${host.id}`}>
+                          {host.name} ({hypervisorPlatformLabel(host.hypervisor_host)})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <optgroup label="Kelompok Platform">
+                    {HYPERVISOR_OPTIONS.filter((opt) => opt.key !== "all").map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              )}
+            </div>
+
+            <p className="m-0 text-[13px] text-ink-500 tabular-nums">
+              {mergedCards.length} layanan · urut beban tertinggi
+            </p>
+          </section>
+
+          {loading && !data ? (
+            <section className={panelClasses}>
+              <div className="p-8 text-center text-ink-600">Memuat layanan website…</div>
+            </section>
+          ) : mergedCards.length === 0 ? (
+            <section className={panelClasses}>
+              <EmptyState
+                title="Belum ada layanan website"
+                description={
+                  isAdmin
+                    ? 'Klik "Tambah Website" untuk mendaftarkan VM atau URL website pertama'
+                    : "Belum ada layanan website yang terdaftar atau cocok dengan pencarian"
+                }
+              />
+            </section>
+          ) : shouldGroupByHost ? (
+            <div className="grid gap-8" aria-label="Daftar layanan website per server induk">
+              {groupedCards.map((group) => {
+                const hostMetric = group.hostDevice
+                  ? hostMetricsById.get(group.hostDevice.id)
+                  : undefined;
+                const hostSummaryText = group.hostDevice
+                  ? [
+                      group.description,
+                      hostMetric
+                        ? `Host: ${hostMetric.status === "online" ? "Online" : hostMetric.status === "offline" ? "Offline" : "Menunggu"}`
+                        : null,
+                      hostMetric?.cpu_percent != null ? `CPU ${hostMetric.cpu_percent}%` : null,
+                      hostMetric?.memory_percent != null ? `RAM ${hostMetric.memory_percent}%` : null,
+                      hostMetric?.disk_percent != null ? `Disk ${hostMetric.disk_percent}%` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : group.description;
+
+                return (
+                  <section key={group.key} aria-label={group.label}>
+                    <SectionDividerHeader
+                      title={group.label}
+                      description={hostSummaryText}
+                      countLabel={`${group.items.length} layanan`}
+                      icon={group.isOther ? "globe" : "devices"}
+                      actions={
+                        group.hostDevice ? (
+                          <Link
+                            href={`/perangkat?device=${group.hostDevice.id}`}
+                            className="text-[12px] font-semibold text-blue-700 no-underline hover:underline"
+                          >
+                            Detail Host →
+                          </Link>
+                        ) : undefined
+                      }
+                    />
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(310px,1fr))] gap-4">
+                      {group.items.map(renderServiceCard)}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          ) : (
+            <section
+              className="grid grid-cols-[repeat(auto-fill,minmax(310px,1fr))] gap-4"
+              aria-label="Daftar layanan website"
+            >
+              {mergedCards.map(renderServiceCard)}
+            </section>
+          )}
+        </>
       )}
 
       {editing !== undefined && (
@@ -539,5 +564,13 @@ export default function WebsitePage() {
         />
       )}
     </>
+  );
+}
+
+export default function WebsitePage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-ink-600">Memuat layanan website…</div>}>
+      <WebsitePageContent />
+    </Suspense>
   );
 }

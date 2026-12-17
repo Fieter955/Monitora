@@ -24,6 +24,7 @@ type IconName =
   | "telemetry"
   | "globe"
   | "info"
+  | "arrow-left"
   | "arrow-right"
   | "sidebar"
   | "undo"
@@ -163,6 +164,7 @@ const paths: Record<IconName, React.ReactNode> = {
       <path d="M12 16v-4M12 8h.01" />
     </>
   ),
+  "arrow-left": <path d="M19 12H5M11 6l-6 6 6 6" />,
   "arrow-right": <path d="M5 12h14M13 6l6 6-6 6" />,
   sidebar: (
     <>

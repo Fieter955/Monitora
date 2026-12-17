@@ -194,7 +194,7 @@ export default function DashboardPage() {
                       <Link
                         href={
                           isWebService || !isAdmin
-                            ? `/telemetri?tab=services&device=${device.id}`
+                            ? `/website?device=${device.id}`
                             : `/perangkat?device=${device.id}`
                         }
                         className="no-underline text-inherit"
