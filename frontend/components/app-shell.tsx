@@ -21,7 +21,6 @@ const navigation = [
   {href: "/perangkat", label: "Perangkat", icon: "devices" as const, adminOnly: true},
   {href: "/alert", label: "Alert", icon: "alerts" as const},
   {href: "/laporan", label: "Laporan", icon: "reports" as const},
-  {href: "/asisten", label: "Asisten AI", icon: "assistant" as const, adminOnly: true},
 ];
 
 const navLinkClasses =

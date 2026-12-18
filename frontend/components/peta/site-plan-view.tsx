@@ -10,6 +10,7 @@ import {
   orderLocations,
   type HealthStatus,
   type LocationHealthSummary,
+  type SiteBackboneEdge,
 } from "@/lib/location-map";
 import type {Device, Location, MapElement, MapElementPreset, TopologyEdge} from "@/lib/types";
 
@@ -19,6 +20,31 @@ const statusDotClasses: Record<HealthStatus, string> = {
   critical: "bg-danger",
   unknown: "bg-ink-500",
 };
+
+function backboneVisual(edge: SiteBackboneEdge) {
+  if (edge.activeCount === 0 || edge.status === "critical") {
+    return {
+      stroke: "#dc2626",
+      badgeClass: "bg-red-50 text-red-800 border-red-300 hover:bg-red-100",
+    };
+  }
+  if (edge.status === "warning") {
+    return {
+      stroke: "#c37816",
+      badgeClass: "bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100",
+    };
+  }
+  if (edge.status === "healthy") {
+    return {
+      stroke: "#16a34a",
+      badgeClass: "bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100",
+    };
+  }
+  return {
+    stroke: "#64748b",
+    badgeClass: "bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100",
+  };
+}
 
 /**
  * Tampilan level Site: denah kompleks 2D berbasis vektor antar-gedung.
@@ -38,6 +64,7 @@ export function SitePlanView({
   showConnections = false,
   presetsById,
   onSelectLocation,
+  onSelectDevice,
 }: {
   site: Location;
   elements: MapElement[];
@@ -50,9 +77,11 @@ export function SitePlanView({
   showConnections?: boolean;
   presetsById?: Map<number, MapElementPreset>;
   onSelectLocation: (id: number) => void;
+  onSelectDevice?: (device: Device) => void;
 }) {
   const [stageSize, setStageSize] = useState({width: 0, height: 0});
   const [hoveredBuildingId, setHoveredBuildingId] = useState<number | null>(null);
+  const [selectedBackboneKey, setSelectedBackboneKey] = useState<string | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
 
   const ordered = useMemo(() => orderLocations(locations), [locations]);
@@ -195,14 +224,8 @@ export function SitePlanView({
                 const y1 = (posA.y / 100) * stageSize.height;
                 const x2 = (posB.x / 100) * stageSize.width;
                 const y2 = (posB.y / 100) * stageSize.height;
-                const mx = (x1 + x2) / 2;
-                const my = (y1 + y2) / 2;
-                const mediaLabel = edge.hasFiber ? "Fiber/LAN" : "LAN";
-                const label =
-                  edge.maxUtilization != null
-                    ? `${edge.links.length} jalur ${mediaLabel} · ${edge.maxUtilization}%`
-                    : `${edge.links.length} jalur ${mediaLabel} antar-gedung`;
-                const strokeColor = edge.hasFiber ? "#f59e0b" : "#dc2626";
+                const visual = backboneVisual(edge);
+                const strokeWidth = Math.min(8, 2.5 + edge.links.length * 1.2);
 
                 return (
                   <g key={edge.key}>
@@ -211,27 +234,59 @@ export function SitePlanView({
                       y1={y1}
                       x2={x2}
                       y2={y2}
-                      stroke={strokeColor}
-                      strokeWidth={edge.hasFiber ? 5 : 3.5}
+                      stroke={visual.stroke}
+                      strokeWidth={strokeWidth}
                       strokeDasharray={edge.activeCount === 0 ? "6 5" : undefined}
+                      strokeOpacity={selectedBackboneKey === edge.key ? 1 : 0.88}
                       strokeLinecap="round"
                     />
-                    <circle cx={x1} cy={y1} r={4} fill={strokeColor} />
-                    <circle cx={x2} cy={y2} r={4} fill={strokeColor} />
-                    <text
-                      x={mx}
-                      y={my - 8}
-                      className={cn(
-                        "text-[11px] font-extrabold [text-anchor:middle] [paint-order:stroke] stroke-white stroke-[5px]",
-                        edge.hasFiber ? "fill-[#92400e]" : "fill-[#991b1b]",
-                      )}
-                    >
-                      {label}
-                    </text>
+                    <circle cx={x1} cy={y1} r={4} fill={visual.stroke} />
+                    <circle cx={x2} cy={y2} r={4} fill={visual.stroke} />
                   </g>
                 );
               })}
             </svg>
+          )}
+
+          {showConnections && backboneEdges.length > 0 && (
+            <div className="absolute inset-0 pointer-events-none z-[4]">
+              {backboneEdges.map((edge) => {
+                const posA = buildingCenterById.get(edge.buildingAId);
+                const posB = buildingCenterById.get(edge.buildingBId);
+                if (!posA || !posB) return null;
+                const mx = (posA.x + posB.x) / 2;
+                const my = (posA.y + posB.y) / 2;
+                const visual = backboneVisual(edge);
+                const mediaLabel = edge.hasFiber ? "FO/LAN" : "LAN";
+                const label =
+                  edge.maxUtilization != null
+                    ? `${edge.links.length} jalur ${mediaLabel} · ${edge.maxUtilization}%`
+                    : `${edge.links.length} jalur ${mediaLabel}`;
+                return (
+                  <button
+                    key={`backbone-pill-${edge.key}`}
+                    type="button"
+                    style={{left: `${mx}%`, top: `${my}%`}}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setSelectedBackboneKey((curr) => (curr === edge.key ? null : edge.key));
+                    }}
+                    className={cn(
+                      "pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-[2px] rounded-full border text-[10px] font-bold shadow-sm cursor-pointer whitespace-nowrap transition-transform hover:scale-105",
+                      visual.badgeClass,
+                      selectedBackboneKey === edge.key && "ring-2 ring-blue-600 ring-offset-1",
+                    )}
+                  >
+                    {edge.hasFiber && (
+                      <span className="px-1 rounded bg-amber-200/80 text-amber-950 text-[8.5px] font-extrabold">
+                        FO
+                      </span>
+                    )}
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
           )}
 
           {buildingElements.map((el) => {
@@ -379,6 +434,84 @@ export function SitePlanView({
           })}
         </div>
       </div>
+
+      {(() => {
+        const selectedBackbone =
+          showConnections && selectedBackboneKey
+            ? backboneEdges.find((edge) => edge.key === selectedBackboneKey)
+            : undefined;
+        if (!selectedBackbone) return null;
+        const bldgA = buildings.find((b) => b.id === selectedBackbone.buildingAId);
+        const bldgB = buildings.find((b) => b.id === selectedBackbone.buildingBId);
+        return (
+          <div className="p-3 rounded-lg bg-surface border border-line grid gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="text-[12px] font-bold text-ink-900">
+                Jalur Backbone: {bldgA?.name ?? "Gedung A"} ↔ {bldgB?.name ?? "Gedung B"} (
+                {selectedBackbone.links.length} kabel)
+              </strong>
+              <button
+                type="button"
+                onClick={() => setSelectedBackboneKey(null)}
+                className="px-2 py-0.5 rounded bg-white border border-line text-ink-600 text-[11px] font-semibold cursor-pointer hover:bg-surface-subtle"
+              >
+                Tutup
+              </button>
+            </div>
+            <div className="grid gap-1.5 sm:grid-cols-2">
+              {selectedBackbone.links.map((link) => (
+                <div
+                  key={link.edgeId}
+                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-surface-subtle/70 border border-line/80 text-[11px]"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className={cn(
+                        "size-2 rounded-full shrink-0",
+                        !link.active || link.status === "critical"
+                          ? "bg-danger"
+                          : link.status === "warning"
+                            ? "bg-[#c37816]"
+                            : link.status === "healthy"
+                              ? "bg-success"
+                              : "bg-ink-500",
+                      )}
+                    />
+                    <span
+                      className={cn(
+                        "px-1 py-[0.5px] rounded text-[9px] font-extrabold shrink-0",
+                        link.media === "fiber"
+                          ? "bg-amber-100 text-amber-900"
+                          : "bg-slate-200 text-slate-700",
+                      )}
+                    >
+                      {link.media === "fiber" ? "FO" : "LAN"}
+                    </span>
+                    <span className="truncate font-medium text-ink-800">
+                      {link.sourceDevice.name} ({link.sourcePort || "—"}) ↔{" "}
+                      {link.targetDevice.name} ({link.targetPort || "—"})
+                    </span>
+                    {link.utilizationPercent != null && (
+                      <span className="text-ink-500 font-mono text-[10px] shrink-0">
+                        {link.utilizationPercent}%
+                      </span>
+                    )}
+                  </div>
+                  {onSelectDevice && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectDevice(link.sourceDevice)}
+                      className="px-2 py-0.5 rounded bg-white border border-line text-blue-700 text-[11px] font-bold cursor-pointer hover:bg-blue-50 shrink-0"
+                    >
+                      Buka →
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

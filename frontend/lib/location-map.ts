@@ -72,9 +72,14 @@ export interface IntraFloorEdge {
 
 export interface CrossLocationLink {
   edgeId: string;
+  localMarkerKey: string;
+  markerX: number;
+  markerY: number;
   localDevice: Device;
   remoteDevice: Device;
   direction: "up" | "down" | "building" | "other";
+  edgeSide: "top" | "bottom" | "left" | "right";
+  targetGroupLabel: string;
   targetLabel: string;
   targetLocationId: number | null;
   sourcePort: string;
@@ -83,6 +88,15 @@ export interface CrossLocationLink {
   active: boolean;
   utilizationPercent: number | null;
   status: HealthStatus;
+}
+
+export interface CrossLocationGroup {
+  key: string;
+  targetLocationId: number | null;
+  targetGroupLabel: string;
+  direction: CrossLocationLink["direction"];
+  worstStatus: HealthStatus;
+  links: CrossLocationLink[];
 }
 
 export interface SiteBackboneLinkItem {
@@ -1067,6 +1081,7 @@ export function classifyFloorEdges(
     seenCross.add(crossKey);
 
     let direction: CrossLocationLink["direction"] = "other";
+    let targetGroupLabel = remoteDevice.location || "Lokasi lain";
     let targetLabel = remoteDevice.location || remoteDevice.name;
     let targetLocationId: number | null = remoteHier.floor?.id ?? remoteDevice.room_id;
 
@@ -1076,26 +1091,43 @@ export function classifyFloorEdges(
       localHier.building.id !== remoteHier.building.id
     ) {
       direction = "building";
-      targetLabel = remoteHier.floor
+      targetGroupLabel = remoteHier.floor
         ? `${shortBuildingName(remoteHier.building.name)} · ${shortFloorName(remoteHier.floor.name)}`
         : shortBuildingName(remoteHier.building.name);
+      targetLabel = `${targetGroupLabel} · ${remoteDevice.name}`;
       targetLocationId = remoteHier.floor?.id ?? remoteHier.building.id;
     } else if (localFloor && remoteHier.floor) {
       const diff = compareFloorsAsc(remoteHier.floor, localFloor);
       direction = diff >= 0 ? "up" : "down";
-      targetLabel = `${shortFloorName(remoteHier.floor.name)} · ${remoteDevice.name}`;
+      targetGroupLabel = shortFloorName(remoteHier.floor.name);
+      targetLabel = `${targetGroupLabel} · ${remoteDevice.name}`;
       targetLocationId = remoteHier.floor.id;
     } else if (remoteHier.building) {
       direction = "building";
-      targetLabel = shortBuildingName(remoteHier.building.name);
+      targetGroupLabel = shortBuildingName(remoteHier.building.name);
+      targetLabel = `${targetGroupLabel} · ${remoteDevice.name}`;
       targetLocationId = remoteHier.building.id;
     }
 
+    const edgeSide: CrossLocationLink["edgeSide"] =
+      direction === "up"
+        ? "top"
+        : direction === "down"
+          ? "bottom"
+          : localMarker.x < 45
+            ? "left"
+            : "right";
+
     const entry: CrossLocationLink = {
       edgeId: edge.id,
+      localMarkerKey: localMarker.key,
+      markerX: localMarker.x,
+      markerY: localMarker.y,
       localDevice,
       remoteDevice,
       direction,
+      edgeSide,
+      targetGroupLabel,
       targetLabel,
       targetLocationId,
       sourcePort: localPort,
@@ -1113,6 +1145,36 @@ export function classifyFloorEdges(
   }
 
   return {intraEdges, crossLinksByMarker};
+}
+
+/** Mengelompokkan daftar koneksi lintas lantai/gedung berdasarkan lokasi tujuan. */
+export function groupCrossLocationLinks(
+  crossLinksByMarker: Map<string, CrossLocationLink[]>,
+): CrossLocationGroup[] {
+  const buckets = new Map<string, CrossLocationGroup>();
+  for (const links of crossLinksByMarker.values()) {
+    for (const link of links) {
+      const key =
+        link.targetLocationId != null ? `loc:${link.targetLocationId}` : `lbl:${link.targetGroupLabel}`;
+      const existing = buckets.get(key);
+      if (existing) {
+        existing.links.push(link);
+        existing.worstStatus = worstHealth([existing.worstStatus, link.status]);
+      } else {
+        buckets.set(key, {
+          key,
+          targetLocationId: link.targetLocationId,
+          targetGroupLabel: link.targetGroupLabel,
+          direction: link.direction,
+          worstStatus: link.status,
+          links: [link],
+        });
+      }
+    }
+  }
+  return [...buckets.values()].sort((a, b) =>
+    a.targetGroupLabel.localeCompare(b.targetGroupLabel, "id"),
+  );
 }
 
 /** Mengagregasikan koneksi backbone antar-gedung di dalam satu site. */

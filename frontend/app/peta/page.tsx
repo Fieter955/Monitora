@@ -43,6 +43,7 @@ import {
   findAncestorByKind,
   findMapFloorLocation,
   getDeviceNeighbors,
+  groupCrossLocationLinks,
   locationPathForId,
   orderLocations,
   resolveFloorMarkers,
@@ -114,6 +115,11 @@ export default function ProblemLocatorPage() {
   const [deletingImpactDevice, setDeletingImpactDevice] = useState<Device | null>(null);
   const [movingRoom, setMovingRoom] = useState(false);
   const [moveError, setMoveError] = useState("");
+  const [jumpHistory, setJumpHistory] = useState<
+    Array<{locationId: number; locationName: string; deviceId: number | null}>
+  >([]);
+  const [pulsingDeviceId, setPulsingDeviceId] = useState<number | null>(null);
+  const [outgoingOpen, setOutgoingOpen] = useState(false);
 
   const initializedUrlRef = useRef(false);
 
@@ -200,6 +206,12 @@ export default function ProblemLocatorPage() {
     };
   }, [isFullscreen, designMode]);
 
+  useEffect(() => {
+    if (pulsingDeviceId == null) return;
+    const timer = window.setTimeout(() => setPulsingDeviceId(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [pulsingDeviceId]);
+
   const presetsById = useMemo(
     () => new Map<number, MapElementPreset>(presets.map((p) => [p.id, p])),
     [presets],
@@ -278,6 +290,16 @@ export default function ProblemLocatorPage() {
     for (const list of crossLinksByMarker.values()) total += list.length;
     return total;
   }, [crossLinksByMarker]);
+
+  const groupedCrossLinks = useMemo(
+    () => groupCrossLocationLinks(crossLinksByMarker),
+    [crossLinksByMarker],
+  );
+
+  const highlightedDeviceIds = useMemo(
+    () => (pulsingDeviceId != null ? new Set([pulsingDeviceId]) : undefined),
+    [pulsingDeviceId],
+  );
 
   const activeMarker = markers.find((marker) => marker.key === selectedMarker);
   const selectedProblem = selectedDevice
@@ -411,7 +433,36 @@ export default function ProblemLocatorPage() {
   }
 
   function jumpToCrossLink(link: CrossLocationLink) {
+    if (activeCanvasLocation) {
+      const targetLocId = findMapFloorLocation(link.remoteDevice.room_id, locations) ?? link.remoteDevice.room_id;
+      if (targetLocId !== activeCanvasLocation.id) {
+        setJumpHistory((prev) => [
+          ...prev.slice(-7),
+          {
+            locationId: activeCanvasLocation.id,
+            locationName: activeCanvasLocation.name,
+            deviceId: link.localDevice.id,
+          },
+        ]);
+      }
+    }
+    setShowConnections(true);
+    setPulsingDeviceId(link.remoteDevice.id);
     focusDevice(link.remoteDevice);
+  }
+
+  function jumpBack() {
+    const last = jumpHistory[jumpHistory.length - 1];
+    if (!last) return;
+    setJumpHistory((prev) => prev.slice(0, -1));
+    setSelectedLocation(last.locationId);
+    setZoom(1);
+    const prevDevice = last.deviceId != null ? devices.find((d) => d.id === last.deviceId) : undefined;
+    if (prevDevice) {
+      setSelectedDevice(prevDevice);
+      setSelectedMarker(null);
+      setPulsingDeviceId(prevDevice.id);
+    }
   }
 
   function togglePlacement(device: Device) {
@@ -921,6 +972,19 @@ export default function ProblemLocatorPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {hasFloorMap && crossCount > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={outgoingOpen}
+                  onClick={() => setOutgoingOpen((value) => !value)}
+                  className={buttonClasses(
+                    {size: "sm", variant: outgoingOpen ? "primary" : "default"},
+                    "h-7 px-2.5 text-[12px]",
+                  )}
+                >
+                  Koneksi keluar ({crossCount})
+                </button>
+              )}
               {(activeCanvasLocation?.kind === "site" || hasFloorMap) && (
                 <div
                   className={segmentedTrackClasses}
@@ -954,7 +1018,94 @@ export default function ProblemLocatorPage() {
                 </div>
               )}
 
-              {hasFloorMap && (
+              {hasFloorMap && outgoingOpen && groupedCrossLinks.length > 0 && (
+            <div className="px-4 py-3 bg-[#f8fafc] border-t border-line grid gap-2.5 shrink-0">
+              <div className="flex items-center justify-between gap-2">
+                <strong className="text-[12px] font-bold text-ink-900">
+                  Koneksi keluar denah ({crossCount} kabel lintas lantai/gedung)
+                </strong>
+                <button
+                  type="button"
+                  onClick={() => setOutgoingOpen(false)}
+                  className="px-2 py-0.5 rounded bg-white border border-line text-ink-600 text-[11px] font-semibold cursor-pointer hover:bg-surface-subtle"
+                >
+                  Tutup
+                </button>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {groupedCrossLinks.map((group) => (
+                  <div
+                    key={group.key}
+                    className="p-2.5 rounded-lg bg-white border border-line grid gap-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-bold text-ink-900 truncate">
+                        {group.direction === "up"
+                          ? "↑ "
+                          : group.direction === "down"
+                            ? "↓ "
+                            : "→ "}
+                        {group.targetGroupLabel}
+                      </span>
+                      <span className="text-[11px] font-semibold text-ink-500 shrink-0">
+                        {group.links.length} kabel
+                      </span>
+                    </div>
+                    <div className="grid gap-1">
+                      {group.links.map((link) => {
+                        const dotColor =
+                          !link.active || link.status === "critical"
+                            ? "bg-danger"
+                            : link.status === "warning"
+                              ? "bg-[#c37816]"
+                              : link.status === "healthy"
+                                ? "bg-success"
+                                : "bg-ink-500";
+                        return (
+                          <div
+                            key={link.edgeId}
+                            className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-surface-subtle/70 border border-line/70 text-[11px]"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className={cn("size-2 rounded-full shrink-0", dotColor)} />
+                              <span
+                                className={cn(
+                                  "px-1 py-[0.5px] rounded text-[9px] font-extrabold shrink-0",
+                                  link.media === "fiber"
+                                    ? "bg-amber-100 text-amber-900"
+                                    : "bg-slate-200 text-slate-700",
+                                )}
+                              >
+                                {link.media === "fiber" ? "FO" : "LAN"}
+                              </span>
+                              <span className="truncate font-medium text-ink-800">
+                                {link.localDevice.name} ({link.sourcePort || "—"}) ↔{" "}
+                                {link.remoteDevice.name} ({link.targetPort || "—"})
+                              </span>
+                              {link.utilizationPercent != null && (
+                                <span className="text-ink-500 font-mono text-[10px] shrink-0">
+                                  {link.utilizationPercent}%
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => jumpToCrossLink(link)}
+                              className="px-2 py-0.5 rounded bg-white border border-line text-blue-700 text-[11px] font-bold cursor-pointer hover:bg-blue-50 shrink-0"
+                            >
+                              Buka →
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {hasFloorMap && (
                 <>
                   <div
                     className="flex items-center border border-line-strong rounded-lg overflow-hidden bg-surface"
@@ -1235,6 +1386,33 @@ export default function ProblemLocatorPage() {
             </div>
           )}
 
+          {jumpHistory.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-blue-50/90 border-b border-blue-200 text-blue-900 text-[12px] shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-semibold truncate">
+                  Melompat dari {jumpHistory[jumpHistory.length - 1].locationName}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={jumpBack}
+                  className="px-2.5 py-0.5 rounded bg-white border border-blue-300 text-blue-900 text-[11px] font-bold cursor-pointer hover:bg-blue-100"
+                >
+                  ← Kembali ke {jumpHistory[jumpHistory.length - 1].locationName}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setJumpHistory([])}
+                  aria-label="Tutup banner kembali"
+                  className="px-1.5 py-0.5 rounded bg-transparent border-0 text-blue-700 text-[13px] font-bold cursor-pointer hover:bg-blue-100"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className={isFullscreen ? "flex-1 min-h-0 overflow-y-auto" : undefined}>
             {activeCanvasLocation?.kind === "site" ? (
               <SitePlanView
@@ -1252,6 +1430,7 @@ export default function ProblemLocatorPage() {
                 showConnections={showConnections}
                 presetsById={presetsById}
                 onSelectLocation={(id) => selectLocation(id)}
+                onSelectDevice={(device) => focusDevice(device)}
               />
             ) : activeCanvasLocation?.kind === "building" ? (
               <BuildingFloorIndex
@@ -1290,6 +1469,7 @@ export default function ProblemLocatorPage() {
                   crossLinksByMarker={crossLinksByMarker}
                   locationHealthById={locationHealthById}
                   selectedDeviceId={selectedDevice?.id ?? null}
+                  highlightedDeviceIds={highlightedDeviceIds}
                   placingCount={placingIds.length}
                   addingDevice={addingDevice || Boolean(placingStockDevice)}
                   isAdmin={user?.role === "admin" && editMode}
@@ -1362,6 +1542,93 @@ export default function ProblemLocatorPage() {
               </div>
             )}
           </div>
+
+          {hasFloorMap && outgoingOpen && groupedCrossLinks.length > 0 && (
+            <div className="px-4 py-3 bg-[#f8fafc] border-t border-line grid gap-2.5 shrink-0">
+              <div className="flex items-center justify-between gap-2">
+                <strong className="text-[12px] font-bold text-ink-900">
+                  Koneksi keluar denah ({crossCount} kabel lintas lantai/gedung)
+                </strong>
+                <button
+                  type="button"
+                  onClick={() => setOutgoingOpen(false)}
+                  className="px-2 py-0.5 rounded bg-white border border-line text-ink-600 text-[11px] font-semibold cursor-pointer hover:bg-surface-subtle"
+                >
+                  Tutup
+                </button>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {groupedCrossLinks.map((group) => (
+                  <div
+                    key={group.key}
+                    className="p-2.5 rounded-lg bg-white border border-line grid gap-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-bold text-ink-900 truncate">
+                        {group.direction === "up"
+                          ? "↑ "
+                          : group.direction === "down"
+                            ? "↓ "
+                            : "→ "}
+                        {group.targetGroupLabel}
+                      </span>
+                      <span className="text-[11px] font-semibold text-ink-500 shrink-0">
+                        {group.links.length} kabel
+                      </span>
+                    </div>
+                    <div className="grid gap-1">
+                      {group.links.map((link) => {
+                        const dotColor =
+                          !link.active || link.status === "critical"
+                            ? "bg-danger"
+                            : link.status === "warning"
+                              ? "bg-[#c37816]"
+                              : link.status === "healthy"
+                                ? "bg-success"
+                                : "bg-ink-500";
+                        return (
+                          <div
+                            key={link.edgeId}
+                            className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-surface-subtle/70 border border-line/70 text-[11px]"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className={cn("size-2 rounded-full shrink-0", dotColor)} />
+                              <span
+                                className={cn(
+                                  "px-1 py-[0.5px] rounded text-[9px] font-extrabold shrink-0",
+                                  link.media === "fiber"
+                                    ? "bg-amber-100 text-amber-900"
+                                    : "bg-slate-200 text-slate-700",
+                                )}
+                              >
+                                {link.media === "fiber" ? "FO" : "LAN"}
+                              </span>
+                              <span className="truncate font-medium text-ink-800">
+                                {link.localDevice.name} ({link.sourcePort || "—"}) ↔{" "}
+                                {link.remoteDevice.name} ({link.targetPort || "—"})
+                              </span>
+                              {link.utilizationPercent != null && (
+                                <span className="text-ink-500 font-mono text-[10px] shrink-0">
+                                  {link.utilizationPercent}%
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => jumpToCrossLink(link)}
+                              className="px-2 py-0.5 rounded bg-white border border-line text-blue-700 text-[11px] font-bold cursor-pointer hover:bg-blue-50 shrink-0"
+                            >
+                              Buka →
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {hasFloorMap && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-ink-500 bg-[#fafbfc] border-t border-line text-[11px] shrink-0 [&>span]:flex [&>span]:items-center [&>span]:gap-[5px]">

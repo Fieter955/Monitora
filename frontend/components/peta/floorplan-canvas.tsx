@@ -30,6 +30,107 @@ export const DEVICE_KIND_SHORT_TITLE: Record<Device["kind"], string> = {
   other: "PC / Client",
 };
 
+interface EdgePortalItem {
+  link: CrossLocationLink;
+  px: number;
+  py: number;
+}
+
+function crossLinkVisual(link: CrossLocationLink) {
+  if (!link.active || link.status === "critical") {
+    return {
+      stroke: "#dc2626",
+      chipClass: "bg-red-50 text-red-800 border-red-300 hover:bg-red-100",
+    };
+  }
+  if (link.status === "warning") {
+    return {
+      stroke: "#c37816",
+      chipClass: "bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100",
+    };
+  }
+  if (link.status === "healthy") {
+    return {
+      stroke: "#16a34a",
+      chipClass: "bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100",
+    };
+  }
+  return {
+    stroke: "#64748b",
+    chipClass: "bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100",
+  };
+}
+
+function crossLinkTooltip(link: CrossLocationLink): string {
+  const srcPort = link.sourcePort || "port";
+  const dstPort = link.targetPort || "port";
+  const mediaText = link.media === "fiber" ? "Fiber Optik" : "LAN";
+  const utilText = link.utilizationPercent != null ? ` · ${link.utilizationPercent}%` : "";
+  const stateText = !link.active ? " · Terputus" : "";
+  return `${link.localDevice.name} (${srcPort}) → ${link.remoteDevice.name} (${dstPort}) · ${mediaText}${utilText}${stateText}`;
+}
+
+function spreadCoords(desired: number[], minVal: number, maxVal: number, minGap: number): number[] {
+  if (desired.length === 0) return [];
+  const result = desired.map((v) => Math.max(minVal, Math.min(maxVal, v)));
+  for (let i = 1; i < result.length; i++) {
+    if (result[i] < result[i - 1] + minGap) {
+      result[i] = result[i - 1] + minGap;
+    }
+  }
+  const overflow = result[result.length - 1] - maxVal;
+  if (overflow > 0) {
+    for (let i = 0; i < result.length; i++) {
+      result[i] = Math.max(minVal, result[i] - overflow);
+    }
+    for (let i = result.length - 2; i >= 0; i--) {
+      if (result[i] > result[i + 1] - minGap) {
+        result[i] = Math.max(minVal, result[i + 1] - minGap);
+      }
+    }
+  }
+  return result;
+}
+
+function computeEdgePortals(crossLinksByMarker: Map<string, CrossLocationLink[]>): EdgePortalItem[] {
+  const bySide: Record<CrossLocationLink["edgeSide"], CrossLocationLink[]> = {
+    top: [],
+    bottom: [],
+    left: [],
+    right: [],
+  };
+  for (const list of crossLinksByMarker.values()) {
+    for (const link of list) {
+      bySide[link.edgeSide].push(link);
+    }
+  }
+
+  const portals: EdgePortalItem[] = [];
+  for (const side of ["top", "bottom"] as const) {
+    const items = bySide[side].slice().sort((a, b) => a.markerX - b.markerX);
+    const xs = spreadCoords(
+      items.map((item) => item.markerX),
+      10,
+      90,
+      15,
+    );
+    const py = side === "top" ? 3.5 : 96.5;
+    items.forEach((link, idx) => portals.push({link, px: xs[idx], py}));
+  }
+  for (const side of ["left", "right"] as const) {
+    const items = bySide[side].slice().sort((a, b) => a.markerY - b.markerY);
+    const ys = spreadCoords(
+      items.map((item) => item.markerY),
+      12,
+      88,
+      9,
+    );
+    const px = side === "left" ? 6 : 94;
+    items.forEach((link, idx) => portals.push({link, px, py: ys[idx]}));
+  }
+  return portals;
+}
+
 /**
  * Kanvas denah lantai 2D berbasis vektor SVG dengan rasio terkunci (16:10),
  * mode Lihat Peta vs Jaringan LAN (peta redup + kabel merah titik-ke-titik),
@@ -119,6 +220,11 @@ export function FloorplanCanvas({
     for (const list of crossLinksByMarker.values()) total += list.length;
     return total;
   }, [crossLinksByMarker]);
+
+  const edgePortals = useMemo(
+    () => (compact ? [] : computeEdgePortals(crossLinksByMarker)),
+    [compact, crossLinksByMarker],
+  );
 
   useEffect(() => {
     const element = stageRef.current;
@@ -408,7 +514,84 @@ export function FloorplanCanvas({
                   </g>
                 );
               })}
+
+              {!compact &&
+                edgePortals.map(({link, px, py}) => {
+                  const x1 = (link.markerX / 100) * stageSize.width;
+                  const y1 = (link.markerY / 100) * stageSize.height;
+                  const x2 = (px / 100) * stageSize.width;
+                  const y2 = (py / 100) * stageSize.height;
+                  const visual = crossLinkVisual(link);
+                  const isHighlighted =
+                    selectedDeviceId != null && link.localDevice.id === selectedDeviceId;
+                  const isFiber = link.media === "fiber";
+                  return (
+                    <g key={`portal-stub-${link.edgeId}`}>
+                      <line
+                        x1={x1}
+                        y1={y1}
+                        x2={x2}
+                        y2={y2}
+                        stroke={visual.stroke}
+                        strokeWidth={isFiber ? (isHighlighted ? 3.5 : 2.6) : isHighlighted ? 2.6 : 1.8}
+                        strokeDasharray="5 4"
+                        strokeOpacity={isHighlighted ? 1 : 0.85}
+                        strokeLinecap="round"
+                      />
+                      <circle cx={x1} cy={y1} r={2.8} fill={visual.stroke} />
+                      <circle cx={x2} cy={y2} r={3.2} fill={visual.stroke} />
+                    </g>
+                  );
+                })}
             </svg>
+          )}
+
+          {!compact && showConnections && edgePortals.length > 0 && (
+            <div className="absolute inset-0 pointer-events-none z-[4]">
+              {edgePortals.map(({link, px, py}) => {
+                const visual = crossLinkVisual(link);
+                const arrow =
+                  link.edgeSide === "top"
+                    ? "↑"
+                    : link.edgeSide === "bottom"
+                      ? "↓"
+                      : link.edgeSide === "left"
+                        ? "←"
+                        : "→";
+                return (
+                  <button
+                    key={`portal-badge-${link.edgeId}`}
+                    type="button"
+                    style={{left: `${px}%`, top: `${py}%`}}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onJumpToCrossLink(link);
+                    }}
+                    title={crossLinkTooltip(link)}
+                    className={cn(
+                      "pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-[3px] rounded-full border border-dashed text-[10px] font-bold shadow-sm cursor-pointer whitespace-nowrap transition-transform hover:scale-105",
+                      visual.chipClass,
+                    )}
+                  >
+                    <span aria-hidden="true">{arrow}</span>
+                    {link.direction === "building" && (
+                      <span
+                        className="px-1 py-[0.5px] rounded bg-white/80 text-[8.5px] font-extrabold uppercase tracking-tight"
+                        aria-hidden="true"
+                      >
+                        GDG
+                      </span>
+                    )}
+                    {link.media === "fiber" && (
+                      <span className="px-1 py-[0.5px] rounded bg-amber-200/80 text-amber-950 text-[8.5px] font-extrabold">
+                        FO
+                      </span>
+                    )}
+                    <span className="max-w-[140px] truncate">{link.targetLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
           )}
 
           {markers.map((marker) => {
@@ -448,6 +631,7 @@ export function FloorplanCanvas({
                           ? "border-danger shadow-[0_0_0_3px_rgba(192,40,29,0.14)]"
                           : "border-ink-500",
                     (selected || highlighted) && "ring-2 ring-blue-600 ring-offset-2",
+                    highlighted && "animate-pulse",
                   )}
                   onDragStart={(event) => {
                     setDraggingDeviceId(primaryDevice.id);
@@ -491,7 +675,7 @@ export function FloorplanCanvas({
                   )}
                 </button>
 
-                {showConnections && visibleCrossLinks.length > 0 && (
+                {compact && showConnections && visibleCrossLinks.length > 0 && (
                   <div className="absolute left-0 top-[42px] -translate-x-1/2 flex flex-col items-center gap-[3px] w-max max-w-[190px]">
                     {visibleCrossLinks.map((link) => {
                       const arrow =
@@ -502,6 +686,7 @@ export function FloorplanCanvas({
                             : link.direction === "building"
                               ? "→"
                               : "↗";
+                      const visual = crossLinkVisual(link);
                       return (
                         <button
                           key={link.edgeId}
@@ -510,16 +695,24 @@ export function FloorplanCanvas({
                             event.stopPropagation();
                             onJumpToCrossLink(link);
                           }}
-                          title={`Buka ${link.remoteDevice.name} (${link.sourcePort || "port"} → ${link.targetPort || "port"})`}
-                          className="inline-flex items-center gap-1 px-[7px] py-[2px] rounded-full border bg-red-50 text-red-800 border-red-300 text-[10px] font-bold shadow-sm cursor-pointer whitespace-nowrap hover:bg-red-100"
+                          title={crossLinkTooltip(link)}
+                          className={cn(
+                            "inline-flex items-center gap-1 px-[7px] py-[2px] rounded-full border border-dashed text-[10px] font-bold shadow-sm cursor-pointer whitespace-nowrap",
+                            visual.chipClass,
+                          )}
                         >
                           <span aria-hidden="true">{arrow}</span>
+                          {link.media === "fiber" && (
+                            <span className="px-1 rounded bg-amber-200/80 text-amber-950 text-[8px] font-extrabold">
+                              FO
+                            </span>
+                          )}
                           <span className="max-w-[140px] truncate">{link.targetLabel}</span>
                         </button>
                       );
                     })}
                     {extraCrossCount > 0 && (
-                      <span className="px-[6px] py-[1px] rounded-full bg-white/95 border border-red-200 text-[9px] font-bold text-red-700">
+                      <span className="px-[6px] py-[1px] rounded-full bg-white/95 border border-line text-[9px] font-bold text-ink-600">
                         +{extraCrossCount} kabel lain
                       </span>
                     )}

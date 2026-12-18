@@ -76,10 +76,7 @@ function TypewriterMarkdown({
   const [visibleChars, setVisibleChars] = useState(() => (animate ? 0 : content.length));
 
   useEffect(() => {
-    if (!animate) {
-      setVisibleChars(content.length);
-      return;
-    }
+    if (!animate) return;
 
     const total = content.length;
     if (total === 0) return;
@@ -88,7 +85,6 @@ function TypewriterMarkdown({
     const ticks = 48;
     const step = Math.max(4, Math.ceil(total / ticks));
     let current = 0;
-    setVisibleChars(0);
 
     const timer = window.setInterval(() => {
       current = Math.min(total, current + step);
@@ -144,7 +140,6 @@ export function AssistantChatPanel({
   useEffect(() => {
     if (sessionId == null) return;
     let cancelled = false;
-    setLoadingHistory(true);
     api<AiChatSessionDetail>(`/ai/chat/sessions/${sessionId}`)
       .then((detail) => {
         if (!cancelled) {
@@ -170,10 +165,7 @@ export function AssistantChatPanel({
   }, [sessionId]);
 
   useEffect(() => {
-    if (!sending) {
-      setLoadingPhraseIdx(0);
-      return;
-    }
+    if (!sending) return;
     const timer = window.setInterval(() => {
       setLoadingPhraseIdx((prev) => (prev + 1) % LOADING_PHRASES.length);
     }, 1800);
@@ -220,6 +212,7 @@ export function AssistantChatPanel({
       textareaRef.current.style.height = "auto";
     }
     setError(null);
+    setLoadingPhraseIdx(0);
     setSending(true);
 
     try {
