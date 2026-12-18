@@ -6,6 +6,7 @@
   --color-navy-800: #11456f;
   --color-blue-700: #1261a0;
   --color-blue-600: #1874bc;
+  --color-aqua-400: #38bdf8;
   --color-blue-100: #e0eef9;
   --color-blue-50: #f2f8fd;
   --color-ink-950: #0f172a;
@@ -78,4 +79,67 @@
       transition-duration: 0.01ms !important;
     }
   }
+}
+
+@keyframes orb-float {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-6px) scale(1.02);
+  }
+}
+
+@keyframes orb-glow {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes shimmer-slide {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.animate-orb-float {
+  animation: orb-float 6s ease-in-out infinite;
+}
+
+.animate-orb-glow {
+  animation: orb-glow 4.5s ease-in-out infinite;
+}
+
+.animate-msg-in {
+  animation: msg-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-shimmer-text {
+  background: linear-gradient(90deg, #4b5563 0%, #1261a0 45%, #38bdf8 50%, #1261a0 55%, #4b5563 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer-slide 2.4s linear infinite;
 }

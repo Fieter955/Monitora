@@ -40,7 +40,10 @@ type IconName =
   | "grid"
   | "assistant"
   | "send"
-  | "file";
+  | "file"
+  | "sparkles"
+  | "upload"
+  | "check";
 
 const paths: Record<IconName, React.ReactNode> = {
   dashboard: (
@@ -259,6 +262,19 @@ const paths: Record<IconName, React.ReactNode> = {
       <path d="M14 2v6h6M16 13H8M16 17H8M10 9H8" />
     </>
   ),
+  sparkles: (
+    <>
+      <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z" />
+      <path d="M5 3v4M3 5h4M19 17v4M17 19h4" />
+    </>
+  ),
+  upload: (
+    <>
+      <path d="M12 16V4M7 9l5-5 5 5" />
+      <path d="M20 16.5A3.5 3.5 0 0 1 16.5 20h-9A3.5 3.5 0 0 1 4 16.5" />
+    </>
+  ),
+  check: <path d="m5 12 5 5L20 7" />,
 };
 
 export function Icon({
