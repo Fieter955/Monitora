@@ -774,12 +774,6 @@ def update_device(device_id: int, payload: DeviceUpdate, db: Session) -> Device:
 def delete_device(device_id: int, db: Session) -> None:
     device = get_device_or_404(device_id, db)
     _ensure_no_active_vms(device, db)
-    device.archived_at = datetime.now(UTC)
-    device.is_active = False
-    device.uplink_type = ""
-    device.uplink_device_id = None
-    device.uplink_port_number = None
-    sync_uplink_network_link(device, db)
     for child in db.scalars(
         select(Device).where(Device.uplink_device_id == device.id, Device.archived_at.is_(None))
     ):
@@ -792,7 +786,8 @@ def delete_device(device_id: int, db: Session) -> None:
             (NetworkLink.local_device_id == device.id) | (NetworkLink.remote_device_id == device.id)
         )
     ):
-        link.active = False
+        db.delete(link)
+    db.delete(device)
     db.commit()
 
 

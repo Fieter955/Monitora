@@ -30,6 +30,7 @@ def test_admin_can_create_update_and_delete_device(admin_client):
 
     deleted = admin_client.delete(f"/api/v1/devices/{device_id}")
     assert deleted.status_code == 204
+    assert admin_client.get(f"/api/v1/devices/{device_id}").status_code == 404
     remaining_ids = {d["id"] for d in admin_client.get("/api/v1/devices").json()}
     assert device_id not in remaining_ids
 
