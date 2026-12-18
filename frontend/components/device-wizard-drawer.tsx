@@ -375,6 +375,18 @@ export function DeviceWizardDrawer({
     [allDevices, descendantDeviceIds],
   );
 
+  const uplinkModified =
+    !device ||
+    device.room_id == null ||
+    form.uplink_type !== (device.uplink_type ?? "") ||
+    (form.uplink_device_id ?? null) !== (device.uplink_device_id ?? null) ||
+    (form.uplink_port_number ?? null) !== (device.uplink_port_number ?? null);
+
+  const hasStaleUplinkTarget =
+    form.uplink_type === "device" &&
+    form.uplink_device_id != null &&
+    !eligibleUplinkDevices.some((item) => item.id === form.uplink_device_id);
+
   function setField<K extends keyof DeviceInput>(key: K, value: DeviceInput[K]) {
     setForm((current) => ({ ...current, [key]: value }));
   }
@@ -490,10 +502,19 @@ export function DeviceWizardDrawer({
 
   function validateStep1(): string | null {
     if (!form.name.trim()) {
-      return "Nama perangkat wajib diisi.";
+      return "Nama unit perangkat wajib diisi.";
+    }
+    if (form.name.trim().length < 2) {
+      return "Nama unit perangkat minimal 2 karakter.";
+    }
+    if (!(form.model_name ?? "").trim()) {
+      return "Model / Tipe perangkat wajib diisi.";
+    }
+    if (!form.kind) {
+      return "Jenis perangkat wajib diisi.";
     }
     if (NETWORK_PORT_KINDS.has(form.kind) && (!form.port_count || form.port_count < 1)) {
-      return "Perangkat jaringan wajib mengisi jumlah port minimal 1.";
+      return "Jumlah port fisik wajib diisi minimal 1 untuk perangkat jaringan.";
     }
     if (placementMode === "stock") {
       return null;
@@ -516,8 +537,11 @@ export function DeviceWizardDrawer({
       if (!form.uplink_device_id) {
         return "Pilih perangkat jaringan tempat kabel terhubung.";
       }
+      if (uplinkModified && !eligibleUplinkDevices.some((item) => item.id === form.uplink_device_id)) {
+        return "Perangkat jaringan tujuan tidak ditemukan atau masih berstatus stok.";
+      }
       const target = allDevices.find((item) => item.id === form.uplink_device_id);
-      if (target?.port_count != null) {
+      if (target?.port_count != null && (uplinkModified || !hasStaleUplinkTarget)) {
         const used = connectedCountByDevice.get(target.id) ?? 0;
         if (used >= target.port_count) {
           return `Seluruh port pada ${target.name} sudah penuh (${target.port_count}/${target.port_count}).`;
@@ -1020,6 +1044,10 @@ function IdentityStep({
   const targetOccupiedPorts = selectedTarget
     ? (occupiedPortsByDevice.get(selectedTarget.id) ?? new Map<number, Device>())
     : new Map<number, Device>();
+  const hasStaleUplinkTarget =
+    form.uplink_type === "device" &&
+    form.uplink_device_id != null &&
+    !eligibleUplinkDevices.some((item) => item.id === form.uplink_device_id);
 
   return (
     <div className={wizardStackClasses}>
@@ -1111,11 +1139,13 @@ function IdentityStep({
           <div className={fieldClasses}>
             <label htmlFor="name" className={fieldLabelClasses}>
               Nama unit perangkat
+              <span className="text-red-600 ml-0.5" aria-hidden="true">*</span>
             </label>
             <input
               id="name"
               className={inputClasses}
               required
+              minLength={2}
               value={form.name}
               onChange={(event) => setField("name", event.target.value)}
               placeholder="Contoh: MikroTik Utama"
@@ -1124,10 +1154,12 @@ function IdentityStep({
           <div className={fieldClasses}>
             <label htmlFor="model-name" className={fieldLabelClasses}>
               Model / Tipe perangkat
+              <span className="text-red-600 ml-0.5" aria-hidden="true">*</span>
             </label>
             <input
               id="model-name"
               className={inputClasses}
+              required
               value={form.model_name ?? ""}
               onChange={(event) => setField("model_name", event.target.value)}
               placeholder="Contoh: TP-Link EAP225 / MikroTik RB750Gr3"
@@ -1136,10 +1168,12 @@ function IdentityStep({
           <div className={fieldClasses}>
             <label htmlFor="kind" className={fieldLabelClasses}>
               Jenis perangkat
+              <span className="text-red-600 ml-0.5" aria-hidden="true">*</span>
             </label>
             <select
               id="kind"
               className={inputClasses}
+              required
               value={form.kind}
               onChange={(event) => changeKind(event.target.value as DeviceKind)}
             >
@@ -1155,6 +1189,7 @@ function IdentityStep({
             <div className={fieldClasses}>
               <label htmlFor="port-count" className={fieldLabelClasses}>
                 Jumlah port fisik
+                <span className="text-red-600 ml-0.5" aria-hidden="true">*</span>
               </label>
               <input
                 id="port-count"
@@ -1289,6 +1324,11 @@ function IdentityStep({
                     }}
                   >
                     <option value="">Pilih perangkat tujuan…</option>
+                    {hasStaleUplinkTarget && form.uplink_device_id != null && (
+                      <option value={form.uplink_device_id}>
+                        Perangkat induk sebelumnya (#{form.uplink_device_id} — stok/diarsipkan)
+                      </option>
+                    )}
                     {eligibleUplinkDevices.map((candidate) => {
                       const used = connectedCountByDevice.get(candidate.id) ?? 0;
                       const cap = candidate.port_count;
@@ -1300,6 +1340,11 @@ function IdentityStep({
                       );
                     })}
                   </select>
+                  {hasStaleUplinkTarget && (
+                    <small className="text-[12px] text-warning font-medium">
+                      Perangkat induk sebelumnya tidak lagi aktif di peta (berstatus stok atau diarsipkan). Pilih perangkat induk baru jika ingin memperbarui koneksi kabel.
+                    </small>
+                  )}
                   {eligibleUplinkDevices.length === 0 && (
                     <small className="text-[12px] text-warning font-medium">
                       Belum ada perangkat jaringan induk. Daftarkan Router / MikroTik yang terhubung ke ISP terlebih dahulu.

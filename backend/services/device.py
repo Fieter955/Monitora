@@ -378,8 +378,23 @@ def validate_physical_topology_rules(
             "Tujuan koneksi perangkat fisik harus berupa ISP atau perangkat jaringan"
         )
 
-    uplink_changed = is_create or was_stock or any(
-        field in values for field in ("uplink_type", "uplink_device_id", "uplink_port_number")
+    uplink_changed = (
+        is_create
+        or was_stock
+        or (
+            current is not None
+            and (
+                ("uplink_type" in values and values["uplink_type"] != (current.uplink_type or ""))
+                or (
+                    "uplink_device_id" in values
+                    and values["uplink_device_id"] != current.uplink_device_id
+                )
+                or (
+                    "uplink_port_number" in values
+                    and values["uplink_port_number"] != current.uplink_port_number
+                )
+            )
+        )
     )
     if not uplink_changed:
         return

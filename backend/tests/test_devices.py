@@ -712,3 +712,97 @@ def test_stock_vs_map_and_router_only_isp_and_replace_device_unplug_alert(admin_
     assert any(issue["code"] == "unplugged_device" for issue in health["issues"])
 
 
+def test_edit_model_name_succeeds_when_unchanged_uplink_target_is_stock(admin_client):
+    from db.session import SessionLocal
+    from models.device import Device
+    from tests.conftest import seed_test_host
+
+    infra = seed_test_host(admin_client)
+    room_id = infra["room_id"]
+
+    sw = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Switch Lama",
+            "kind": "switch",
+            "model_name": "TP-Link TL-SG108",
+            "address": "10.60.0.2",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.60.0.2",
+            "room_id": room_id,
+            "port_count": 8,
+            "uplink_type": "device",
+            "uplink_device_id": infra["router_id"],
+            "uplink_port_number": 2,
+        },
+    ).json()
+
+    ap = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "AP Ruang Tamu",
+            "kind": "access_point",
+            "model_name": "",
+            "address": "10.60.0.3",
+            "prometheus_job": "icmp",
+            "prometheus_target": "10.60.0.3",
+            "room_id": room_id,
+            "port_count": 1,
+            "uplink_type": "device",
+            "uplink_device_id": sw["id"],
+            "uplink_port_number": 1,
+        },
+    ).json()
+
+    stock_sw = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Switch Cadangan Stok",
+            "kind": "switch",
+            "model_name": "MikroTik CSS326",
+            "address": "10.60.0.4",
+            "prometheus_job": "none",
+            "room_id": None,
+            "port_count": 24,
+        },
+    ).json()
+
+    # Simulasikan state stale di DB di mana induk AP berstatus stok (room_id=None)
+    with SessionLocal() as db:
+        sw_row = db.get(Device, sw["id"])
+        assert sw_row is not None
+        sw_row.room_id = None
+        db.commit()
+
+    # Mengirim payload penuh seperti DeviceWizardDrawer dengan hanya mengubah model_name harus berhasil
+    patch_ok = admin_client.patch(
+        f"/api/v1/devices/{ap['id']}",
+        json={
+            "name": ap["name"],
+            "kind": ap["kind"],
+            "model_name": "TP-Link EAP225",
+            "address": ap["address"],
+            "room_id": room_id,
+            "port_count": 1,
+            "uplink_type": "device",
+            "uplink_device_id": sw["id"],
+            "uplink_port_number": 1,
+        },
+    )
+    assert patch_ok.status_code == 200
+    assert patch_ok.json()["model_name"] == "TP-Link EAP225"
+
+    # Mengubah uplink_device_id secara eksplisit ke perangkat stok tetap harus ditolak
+    patch_err = admin_client.patch(
+        f"/api/v1/devices/{ap['id']}",
+        json={
+            "uplink_type": "device",
+            "uplink_device_id": stock_sw["id"],
+            "uplink_port_number": 1,
+        },
+    )
+    assert patch_err.status_code == 422
+    assert "stok" in patch_err.json()["detail"].lower()
+
+
+

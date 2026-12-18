@@ -7,6 +7,7 @@ from models.device import Device
 from models.network import NetworkPort, PortExpectation, PortExpectationMode
 from models.user import User
 from schemas.monitoring import AlertRead, AlertValidateRequest
+from services.device import sync_uplink_network_link
 from services.network_sync import port_to_read
 
 HUMAN_VALIDATED_ALERT_CODES = frozenset(
@@ -114,6 +115,23 @@ def validate_alert(
             )
         elif payload.action == "move_to_stock":
             device.room_id = None
+            device.floorplan_x = None
+            device.floorplan_y = None
+            device.location = ""
+            device.is_active = False
+            device.uplink_type = ""
+            device.uplink_device_id = None
+            device.uplink_port_number = None
+            sync_uplink_network_link(device, db)
+            for child in db.scalars(
+                select(Device).where(
+                    Device.uplink_device_id == device.id, Device.archived_at.is_(None)
+                )
+            ):
+                child.uplink_type = ""
+                child.uplink_device_id = None
+                child.uplink_port_number = None
+                sync_uplink_network_link(child, db)
 
     match_summary = (
         payload.summary

@@ -197,6 +197,18 @@ export function ReplaceDeviceModal({
       setError("Nama perangkat pengganti baru minimal 2 karakter.");
       return;
     }
+    if (source === "new" && !newModel.trim()) {
+      setError("Model / Tipe perangkat baru wajib diisi.");
+      return;
+    }
+    if (source === "new" && !newKind) {
+      setError("Jenis perangkat baru wajib diisi.");
+      return;
+    }
+    if (source === "new" && NETWORK_PORT_KINDS.has(newKind) && (!newPortCount || newPortCount < 1)) {
+      setError("Jumlah port fisik wajib diisi minimal 1 untuk perangkat jaringan.");
+      return;
+    }
     if (source === "new" && newJob !== "none" && newAddress.trim().length < 2) {
       setError("Alamat IP perangkat baru wajib diisi jika dimonitoring.");
       return;
@@ -419,11 +431,13 @@ export function ReplaceDeviceModal({
                 <div className={fieldClasses}>
                   <label htmlFor="replace-new-name" className={fieldLabelClasses}>
                     Nama Perangkat Baru
+                    <span className="text-red-600 ml-0.5" aria-hidden="true">*</span>
                   </label>
                   <input
                     id="replace-new-name"
                     className={inputClasses}
                     required
+                    minLength={2}
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder={`${device.name} Baru`}
@@ -432,10 +446,12 @@ export function ReplaceDeviceModal({
                 <div className={fieldClasses}>
                   <label htmlFor="replace-new-model" className={fieldLabelClasses}>
                     Model / Tipe
+                    <span className="text-red-600 ml-0.5" aria-hidden="true">*</span>
                   </label>
                   <input
                     id="replace-new-model"
                     className={inputClasses}
+                    required
                     value={newModel}
                     onChange={(e) => setNewModel(e.target.value)}
                     placeholder="Contoh: TP-Link SG108"
@@ -444,10 +460,12 @@ export function ReplaceDeviceModal({
                 <div className={fieldClasses}>
                   <label htmlFor="replace-new-kind" className={fieldLabelClasses}>
                     Jenis Perangkat
+                    <span className="text-red-600 ml-0.5" aria-hidden="true">*</span>
                   </label>
                   <select
                     id="replace-new-kind"
                     className={inputClasses}
+                    required
                     value={newKind}
                     disabled={activeVmCount > 0}
                     onChange={(e) => setNewKind(e.target.value as DeviceKind)}
@@ -465,6 +483,7 @@ export function ReplaceDeviceModal({
                   <div className={fieldClasses}>
                     <label htmlFor="replace-new-ports" className={fieldLabelClasses}>
                       Jumlah Port Fisik
+                      <span className="text-red-600 ml-0.5" aria-hidden="true">*</span>
                     </label>
                     <input
                       id="replace-new-ports"
