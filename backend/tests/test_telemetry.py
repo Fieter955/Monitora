@@ -389,7 +389,7 @@ def test_network_specs_interface_modes():
     }
     assert all_specs["network-snmp-traffic"].subtitle == "Semua interface aktif"
     assert all_specs["network-snmp-traffic"].max_series is None
-    assert all_specs["network-gateway-wan"].max_series is None
+    assert "network-gateway-wan" not in all_specs
     assert all_specs["network-snmp-errors"].max_series is None
     assert 'ifName=' not in all_specs["network-snmp-traffic"].targets[0].expr
 
@@ -399,7 +399,7 @@ def test_network_specs_interface_modes():
     }
     assert top6_specs["network-snmp-traffic"].subtitle == "Top 6 interface tersibuk"
     assert top6_specs["network-snmp-traffic"].max_series == 12
-    assert top6_specs["network-gateway-wan"].max_series == 8
+    assert "network-gateway-wan" not in top6_specs
     assert top6_specs["network-snmp-errors"].max_series == 8
     assert 'ifName=' not in top6_specs["network-snmp-traffic"].targets[0].expr
 

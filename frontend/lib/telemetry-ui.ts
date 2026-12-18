@@ -25,7 +25,6 @@ export const FULL_WIDTH_PANELS = new Set([
   "linux-uptime",
   "windows-network",
   "windows-uptime",
-  "network-gateway-wan",
   "network-snmp-traffic",
 ]);
 

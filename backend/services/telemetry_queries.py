@@ -339,7 +339,6 @@ def _network_specs(
     selected_if = None if (not interface or is_top6) else interface
     if_clause = f'ifName="{_promql_string(selected_if)}"' if selected_if else ""
     port_sel = _join_selector(snmp_inst, if_clause)
-    gw_sel = _join_selector(snmp_inst, 'network_role="gateway"', if_clause)
     ram_type = _join_selector(snmp_inst, SNMP_RAM_TYPE)
     ram_descr = _join_selector(snmp_inst, SNMP_RAM_DESCR)
     disk_type = _join_selector(snmp_inst, SNMP_DISK_TYPE)
@@ -375,20 +374,6 @@ def _network_specs(
             0.0,
             1.0,
             (QueryTargetSpec(f"probe_success{{{icmp_sel}}}"),),
-        ),
-        PanelQuerySpec(
-            "network-gateway-wan",
-            "Trafik WAN Gateway",
-            "Laju trafik pada router gateway utama",
-            "Bps",
-            0.0,
-            None,
-            (
-                QueryTargetSpec(f"rate(ifHCInOctets{gw_sel}[{rate_window}])", "WAN Masuk · "),
-                QueryTargetSpec(f"rate(ifHCOutOctets{gw_sel}[{rate_window}])", "WAN Keluar · "),
-            ),
-            max_series=8 if is_top6 else None,
-            per_device_limit=True,
         ),
         PanelQuerySpec(
             "network-snmp-traffic",

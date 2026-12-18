@@ -384,7 +384,7 @@ export default function ProblemLocatorPage() {
     return () => window.removeEventListener("popstate", onPopState);
   }, [activeCanvasLocation?.kind, locations, selectedLocation]);
 
-  async function archiveDeviceFromMap(target: Device) {
+  async function removeDeviceFromMap(target: Device) {
     if (target.kind === "hypervisor") {
       const activeVms = devices.filter(
         (d) => !d.archived_at && d.parent_device_id === target.id,
@@ -405,15 +405,18 @@ export default function ProblemLocatorPage() {
     }
     if (
       !window.confirm(
-        `Arsipkan ${target.name}? Perangkat akan dihapus dari Peta dan menu Perangkat.`,
+        `Hapus ${target.name} dari peta? Perangkat akan dikembalikan ke daftar Stok di menu Perangkat.`,
       )
     ) {
       return;
     }
-    await api(`/devices/${target.id}`, {method: "DELETE"});
+    await api(`/devices/${target.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({room_id: null}),
+    });
     setSelectedDevice(null);
     setInspectorOpen(false);
-    setMessage(`${target.name} telah diarsipkan dari Peta & daftar Perangkat.`);
+    setMessage(`${target.name} telah dihapus dari peta dan dikembalikan ke Stok.`);
     await load();
   }
 
@@ -1909,10 +1912,10 @@ export default function ProblemLocatorPage() {
                                 {size: "sm"},
                                 "w-full text-[12px] text-danger border-[#efbdb8] hover:bg-danger-bg",
                               )}
-                              onClick={() => void archiveDeviceFromMap(selectedDevice)}
+                              onClick={() => void removeDeviceFromMap(selectedDevice)}
                             >
                               <Icon name="trash" />
-                              Hapus perangkat
+                              Hapus dari peta
                             </button>
                           </div>
                         </>
@@ -2108,8 +2111,13 @@ export default function ProblemLocatorPage() {
           )}
           onCancel={() => setDeletingImpactDevice(null)}
           onConfirm={async () => {
-            await api(`/devices/${deletingImpactDevice.id}`, {method: "DELETE"});
-            setMessage(`${deletingImpactDevice.name} telah diarsipkan dari Peta & daftar Perangkat.`);
+            await api(`/devices/${deletingImpactDevice.id}`, {
+              method: "PATCH",
+              body: JSON.stringify({room_id: null}),
+            });
+            setMessage(
+              `${deletingImpactDevice.name} telah dihapus dari peta dan dikembalikan ke Stok.`,
+            );
             setDeletingImpactDevice(null);
             setSelectedDevice(null);
             setInspectorOpen(false);
