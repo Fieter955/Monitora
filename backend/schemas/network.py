@@ -77,6 +77,8 @@ class DiscoveryResult(BaseModel):
     message: str
     capabilities: list[str]
     ports: list[NetworkPortRead]
+    detected_model: str | None = None
+    detected_port_count: int | None = None
 
 
 class DeviceIssue(BaseModel):

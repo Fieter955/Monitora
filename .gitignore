@@ -19,3 +19,4 @@ secrets/*
 *.tsbuildinfo
 
 .agents/
+Sharing_RAG_SOP

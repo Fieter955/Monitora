@@ -7,6 +7,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 
 from api.routes import (
+    ai_rag,
     alert_playbooks,
     auth,
     devices,
@@ -111,6 +112,7 @@ app.include_router(network.router, prefix=api_prefix)
 app.include_router(operations.router, prefix=api_prefix)
 app.include_router(monitoring.router, prefix=api_prefix)
 app.include_router(alert_playbooks.router, prefix=api_prefix)
+app.include_router(ai_rag.router, prefix=api_prefix)
 app.include_router(reports.router, prefix=api_prefix)
 app.include_router(system.router, prefix=api_prefix)
 

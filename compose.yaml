@@ -58,6 +58,13 @@ services:
       CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY}
       NETWORK_SYNC_INTERVAL_SECONDS: ${NETWORK_SYNC_INTERVAL_SECONDS:-60}
       NETWORK_STALE_AFTER_SECONDS: ${NETWORK_STALE_AFTER_SECONDS:-180}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+      OPENROUTER_CHAT_MODEL: ${OPENROUTER_CHAT_MODEL:-openai/gpt-4o-mini}
+      OPENROUTER_EMBEDDING_MODEL: ${OPENROUTER_EMBEDDING_MODEL:-openai/text-embedding-3-small}
+      EMBEDDING_DIMENSION: ${EMBEDDING_DIMENSION:-1536}
+      RAG_TOP_K: ${RAG_TOP_K:-4}
+      AI_MAX_UPLOAD_SIZE_MB: ${AI_MAX_UPLOAD_SIZE_MB:-10}
     expose: ["8000"]
     depends_on:
       db:
@@ -86,6 +93,13 @@ services:
       CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY}
       NETWORK_SYNC_INTERVAL_SECONDS: ${NETWORK_SYNC_INTERVAL_SECONDS:-60}
       NETWORK_STALE_AFTER_SECONDS: ${NETWORK_STALE_AFTER_SECONDS:-180}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+      OPENROUTER_CHAT_MODEL: ${OPENROUTER_CHAT_MODEL:-openai/gpt-4o-mini}
+      OPENROUTER_EMBEDDING_MODEL: ${OPENROUTER_EMBEDDING_MODEL:-openai/text-embedding-3-small}
+      EMBEDDING_DIMENSION: ${EMBEDDING_DIMENSION:-1536}
+      RAG_TOP_K: ${RAG_TOP_K:-4}
+      AI_MAX_UPLOAD_SIZE_MB: ${AI_MAX_UPLOAD_SIZE_MB:-10}
     depends_on:
       backend:
         condition: service_healthy
@@ -94,7 +108,7 @@ services:
     networks: [internal, egress]
 
   db:
-    image: postgres:17-alpine
+    image: pgvector/pgvector:pg17
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB}

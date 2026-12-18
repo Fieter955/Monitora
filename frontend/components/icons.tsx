@@ -37,7 +37,10 @@ type IconName =
   | "eye"
   | "eye-off"
   | "layers"
-  | "grid";
+  | "grid"
+  | "assistant"
+  | "send"
+  | "file";
 
 const paths: Record<IconName, React.ReactNode> = {
   dashboard: (
@@ -236,6 +239,24 @@ const paths: Record<IconName, React.ReactNode> = {
     <>
       <rect x="3" y="3" width="18" height="18" rx="2" />
       <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
+    </>
+  ),
+  assistant: (
+    <>
+      <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 12.5 3h.5a8.5 8.5 0 0 1 8 8.5Z" />
+      <path d="M9.5 11.5h.01M12.5 11.5h.01M15.5 11.5h.01" />
+    </>
+  ),
+  send: (
+    <>
+      <path d="M22 2 11 13" />
+      <path d="m22 2-7 20-4-9-9-4 20-7Z" />
+    </>
+  ),
+  file: (
+    <>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+      <path d="M14 2v6h6M16 13H8M16 17H8M10 9H8" />
     </>
   ),
 };

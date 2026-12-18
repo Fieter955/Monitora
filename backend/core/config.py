@@ -34,6 +34,16 @@ class Settings(BaseSettings):
     admin_password: str = "admin12345"
     admin_full_name: str = "Administrator Infrastruktur"
 
+    openrouter_api_key: str = ""
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_chat_model: str = "openai/gpt-4o-mini"
+    openrouter_embedding_model: str = "openai/text-embedding-3-small"
+    embedding_dimension: int = 1536
+    rag_top_k: int = 4
+    ai_max_upload_size_mb: int = 10
+    external_http_timeout: float = 60.0
+    openrouter_max_keepalive_connections: int = 20
+
     @property
     def allowed_host_list(self) -> list[str]:
         return [item.strip() for item in self.allowed_hosts.split(",") if item.strip()]

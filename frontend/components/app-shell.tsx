@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import {usePathname, useRouter} from "next/navigation";
 import {useEffect, useState} from "react";
+import {AssistantFloatingDrawer} from "@/components/ai/assistant-floating-drawer";
 import {eyebrowClasses, iconButtonClasses} from "@/components/ui";
 import {api} from "@/lib/api";
 import {cn} from "@/lib/cn";
@@ -20,6 +21,7 @@ const navigation = [
   {href: "/perangkat", label: "Perangkat", icon: "devices" as const, adminOnly: true},
   {href: "/alert", label: "Alert", icon: "alerts" as const},
   {href: "/laporan", label: "Laporan", icon: "reports" as const},
+  {href: "/asisten", label: "Asisten AI", icon: "assistant" as const, adminOnly: true},
 ];
 
 const navLinkClasses =
@@ -336,6 +338,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
         >
           {children}
         </main>
+        {user.role === "admin" && <AssistantFloatingDrawer />}
       </div>
     </div>
   );

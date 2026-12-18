@@ -1,0 +1,134 @@
+# Panduan Lengkap Fitur Aplikasi Monitora
+
+Dokumen ini menjelaskan seluruh fitur dan sub-fitur aktif pada aplikasi **Monitora (Pantau Infrastruktur)** menggunakan kerangka **Apa**, **Gimana**, dan **Kenapa**.
+
+---
+
+## 1. Ringkasan Dashboard (`/`)
+
+### 1.1 Kartu KPI & Status Infrastruktur Global
+- **Apa:** Panel ringkasan utama di halaman awal (`/`) yang menampilkan jumlah total perangkat, perangkat online/offline, status layanan website, dan jumlah alert aktif saat ini.
+- **Gimana:** Buka halaman **Ringkasan** (`/`) setelah login. Sistem mengambil data terbaru secara otomatis dari backend (`monitoring`, `devices`, dan `alerts`) lalu menampilkannya dalam kartu status berwarna (normal, peringatan, kritis).
+- **Kenapa:** Memberikan gambaran kondisi kesehatan infrastruktur secara instan dalam satu layar tanpa harus membuka setiap menu satu per satu.
+
+### 1.2 Ringkasan Alert & Kondisi Layanan Terbaru
+- **Apa:** Daftar ringkas alert aktif dan gangguan terbaru langsung di halaman Ringkasan.
+- **Gimana:** Klik item alert atau tautan menuju halaman `/alert` untuk melihat detail insiden dan panduan penyelesaiannya.
+- **Kenapa:** Mempercepat deteksi dini insiden kritis begitu Admin atau operator membuka aplikasi.
+
+---
+
+## 2. Pemantauan Website (`/website`)
+
+### 2.1 Daftar & Status Layanan Web
+- **Apa:** Fitur pemantauan ketersediaan (uptime), kode status HTTP, waktu respons (latency), dan masa berlaku sertifikat SSL/TLS untuk situs web atau API internal/eksternal.
+- **Gimana:** Buka menu **Website** (`/website`). Sistem memeriksa target URL secara berkala menggunakan **Blackbox Exporter** dan **Prometheus/Thanos**, lalu menampilkan status `UP`/`DOWN`, latensi, dan sisa hari SSL.
+- **Kenapa:** Memastikan layanan web publik maupun internal tetap dapat diakses pengguna dan mencegah gangguan akibat sertifikat SSL kedaluwarsa.
+
+### 2.2 Tambah & Kelola Target Website (Web Service Drawer)
+- **Apa:** Sub-fitur bagi Admin untuk mendaftarkan, mengubah, menguji, atau menghapus target pemantauan website.
+- **Gimana:** Pada halaman `/website`, klik tombol tambah target untuk membuka **Web Service Drawer**, isi nama layanan, URL target, interval pengecekan, serta lokasi/metadata, lalu simpan.
+- **Kenapa:** Memudahkan penambahan layanan web baru ke dalam sistem pemantauan terpusat tanpa perlu mengedit file konfigurasi Prometheus secara manual.
+
+---
+
+## 3. Perangkat Jaringan / Telemetri (`/telemetri`)
+
+### 3.1 Metrik Perangkat Jaringan SNMP & LibreNMS
+- **Apa:** Halaman khusus Admin yang menampilkan metrik performa perangkat jaringan (router, switch, access point, firewall) seperti utilisasi CPU, memori, suhu, dan status uplink.
+- **Gimana:** Buka menu **Perangkat Jaringan** (`/telemetri`). Backend menyinkronkan data dari **LibreNMS** dan **SNMP Exporter**, kemudian menampilkannya dalam kartu telemetri dan grafik historis.
+- **Kenapa:** Membantu Admin mendeteksi bottleneck jaringan, lonjakan CPU/RAM perangkat, atau penurunan kualitas koneksi sebelum menyebabkan putusnya layanan.
+
+### 3.2 Pemantauan Port & Interface Traffic
+- **Apa:** Sub-fitur untuk memantau status up/down serta trafik masuk/keluar (RX/TX) pada port atau interface penting perangkat jaringan.
+- **Gimana:** Pilih perangkat pada halaman `/telemetri` untuk melihat daftar port aktif, port wajib (*mandatory port*), dan grafik trafik per interface.
+- **Kenapa:** Memastikan port uplink krusial selalu aktif dan memudahkan identifikasi port yang mengalami saturasi bandwidth atau putus fisik.
+
+---
+
+## 4. Denah Interaktif (`/peta`)
+
+### 4.1 Peta & Denah Lokasi Infrastruktur
+- **Apa:** Visualisasi spasial khusus Admin yang menampilkan peta gedung, ruangan, atau area lokasi perangkat beserta indikator status kesehatan tiap titik.
+- **Gimana:** Buka menu **Denah Interaktif** (`/peta`), pilih lokasi atau preset denah, lalu klik pin perangkat untuk melihat status kesehatan dan informasi lokasinya.
+- **Kenapa:** Mempercepat tim lapangan menemukan posisi fisik perangkat yang bermasalah di gedung atau ruang server.
+
+### 4.2 Manajemen Pin, Preset Denah & Media Gambar
+- **Apa:** Sub-fitur untuk mengunggah gambar denah ruangan, mengatur preset peta, serta menempatkan atau memindahkan posisi pin perangkat di atas denah.
+- **Gimana:** Gunakan kontrol edit pada halaman `/peta` untuk memilih gambar denah, menggeser pin perangkat ke koordinat yang sesuai, lalu menyimpan tata letak.
+- **Kenapa:** Menjaga denah infrastruktur selalu akurat mengikuti perubahan tata letak fisik ruang server atau penambahan perangkat baru.
+
+---
+
+## 5. Manajemen Perangkat (`/perangkat`)
+
+### 5.1 Inventaris Perangkat Infrastruktur
+- **Apa:** Direktori terpusat khusus Admin yang mencatat seluruh aset infrastruktur (server fisik, VM, router, switch, access point, workstation, dan perangkat lain).
+- **Gimana:** Buka menu **Perangkat** (`/perangkat`), gunakan kolom pencarian, filter kategori/lokasi/status untuk menemukan perangkat tertentu.
+- **Kenapa:** Menjadi sumber data tunggal (*single source of truth*) atas seluruh aset yang dipantau oleh Monitora.
+
+### 5.2 Wizard Tambah & Ubah Perangkat (`Device Wizard Drawer`)
+- **Apa:** Sub-fitur formulir bertahap untuk mendaftarkan atau memperbarui konfigurasi perangkat beserta kredensial pemantauan (IP/hostname, metode ICMP/SNMP/Node Exporter, lokasi, dan peran perangkat).
+- **Gimana:** Klik tombol **Tambah Perangkat** atau pilih edit pada baris perangkat di `/perangkat`, lengkapi data identitas, jaringan, dan kredensial, jalankan uji konektivitas bila perlu, lalu simpan.
+- **Kenapa:** Memastikan setiap perangkat baru langsung terintegrasi ke pipeline pemantauan (Prometheus, Blackbox, atau LibreNMS) dengan konfigurasi yang tervalidasi.
+
+### 5.3 Detail Kesehatan Perangkat (`Device Health Drawer`)
+- **Apa:** Panel samping yang menampilkan ringkasan kesehatan perangkat tertentu secara mendalam (status ping, metrik CPU/RAM/disk, port, dan riwayat alert terkait).
+- **Gimana:** Klik nama atau tombol detail pada salah satu perangkat di `/perangkat` atau `/peta` untuk membuka drawer kesehatan perangkat.
+- **Kenapa:** Memudahkan troubleshooting spesifik satu perangkat tanpa berpindah halaman.
+
+---
+
+## 6. Alert & Panduan Penyelesaian (`/alert`)
+
+### 6.1 Daftar Alert Aktif Real-Time
+- **Apa:** Tab utama di `/alert` yang menampilkan seluruh peringatan gangguan aktif dari Prometheus/Alertmanager maupun pengecekan sistem (misalnya perangkat offline, CPU tinggi, port wajib terputus, atau website down).
+- **Gimana:** Buka menu **Alert** (`/alert`). Periksa daftar alert berdasarkan tingkat keparahan (*critical*, *warning*), nama perangkat/instance, dan waktu mulai kejadian.
+- **Kenapa:** Memastikan setiap gangguan operasional terlihat jelas dan dapat diprioritaskan penanganannya.
+
+### 6.2 Panduan & Opsi Penyelesaian (Playbook Masalah)
+- **Apa:** Katalog pemetaan jenis masalah alert beserta daftar **opsi penyelesaian** langkah demi langkah yang tampil pada modal **Panduan** di setiap alert aktif maupun pada tab **Panduan & Opsi Penyelesaian**.
+- **Gimana:** Pada baris alert aktif, klik tombol **Panduan** untuk melihat deskripsi masalah dan daftar opsi tindakan yang disarankan. Admin juga dapat menambah, mengubah, atau menonaktifkan playbook masalah melalui tab **Panduan & Opsi Penyelesaian** (`PlaybookEditorDrawer`).
+- **Kenapa:** Membakukan prosedur penanganan insiden (*Standard Operating Procedure*) agar operator atau Admin dapat bertindak cepat dan konsisten saat terjadi gangguan.
+
+### 6.3 Validasi & Pencatatan Penanganan Alert
+- **Apa:** Sub-fitur untuk mencatat hasil tindak lanjut atau menandai kondisi alert yang sudah diverifikasi (misalnya *mark normal* / catatan alasan validasi) pada tab **Validasi**.
+- **Gimana:** Pilih alert yang telah ditangani atau diverifikasi, isi alasan dan tindakan yang diambil, lalu simpan sebagai catatan audit validasi.
+- **Kenapa:** Menyediakan jejak audit penanganan insiden dan membedakan gangguan nyata dari kondisi pemeliharaan atau alarm palsu.
+
+---
+
+## 7. Laporan (`/laporan`)
+
+### 7.1 Rekapitulasi & Ekspor Laporan Infrastruktur
+- **Apa:** Fitur untuk menghasilkan ringkasan laporan performa, tingkat ketersediaan (*uptime*), dan riwayat gangguan infrastruktur dalam rentang waktu tertentu.
+- **Gimana:** Buka menu **Laporan** (`/laporan`), tentukan rentang tanggal atau filter cakupan laporan, lihat pratinjau ringkasan, lalu unduh/ekspor laporan sesuai kebutuhan.
+- **Kenapa:** Mendukung pelaporan berkala kepada manajemen atau pimpinan terkait keandalan infrastruktur TI.
+
+---
+
+## 8. Autentikasi & Kontrol Akses (`/login`)
+
+### 8.1 Login & Manajemen Sesi
+- **Apa:** Mekanisme autentikasi berbasis username/password dengan token JWT yang disimpan aman pada HTTP-only cookie.
+- **Gimana:** Masuk melalui halaman `/login`. Sesi akan aktif selama durasi yang dikonfigurasi dan dapat diakhiri melalui tombol keluar pada sidebar.
+- **Kenapa:** Melindungi seluruh data infrastruktur dan kontrol konfigurasi agar hanya dapat diakses pengguna terautentikasi.
+
+### 8.2 Pemisahan Peran (Admin vs Non-Admin)
+- **Apa:** Kontrol akses berbasis peran (*Role-Based Access Control*) yang membedakan hak akses **Admin** dan pengguna biasa.
+- **Gimana:** Pengguna **Admin** dapat mengakses seluruh menu termasuk `/telemetri`, `/peta`, `/perangkat`, manajemen playbook di `/alert`, serta fitur **Asisten AI**. Pengguna non-Admin difokuskan pada pemantauan **Ringkasan**, **Website**, **Alert**, dan **Laporan**.
+- **Kenapa:** Mencegah perubahan konfigurasi sensitif atau pengunggahan dokumen oleh pengguna yang tidak berwenang.
+
+---
+
+## 9. Asisten AI Tanya Jawab Monitora (`/asisten` & Floating Drawer)
+
+### 9.1 Tanya Jawab Berbasis RAG & Konteks Live
+- **Apa:** Fitur asisten cerdas khusus Admin yang menjawab pertanyaan seputar aplikasi Monitora, fitur-fiturnya, kondisi alert aktif, panduan penyelesaian masalah, serta dokumen SOP yang diunggah Admin.
+- **Gimana:** Klik tombol **Asisten AI** mengambang di pojok kanan bawah halaman mana saja atau buka menu **Asisten AI** (`/asisten`) di sidebar, lalu ketik pertanyaan.
+- **Kenapa:** Mempercepat Admin mendapatkan jawaban kontekstual dan langkah penyelesaian insiden tanpa harus mencari manual di berbagai halaman atau dokumen SOP.
+
+### 9.2 Manajemen Dokumen Pengetahuan (SOP)
+- **Apa:** Sub-fitur di halaman `/asisten` untuk mengunggah dokumen SOP tambahan (PDF, DOCX, TXT, MD) ke basis pengetahuan vektor `pgvector`.
+- **Gimana:** Buka halaman `/asisten`, pilih tab **Dokumen Pengetahuan**, unggah berkas SOP, dan tunggu proses pemotongan sub-judul serta pengindeksan selesai.
+- **Kenapa:** Memungkinkan Admin memperkaya pengetahuan Asisten AI sesuai prosedur operasional internal instansi.

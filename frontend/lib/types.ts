@@ -296,6 +296,8 @@ export interface DiscoveryResult {
   message: string;
   capabilities: string[];
   ports: NetworkPort[];
+  detected_model?: string | null;
+  detected_port_count?: number | null;
 }
 
 export interface TopologyNode {
@@ -542,4 +544,50 @@ export interface TelemetryDashboard {
   disk_bars: DiskPartitionBar[];
   available_interfaces: string[];
   message: string | null;
+}
+
+export interface AiSourceChunk {
+  document_id: number;
+  filename: string;
+  heading_hierarchy: string;
+  content: string;
+  score: number;
+  source_kind: string;
+}
+
+export interface AiChatMessage {
+  id: number;
+  role: "user" | "assistant" | string;
+  content: string;
+  sources: AiSourceChunk[];
+  created_at: string;
+}
+
+export interface AiChatSession {
+  id: number;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AiChatSessionDetail extends AiChatSession {
+  messages: AiChatMessage[];
+}
+
+export interface AiChatAskResponse {
+  session_id: number;
+  session_title: string;
+  answer: string;
+  sources: AiSourceChunk[];
+  message_id: number;
+}
+
+export interface AiRagDocument {
+  id: number;
+  filename: string;
+  source_type: "builtin" | "upload" | string;
+  file_ext: string;
+  chunk_count: number;
+  created_at: string;
+  updated_at: string;
 }

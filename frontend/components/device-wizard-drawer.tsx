@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/icons";
 import { DeviceImpactModal } from "@/components/perangkat/device-impact-modal";
+import { SnmpMismatchModal, type SnmpMismatchDiff } from "@/components/perangkat/snmp-mismatch-modal";
 import { EmptyState, StatusBadge } from "@/components/status";
 import {
   DrawerScrim,
@@ -235,6 +236,11 @@ export function DeviceWizardDrawer({
   const [discovery, setDiscovery] = useState<DiscoveryResult | null>(null);
   const [portModes, setPortModes] = useState<Record<number, PortExpectation>>({});
   const [impactModalMode, setImpactModalMode] = useState<"edit" | "stock" | null>(null);
+  const [snmpMismatch, setSnmpMismatch] = useState<{
+    stored: Device;
+    discovery: DiscoveryResult;
+    diff: SnmpMismatchDiff;
+  } | null>(null);
 
   const downstreamChildren = useMemo(
     () =>
@@ -647,8 +653,9 @@ export function DeviceWizardDrawer({
         credential: secret(),
         ...(downstreamAssignments ? { downstream_assignments: downstreamAssignments } : {}),
       };
-      const stored = device
-        ? await api<Device>(`/devices/${device.id}`, { method: "PATCH", body: JSON.stringify(payload) })
+      const targetDevice = device ?? savedDevice;
+      const stored = targetDevice
+        ? await api<Device>(`/devices/${targetDevice.id}`, { method: "PATCH", body: JSON.stringify(payload) })
         : await api<Device>("/devices", { method: "POST", body: JSON.stringify(payload) });
       setSavedDevice(stored);
       setImpactModalMode(null);
@@ -663,18 +670,52 @@ export function DeviceWizardDrawer({
       }
 
       const result = await api<DiscoveryResult>(`/devices/${stored.id}/discover`, { method: "POST" });
-      if (resolvedJob !== "snmp" || result.ports.length === 0) {
+      if (resolvedJob !== "snmp") {
         await onSaved(`${stored.name} tersimpan dan pemantauan telah diaktifkan.`, stored);
         return;
       }
-      setDiscovery(result);
-      setPortModes(Object.fromEntries(result.ports.map((port) => [port.id, port.expectation])));
-      setStep(3);
+      const diff = detectSnmpMismatch(
+        form.model_name ?? "",
+        payload.port_count ?? null,
+        form.kind,
+        result,
+      );
+      if (diff) {
+        setSnmpMismatch({ stored, discovery: result, diff });
+        return;
+      }
+      await continueAfterDiscovery(stored, result);
     } catch (reason) {
       setError(reason instanceof ApiError ? reason.message : "Perangkat tidak dapat disimpan");
     } finally {
       setSaving(false);
     }
+  }
+
+  async function continueAfterDiscovery(stored: Device, result: DiscoveryResult) {
+    if (result.ports.length === 0) {
+      await onSaved(`${stored.name} tersimpan dan pemantauan telah diaktifkan.`, stored);
+      return;
+    }
+    setDiscovery(result);
+    setPortModes(Object.fromEntries(result.ports.map((port) => [port.id, port.expectation])));
+    setStep(3);
+  }
+
+  async function handleConfirmSnmpMismatch() {
+    if (!snmpMismatch) return;
+    const { stored, discovery: result, diff } = snmpMismatch;
+    const patchPayload: Partial<DeviceInput> = {};
+    if (diff.model) patchPayload.model_name = diff.model.snmpValue;
+    if (diff.portCount) patchPayload.port_count = diff.portCount.snmpValue;
+    const updated = await api<Device>(`/devices/${stored.id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patchPayload),
+    });
+    setSavedDevice(updated);
+    setForm((prev) => ({ ...prev, ...patchPayload }));
+    setSnmpMismatch(null);
+    await continueAfterDiscovery(updated, result);
   }
 
   async function saveAndDiscover() {
@@ -974,6 +1015,15 @@ export function DeviceWizardDrawer({
           nextPortCount={NETWORK_PORT_KINDS.has(form.kind) ? form.port_count : null}
           onCancel={() => setImpactModalMode(null)}
           onConfirm={(assignments) => executeSave(assignments)}
+        />
+      )}
+
+      {snmpMismatch && (
+        <SnmpMismatchModal
+          deviceName={snmpMismatch.stored.name}
+          diff={snmpMismatch.diff}
+          onCancel={() => setSnmpMismatch(null)}
+          onConfirmUseSnmp={handleConfirmSnmpMismatch}
         />
       )}
     </>
@@ -1969,6 +2019,28 @@ function syncTargetOnAddressChange(
     return `${nextClean}${portSuffix}`;
   }
   return currentTarget;
+}
+
+function detectSnmpMismatch(
+  formModel: string,
+  formPortCount: number | null,
+  kind: DeviceKind,
+  result: DiscoveryResult,
+): SnmpMismatchDiff | null {
+  const diff: SnmpMismatchDiff = {};
+  const detectedModel = (result.detected_model ?? "").trim();
+  const userModel = formModel.trim();
+  if (detectedModel && detectedModel.toLowerCase() !== userModel.toLowerCase()) {
+    diff.model = { userValue: userModel, snmpValue: detectedModel };
+  }
+  if (
+    NETWORK_PORT_KINDS.has(kind) &&
+    result.detected_port_count != null &&
+    result.detected_port_count !== formPortCount
+  ) {
+    diff.portCount = { userValue: formPortCount, snmpValue: result.detected_port_count };
+  }
+  return diff.model || diff.portCount ? diff : null;
 }
 
 function locationPath(location: Location, locations: Location[]): string {

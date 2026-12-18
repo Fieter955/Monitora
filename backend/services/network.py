@@ -244,6 +244,34 @@ def discover_icmp_network(device: Device, db: Session) -> DiscoveryResult:
     )
 
 
+PHYSICAL_PORT_RE = re.compile(
+    r"^(?:ether|sfp|qsfp|combo|gi|fa|te|eth)(?:[0-9/\-]|$)",
+    re.IGNORECASE,
+)
+
+
+def count_physical_ports(ports: list[NetworkPort]) -> int | None:
+    """Hitung jumlah port fisik dari daftar interface SNMP (mengecualikan bridge/vlan/wlan)."""
+    if not ports:
+        return None
+    physical = 0
+    for port in ports:
+        candidate = (port.name or port.description or "").strip()
+        if not candidate or "." in candidate:
+            continue
+        if PHYSICAL_PORT_RE.match(candidate):
+            physical += 1
+    return physical if physical > 0 else len(ports)
+
+
+def _extract_detected_model(device: Device) -> str | None:
+    raw = (device.capabilities or {}).get("hardware")
+    if raw is None:
+        return None
+    cleaned = str(raw).strip()
+    return cleaned or None
+
+
 def discover_snmp_network(device: Device, db: Session) -> DiscoveryResult:
     if not librenms_enabled():
         ports = sync_prometheus_interfaces(device, db)
@@ -258,6 +286,8 @@ def discover_snmp_network(device: Device, db: Session) -> DiscoveryResult:
             ),
             capabilities=list((device.capabilities or {}).keys()),
             ports=[port_to_read(port, None) for port in ports],
+            detected_model=_extract_detected_model(device),
+            detected_port_count=count_physical_ports(ports),
         )
     librenms_id = device.librenms_device_id
     if librenms_id is None:
@@ -278,6 +308,8 @@ def discover_snmp_network(device: Device, db: Session) -> DiscoveryResult:
         ),
         capabilities=list(device.capabilities.keys()),
         ports=[port_to_read(port, None) for port in ports],
+        detected_model=_extract_detected_model(device),
+        detected_port_count=count_physical_ports(ports),
     )
 
 

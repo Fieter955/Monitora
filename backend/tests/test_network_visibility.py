@@ -665,3 +665,20 @@ def test_network_worker_import_registers_foreign_key_tables():
         cwd=backend_dir,
         check=True,
     )
+
+
+def test_count_physical_ports_filters_mikrotik_virtual_interfaces():
+    from models.network import NetworkPort
+    from services.network import count_physical_ports
+
+    ports = [
+        NetworkPort(device_id=1, source_port_id=1, name="ether1"),
+        NetworkPort(device_id=1, source_port_id=2, name="ether2"),
+        NetworkPort(device_id=1, source_port_id=3, name="sfp-sfpplus1"),
+        NetworkPort(device_id=1, source_port_id=4, name="bridge"),
+        NetworkPort(device_id=1, source_port_id=5, name="vlan10"),
+        NetworkPort(device_id=1, source_port_id=6, name="ether1.100"),
+        NetworkPort(device_id=1, source_port_id=7, name="wlan1"),
+    ]
+    assert count_physical_ports(ports) == 3
+    assert count_physical_ports([]) is None
