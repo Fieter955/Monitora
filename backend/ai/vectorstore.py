@@ -2,7 +2,8 @@
 
 import math
 
-from sqlalchemy import delete, select
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import delete, select, type_coerce
 from sqlalchemy.orm import Session
 
 from ai.embeddings import get_embeddings_client
@@ -72,7 +73,9 @@ def search_similar_chunks_sync(
     dialect_name = db.get_bind().dialect.name if db.get_bind() is not None else "postgresql"
 
     if dialect_name == "postgresql":
-        distance_expr = RagChunk.embedding.cosine_distance(query_vector)
+        distance_expr = type_coerce(
+            RagChunk.embedding, Vector(settings.embedding_dimension)
+        ).cosine_distance(query_vector)
         stmt = (
             select(RagChunk, RagDocument.filename, distance_expr.label("distance"))
             .join(RagDocument, RagChunk.document_id == RagDocument.id)

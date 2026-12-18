@@ -240,6 +240,7 @@ export function DeviceWizardDrawer({
     stored: Device;
     discovery: DiscoveryResult;
     diff: SnmpMismatchDiff;
+    isStock: boolean;
   } | null>(null);
 
   const downstreamChildren = useMemo(
@@ -660,7 +661,7 @@ export function DeviceWizardDrawer({
       setSavedDevice(stored);
       setImpactModalMode(null);
 
-      if (isStock) {
+      if (isStock && (!canMonitor || resolvedJob !== "snmp")) {
         await onSaved(`${stored.name} disimpan ke daftar Stok (Tidak ada di peta).`, stored);
         return;
       }
@@ -681,10 +682,10 @@ export function DeviceWizardDrawer({
         result,
       );
       if (diff) {
-        setSnmpMismatch({ stored, discovery: result, diff });
+        setSnmpMismatch({ stored, discovery: result, diff, isStock });
         return;
       }
-      await continueAfterDiscovery(stored, result);
+      await continueAfterDiscovery(stored, result, isStock);
     } catch (reason) {
       setError(reason instanceof ApiError ? reason.message : "Perangkat tidak dapat disimpan");
     } finally {
@@ -692,7 +693,11 @@ export function DeviceWizardDrawer({
     }
   }
 
-  async function continueAfterDiscovery(stored: Device, result: DiscoveryResult) {
+  async function continueAfterDiscovery(stored: Device, result: DiscoveryResult, isStock: boolean) {
+    if (isStock) {
+      await onSaved(`${stored.name} disimpan ke daftar Stok (Tidak ada di peta).`, stored);
+      return;
+    }
     if (result.ports.length === 0) {
       await onSaved(`${stored.name} tersimpan dan pemantauan telah diaktifkan.`, stored);
       return;
@@ -704,7 +709,7 @@ export function DeviceWizardDrawer({
 
   async function handleConfirmSnmpMismatch() {
     if (!snmpMismatch) return;
-    const { stored, discovery: result, diff } = snmpMismatch;
+    const { stored, discovery: result, diff, isStock } = snmpMismatch;
     const patchPayload: Partial<DeviceInput> = {};
     if (diff.model) patchPayload.model_name = diff.model.snmpValue;
     if (diff.portCount) patchPayload.port_count = diff.portCount.snmpValue;
@@ -715,7 +720,7 @@ export function DeviceWizardDrawer({
     setSavedDevice(updated);
     setForm((prev) => ({ ...prev, ...patchPayload }));
     setSnmpMismatch(null);
-    await continueAfterDiscovery(updated, result);
+    await continueAfterDiscovery(updated, result, isStock);
   }
 
   async function saveAndDiscover() {
@@ -888,7 +893,7 @@ export function DeviceWizardDrawer({
                 placementMode={placementMode}
                 setPlacementMode={(nextMode) => {
                   setPlacementMode(nextMode);
-                  if (nextMode === "stock") {
+                  if (nextMode === "stock" && form.prometheus_job !== "snmp") {
                     setCanMonitor(false);
                     setField("prometheus_job", "none");
                     setField("prometheus_target", "not-monitored");

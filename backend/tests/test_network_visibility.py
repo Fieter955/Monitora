@@ -682,3 +682,59 @@ def test_count_physical_ports_filters_mikrotik_virtual_interfaces():
     ]
     assert count_physical_ports(ports) == 3
     assert count_physical_ports([]) is None
+
+
+def test_discover_snmp_network_refreshes_stock_device_after_librenms_discover(monkeypatch):
+    from db.session import SessionLocal
+    from models.device import Device, DeviceKind
+    from models.network import NetworkPort
+    from services import network as network_svc
+
+    with SessionLocal() as db:
+        device = Device(
+            name="Mikrotik Stok",
+            kind=DeviceKind.ROUTER.value,
+            model_name="RB-Manual",
+            address="10.10.10.2",
+            prometheus_job="snmp",
+            prometheus_target="10.10.10.2",
+            is_active=False,
+            room_id=None,
+            port_count=4,
+            librenms_device_id=42,
+        )
+        db.add(device)
+        db.commit()
+        db.refresh(device)
+
+        sync_calls = 0
+        discover_calls: list[int] = []
+
+        def fake_sync(target_device: Device, session):
+            nonlocal sync_calls
+            sync_calls += 1
+            if sync_calls == 1:
+                target_device.capabilities = {"snmp": True}
+                return []
+            target_device.capabilities = {"snmp": True, "hardware": "RB4011iGS+"}
+            created_ports = [
+                NetworkPort(device_id=target_device.id, source_port_id=i, name=f"ether{i}")
+                for i in range(1, 11)
+            ]
+            session.add_all(created_ports)
+            session.flush()
+            return created_ports
+
+        monkeypatch.setattr(network_svc, "librenms_enabled", lambda: True)
+        monkeypatch.setattr(network_svc, "sync_network_device", fake_sync)
+        monkeypatch.setattr(
+            network_svc.librenms_client,
+            "discover_device",
+            lambda device_id: discover_calls.append(device_id),
+        )
+
+        result = network_svc.discover_snmp_network(device, db)
+        assert sync_calls == 2
+        assert discover_calls == [42]
+        assert result.detected_model == "RB4011iGS+"
+        assert result.detected_port_count == 10

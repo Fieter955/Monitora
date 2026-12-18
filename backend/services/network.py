@@ -289,14 +289,13 @@ def discover_snmp_network(device: Device, db: Session) -> DiscoveryResult:
             detected_model=_extract_detected_model(device),
             detected_port_count=count_physical_ports(ports),
         )
+    ports = sync_network_device(device, db)
     librenms_id = device.librenms_device_id
-    if librenms_id is None:
-        ports = sync_network_device(device, db)
-        librenms_id = device.librenms_device_id
-    else:
-        ports = sync_network_device(device, db)
     if librenms_id:
+        needs_refresh = not ports or not _extract_detected_model(device)
         librenms_client.discover_device(librenms_id)
+        if needs_refresh:
+            ports = sync_network_device(device, db)
     db.commit()
     return DiscoveryResult(
         device_id=device.id,
