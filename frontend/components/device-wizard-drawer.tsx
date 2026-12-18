@@ -1271,9 +1271,12 @@ function IdentityStep({
             </button>
           </div>
           {stockCandidates.length === 0 ? (
-            <Notice tone="info">
-              Belum ada perangkat di stok yang tersedia. Silakan tambah perangkat baru dengan memilih jenis perangkat di bawah.
-            </Notice>
+            <Notice
+              compact
+              tone="info"
+              title="Stok perangkat kosong"
+              description="Belum ada perangkat di stok yang tersedia. Silakan tambah perangkat baru dengan memilih jenis perangkat di bawah."
+            />
           ) : (
             creationSource === "stock" && (
               <div className={wizardSubsectionClasses}>
