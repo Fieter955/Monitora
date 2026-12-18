@@ -227,11 +227,11 @@ function WebsitePageContent() {
             : undefined
         }
         className={cn(
-          "p-5 rounded-card border border-line bg-surface shadow-card grid gap-4 content-between transition-colors duration-150 hover:border-[#b8c4d0]",
+          "min-w-0 p-5 rounded-card border border-line bg-surface shadow-card grid gap-4 content-between transition-colors duration-150 hover:border-[#b8c4d0]",
           hasIssue && "cursor-pointer",
         )}
       >
-        <div className="grid gap-3.5">
+        <div className="min-w-0 grid gap-3.5">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h3 className="m-0 text-[15px] font-semibold text-ink-900 truncate">
@@ -264,7 +264,7 @@ function WebsitePageContent() {
           </div>
 
           {card.os_kind !== "website" && (
-            <div className="grid gap-2.5">
+            <div className="min-w-0 grid gap-2.5">
               <MetricBar compact label="CPU" value={card.cpu_percent} />
               <MetricBar compact label="Memori" value={card.memory_percent} />
               <MetricBar compact label={storageLabel} value={card.storage_used_percent} />
@@ -272,7 +272,7 @@ function WebsitePageContent() {
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-3 border-t border-line">
+        <div className="min-w-0 flex items-center justify-between gap-2 pt-3 border-t border-line">
           <div className="flex items-center gap-3 flex-wrap">
             {hasIssue && (
               <Link
