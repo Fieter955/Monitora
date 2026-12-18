@@ -9,6 +9,7 @@ WORKDIR /app
 RUN addgroup --system app && adduser --system --ingroup app app
 
 COPY pyproject.toml ./
+COPY ai ./ai
 COPY core ./core
 COPY db ./db
 COPY models ./models
