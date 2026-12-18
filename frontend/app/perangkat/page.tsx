@@ -545,13 +545,12 @@ export default function DevicesPage() {
                           <td className={tdClasses}>
                             <div className={tableActionsClasses}>
                               {stockInGroup > 0 && (
-                                <button
-                                  type="button"
-                                  className={buttonClasses({ size: "sm" })}
-                                  onClick={() => setEditing(firstStock)}
+                                <Link
+                                  href={`/peta?placeStock=${firstStock.id}`}
+                                  className={buttonClasses({ size: "sm" }, "no-underline")}
                                 >
                                   Pasang ke Peta
-                                </button>
+                                </Link>
                               )}
                               <button
                                 type="button"
@@ -737,9 +736,18 @@ export default function DevicesPage() {
         </td>
         <td className={tdClasses}>
           {isStock ? (
-            <span className="inline-block px-2 py-0.5 rounded-md bg-surface-subtle text-ink-700 text-[12px] font-medium">
-              Belum Dipakai di Peta
-            </span>
+            isAdmin ? (
+              <Link
+                href={`/peta?placeStock=${device.id}`}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[12px] font-semibold no-underline hover:bg-blue-100"
+              >
+                Pilih lokasi di peta…
+              </Link>
+            ) : (
+              <span className="inline-block px-2 py-0.5 rounded-md bg-surface-subtle text-ink-700 text-[12px] font-medium">
+                Belum Dipakai di Peta
+              </span>
+            )
           ) : (
             <Link
               href={`/peta?device=${device.id}`}
@@ -752,7 +760,15 @@ export default function DevicesPage() {
         {isAdmin && (
           <td className={tdClasses}>
             <div className={tableActionsClasses}>
-              {!isStock && (
+              {isStock ? (
+                <Link
+                  href={`/peta?placeStock=${device.id}`}
+                  className={buttonClasses({ size: "sm" }, "no-underline")}
+                  title="Pilih lokasi di peta untuk memasang unit stok ini"
+                >
+                  Pasang ke Peta
+                </Link>
+              ) : (
                 <button
                   className={buttonClasses({ size: "sm" })}
                   onClick={() => setReplacingDevice(device)}

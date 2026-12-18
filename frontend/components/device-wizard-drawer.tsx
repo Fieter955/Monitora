@@ -100,6 +100,8 @@ export interface DeviceWizardDrawerProps {
   allDevices?: Device[];
   defaultRoomId?: number | null;
   defaultCoords?: { x: number; y: number } | null;
+  initialPlacementMode?: "map" | "stock";
+  allowStockPick?: boolean;
   onClose: () => void;
   onSaved: (message: string, saved?: Device) => Promise<void>;
 }
@@ -113,8 +115,10 @@ function buildInitialForm(
   device: Device | null,
   defaultRoomId?: number | null,
   defaultCoords?: { x: number; y: number } | null,
+  initialPlacementMode?: "map" | "stock",
 ): DeviceInput {
   if (device) {
+    const placingStockToMap = device.room_id == null && initialPlacementMode === "map";
     return {
       name: device.name,
       kind: device.kind,
@@ -124,12 +128,12 @@ function buildInitialForm(
       prometheus_job: device.prometheus_job,
       prometheus_target: device.prometheus_target,
       notes: device.notes,
-      is_active: device.is_active,
-      room_id: device.room_id,
+      is_active: placingStockToMap ? true : device.is_active,
+      room_id: defaultRoomId !== undefined ? defaultRoomId : device.room_id,
       credential_profile_id: device.credential_profile_id,
       stream_url: device.stream_url,
-      floorplan_x: device.floorplan_x,
-      floorplan_y: device.floorplan_y,
+      floorplan_x: defaultCoords ? defaultCoords.x : device.floorplan_x,
+      floorplan_y: defaultCoords ? defaultCoords.y : device.floorplan_y,
       asset_tag: device.asset_tag,
       physical_group: device.physical_group,
       physical_position: device.physical_position,
@@ -142,7 +146,7 @@ function buildInitialForm(
       hypervisor_host: device.hypervisor_host ?? "",
       parent_device_id: device.parent_device_id ?? null,
       port_count: device.port_count ?? null,
-      uplink_type: device.uplink_type ?? "",
+      uplink_type: placingStockToMap ? (device.uplink_type || "device") : (device.uplink_type ?? ""),
       uplink_media: device.uplink_media ?? "lan",
       uplink_device_id: device.uplink_device_id ?? null,
       uplink_port_number: device.uplink_port_number ?? null,
@@ -211,17 +215,39 @@ export function DeviceWizardDrawer({
   allDevices = [],
   defaultRoomId,
   defaultCoords,
+  initialPlacementMode,
+  allowStockPick = false,
   onClose,
   onSaved,
 }: DeviceWizardDrawerProps) {
+  const stockCandidates = useMemo(
+    () =>
+      allDevices.filter(
+        (d) => !d.archived_at && d.room_id == null && !SERVICE_KINDS.has(d.kind),
+      ),
+    [allDevices],
+  );
+  const initialStock =
+    allowStockPick && !device && stockCandidates.length > 0 ? stockCandidates[0] : null;
+  const [creationSource, setCreationSource] = useState<"stock" | "new">(
+    initialStock ? "stock" : "new",
+  );
+  const [selectedStockId, setSelectedStockId] = useState<number | null>(
+    initialStock ? initialStock.id : null,
+  );
   const [form, setForm] = useState<DeviceInput>(() =>
-    buildInitialForm(device, defaultRoomId, defaultCoords),
+    buildInitialForm(
+      device ?? initialStock,
+      defaultRoomId,
+      defaultCoords,
+      initialStock ? "map" : initialPlacementMode,
+    ),
   );
   const [placementMode, setPlacementMode] = useState<"map" | "stock">(
-    device ? (device.room_id != null ? "map" : "stock") : "map",
+    initialPlacementMode ?? (device ? (device.room_id != null ? "map" : "stock") : "map"),
   );
   const [canMonitor, setCanMonitor] = useState<boolean>(
-    device ? device.prometheus_job !== "none" : true,
+    (device ?? initialStock) ? (device ?? initialStock)!.prometheus_job !== "none" : true,
   );
   const [credential, setCredential] = useState<CredentialSecret>({
     name: device ? `Akses ${device.name}` : "",
@@ -233,6 +259,72 @@ export function DeviceWizardDrawer({
   const [saving, setSaving] = useState(false);
   const [testResult, setTestResult] = useState("");
   const [savedDevice, setSavedDevice] = useState<Device | null>(device);
+  const showStockPicker = Boolean(allowStockPick && !device && !savedDevice);
+  const selectedStockDevice = useMemo(
+    () =>
+      showStockPicker && creationSource === "stock" && selectedStockId != null
+        ? (stockCandidates.find((d) => d.id === selectedStockId) ?? null)
+        : null,
+    [showStockPicker, creationSource, selectedStockId, stockCandidates],
+  );
+
+  function applyStockToForm(stock: Device) {
+    const next = buildInitialForm(
+      stock,
+      form.room_id ?? defaultRoomId ?? null,
+      form.floorplan_x != null && form.floorplan_y != null
+        ? { x: form.floorplan_x, y: form.floorplan_y }
+        : defaultCoords,
+      "map",
+    );
+    setForm({
+      ...next,
+      uplink_type: form.uplink_type || next.uplink_type,
+      uplink_media: form.uplink_media || next.uplink_media,
+      uplink_device_id: form.uplink_device_id ?? next.uplink_device_id,
+      uplink_port_number: form.uplink_port_number ?? next.uplink_port_number,
+    });
+    setPlacementMode("map");
+    setCanMonitor(stock.prometheus_job !== "none");
+  }
+
+  function handleSelectStockId(nextId: number) {
+    setSelectedStockId(nextId);
+    const chosen = stockCandidates.find((d) => d.id === nextId);
+    if (chosen) applyStockToForm(chosen);
+  }
+
+  function handleChangeCreationSource(next: "stock" | "new") {
+    if (next === creationSource) return;
+    setCreationSource(next);
+    if (next === "stock") {
+      const chosen =
+        (selectedStockId != null
+          ? stockCandidates.find((d) => d.id === selectedStockId)
+          : undefined) ?? stockCandidates[0];
+      if (chosen) {
+        setSelectedStockId(chosen.id);
+        applyStockToForm(chosen);
+      }
+      return;
+    }
+    const fresh = buildInitialForm(
+      null,
+      form.room_id ?? defaultRoomId ?? null,
+      form.floorplan_x != null && form.floorplan_y != null
+        ? { x: form.floorplan_x, y: form.floorplan_y }
+        : defaultCoords,
+    );
+    setForm({
+      ...fresh,
+      uplink_type: form.uplink_type || fresh.uplink_type,
+      uplink_media: form.uplink_media || fresh.uplink_media,
+      uplink_device_id: form.uplink_device_id ?? fresh.uplink_device_id,
+      uplink_port_number: form.uplink_port_number ?? fresh.uplink_port_number,
+    });
+    setPlacementMode("map");
+    setCanMonitor(true);
+  }
   const [discovery, setDiscovery] = useState<DiscoveryResult | null>(null);
   const [portModes, setPortModes] = useState<Record<number, PortExpectation>>({});
   const [impactModalMode, setImpactModalMode] = useState<"edit" | "stock" | null>(null);
@@ -654,7 +746,7 @@ export function DeviceWizardDrawer({
         credential: secret(),
         ...(downstreamAssignments ? { downstream_assignments: downstreamAssignments } : {}),
       };
-      const targetDevice = device ?? savedDevice;
+      const targetDevice = selectedStockDevice ?? device ?? savedDevice;
       const stored = targetDevice
         ? await api<Device>(`/devices/${targetDevice.id}`, { method: "PATCH", body: JSON.stringify(payload) })
         : await api<Device>("/devices", { method: "POST", body: JSON.stringify(payload) });
@@ -889,7 +981,17 @@ export function DeviceWizardDrawer({
             {step === 1 && (
               <IdentityStep
                 form={form}
-                isCreate={!device}
+                isCreate={!device && !selectedStockDevice}
+                showStockPicker={showStockPicker}
+                stockCandidates={stockCandidates}
+                creationSource={creationSource}
+                onChangeCreationSource={handleChangeCreationSource}
+                selectedStockId={selectedStockId}
+                onSelectStockId={handleSelectStockId}
+                hidePlacementModeToggle={
+                  (showStockPicker && creationSource === "stock") ||
+                  (device?.room_id == null && initialPlacementMode === "map")
+                }
                 placementMode={placementMode}
                 setPlacementMode={(nextMode) => {
                   setPlacementMode(nextMode);
@@ -1057,6 +1159,13 @@ function SectionHead({
 function IdentityStep({
   form,
   isCreate,
+  showStockPicker,
+  stockCandidates,
+  creationSource,
+  onChangeCreationSource,
+  selectedStockId,
+  onSelectStockId,
+  hidePlacementModeToggle,
   placementMode,
   setPlacementMode,
   modelCatalog,
@@ -1070,6 +1179,13 @@ function IdentityStep({
 }: {
   form: DeviceInput;
   isCreate: boolean;
+  showStockPicker: boolean;
+  stockCandidates: Device[];
+  creationSource: "stock" | "new";
+  onChangeCreationSource: (next: "stock" | "new") => void;
+  selectedStockId: number | null;
+  onSelectStockId: (id: number) => void;
+  hidePlacementModeToggle: boolean;
   placementMode: "map" | "stock";
   setPlacementMode: (mode: "map" | "stock") => void;
   modelCatalog: Array<{
@@ -1106,6 +1222,94 @@ function IdentityStep({
 
   return (
     <div className={wizardStackClasses}>
+      {showStockPicker && (
+        <section className={wizardSectionClasses} aria-labelledby="stock-source-title">
+          <SectionHead
+            id="stock-source-title"
+            title="Sumber Perangkat"
+            description="Gunakan unit stok yang sudah tersedia sebelum membuat perangkat baru."
+          />
+          <div className="grid grid-cols-2 max-[620px]:grid-cols-1 gap-2.5">
+            <button
+              type="button"
+              disabled={stockCandidates.length === 0}
+              onClick={() => onChangeCreationSource("stock")}
+              className={cn(
+                "p-3 rounded-lg border text-left transition-colors",
+                stockCandidates.length === 0
+                  ? "bg-surface-subtle border-line text-ink-400 cursor-not-allowed opacity-70"
+                  : creationSource === "stock"
+                    ? "bg-blue-50 border-blue-600 ring-1 ring-blue-600 cursor-pointer"
+                    : "bg-white border-line-strong hover:bg-surface-subtle cursor-pointer",
+              )}
+            >
+              <strong className="block text-[13px] font-bold text-ink-900">
+                Ambil dari Stok Tersedia ({stockCandidates.length})
+              </strong>
+              <small className="block text-[11.5px] text-ink-500 mt-0.5 leading-snug">
+                {stockCandidates.length > 0
+                  ? "Pilih unit stok gudang untuk langsung dipasang di titik peta ini"
+                  : "Tidak ada unit stok tersedia saat ini"}
+              </small>
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeCreationSource("new")}
+              className={cn(
+                "p-3 rounded-lg border text-left transition-colors cursor-pointer",
+                creationSource === "new"
+                  ? "bg-blue-50 border-blue-600 ring-1 ring-blue-600"
+                  : "bg-white border-line-strong hover:bg-surface-subtle",
+              )}
+            >
+              <strong className="block text-[13px] font-bold text-ink-900">
+                Tambah Perangkat Baru
+              </strong>
+              <small className="block text-[11.5px] text-ink-500 mt-0.5 leading-snug">
+                Daftarkan unit baru dan pilih jenis perangkat yang tersedia
+              </small>
+            </button>
+          </div>
+          {stockCandidates.length === 0 ? (
+            <Notice tone="info">
+              Belum ada perangkat di stok yang tersedia. Silakan tambah perangkat baru dengan memilih jenis perangkat di bawah.
+            </Notice>
+          ) : (
+            creationSource === "stock" && (
+              <div className={wizardSubsectionClasses}>
+                <label htmlFor="stock-device-select" className={fieldLabelClasses}>
+                  Pilih unit dari stok
+                  <span className="text-red-600 ml-0.5" aria-hidden="true">*</span>
+                </label>
+                <select
+                  id="stock-device-select"
+                  className={inputClasses}
+                  value={selectedStockId ?? ""}
+                  onChange={(event) => onSelectStockId(Number(event.target.value))}
+                >
+                  {stockCandidates.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {[
+                        item.name,
+                        kindLabels[item.kind] ?? item.kind,
+                        item.model_name?.trim() || "",
+                        item.port_count != null ? `${item.port_count} port` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </option>
+                  ))}
+                </select>
+                <small className={fieldHintClasses}>
+                  Unit stok terpilih akan dipindahkan dari daftar Stok ke lokasi peta ini.
+                </small>
+              </div>
+            )
+          )}
+        </section>
+      )}
+
+      {!hidePlacementModeToggle && (
       <section className={wizardSectionClasses} aria-labelledby="placement-mode-title">
         <SectionHead
           id="placement-mode-title"
@@ -1149,6 +1353,7 @@ function IdentityStep({
           </button>
         </div>
       </section>
+      )}
 
       <section className={wizardSectionClasses} aria-labelledby="identity-section-title">
         <SectionHead

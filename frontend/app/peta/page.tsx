@@ -4,7 +4,7 @@ import Link from "next/link";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {PageHeader} from "@/components/app-shell";
 import {DeviceHealthDrawer} from "@/components/device-health-drawer";
-import {DeviceWizardDrawer} from "@/components/device-wizard-drawer";
+import {DeviceWizardDrawer, kindLabels} from "@/components/device-wizard-drawer";
 import {Icon} from "@/components/icons";
 import {DeviceImpactModal} from "@/components/perangkat/device-impact-modal";
 import {ReplaceDeviceModal} from "@/components/perangkat/replace-device-modal";
@@ -97,10 +97,13 @@ export default function ProblemLocatorPage() {
   const [designDirty, setDesignDirty] = useState(false);
   const [showConnections, setShowConnections] = useState(false);
   const [addingDevice, setAddingDevice] = useState(false);
+  const [placingStockDevice, setPlacingStockDevice] = useState<Device | null>(null);
   const [wizardState, setWizardState] = useState<{
     device: Device | null;
     defaultRoomId?: number | null;
     defaultCoords?: {x: number; y: number} | null;
+    initialPlacementMode?: "map" | "stock";
+    allowStockPick?: boolean;
   } | null>(null);
   const [editingUplinkDevice, setEditingUplinkDevice] = useState<Device | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -136,9 +139,22 @@ export default function ProblemLocatorPage() {
     const params = new URLSearchParams(window.location.search);
     const requested = Number(params.get("device"));
     const requestedLocationId = Number(params.get("lokasi"));
+    const requestedPlaceStockId = Number(params.get("placeStock"));
     const requestedDevice = deviceData.find((item) => item.id === requested);
     const requestedLocation = locationData.find((item) => item.id === requestedLocationId);
-    if (requestedDevice && !initializedUrlRef.current) {
+    const requestedStockDevice = deviceData.find(
+      (item) => item.id === requestedPlaceStockId && item.room_id == null && !item.archived_at,
+    );
+    if (requestedStockDevice && me.role === "admin" && !initializedUrlRef.current) {
+      initializedUrlRef.current = true;
+      const preferredSite =
+        locationData.find((item) => item.kind === "site") ??
+        locationData.find((item) => item.kind === "floor") ??
+        locationData[0];
+      setSelectedLocation((current) => current ?? preferredSite?.id ?? null);
+      setPlacingStockDevice(requestedStockDevice);
+      setEditMode(true);
+    } else if (requestedDevice && !initializedUrlRef.current) {
       initializedUrlRef.current = true;
       setSelectedDevice(requestedDevice);
       setSelectedLocation(
@@ -294,7 +310,7 @@ export default function ProblemLocatorPage() {
       setDesignDirty(false);
       setDesignMode(false);
     }
-    if (layerChanged) {
+    if (layerChanged && !placingStockDevice) {
       setEditMode(false);
       setDesignMode(false);
       setDesignDirty(false);
@@ -1093,10 +1109,57 @@ export default function ProblemLocatorPage() {
             </div>
           )}
 
+          {placingStockDevice && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-blue-50 border-b border-[#c6e0ef] text-blue-800 text-[12px] font-semibold shrink-0">
+              <span>
+                Pasang stok: <strong>{placingStockDevice.name}</strong> (
+                {kindLabels[placingStockDevice.kind] ?? placingStockDevice.kind}) —{" "}
+                {activeCanvasLocation?.kind === "site"
+                  ? "Pilih gedung di peta untuk membuka denah lantai, atau buka form langsung."
+                  : "Klik ruangan pada denah untuk menentukan titik penempatan."}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = placingStockDevice;
+                    setPlacingStockDevice(null);
+                    const url = new URL(window.location.href);
+                    url.searchParams.delete("placeStock");
+                    window.history.replaceState({}, "", url);
+                    const firstRoom = locations.find(
+                      (loc) => loc.kind === "room" && visibleIds.has(loc.id),
+                    );
+                    setWizardState({
+                      device: target,
+                      initialPlacementMode: "map",
+                      defaultRoomId: firstRoom?.id ?? null,
+                    });
+                  }}
+                  className="px-2 py-0.5 rounded bg-blue-700 border border-blue-700 text-white text-[11px] font-bold cursor-pointer hover:bg-blue-800"
+                >
+                  Buka form langsung
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlacingStockDevice(null);
+                    const url = new URL(window.location.href);
+                    url.searchParams.delete("placeStock");
+                    window.history.replaceState({}, "", url);
+                  }}
+                  className="px-2 py-0.5 rounded bg-white border border-[#9dc7e3] text-navy-900 text-[11px] font-bold cursor-pointer hover:bg-blue-100"
+                >
+                  Batal
+                </button>
+              </div>
+            </div>
+          )}
+
           {addingDevice && hasFloorMap && (
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-blue-50 border-b border-[#c6e0ef] text-blue-700 text-[12px] font-bold shrink-0">
               <span>
-                Klik ruangan pada peta untuk menambahkan perangkat baru langsung di titik tersebut.
+                Klik ruangan pada peta untuk memasang stok atau menambahkan perangkat di titik tersebut.
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -1106,7 +1169,11 @@ export default function ProblemLocatorPage() {
                     const firstRoom = locations.find(
                       (loc) => loc.kind === "room" && visibleIds.has(loc.id),
                     );
-                    setWizardState({device: null, defaultRoomId: firstRoom?.id ?? null});
+                    setWizardState({
+                      device: null,
+                      defaultRoomId: firstRoom?.id ?? null,
+                      allowStockPick: true,
+                    });
                   }}
                   className="px-2 py-0.5 rounded bg-blue-700 border border-blue-700 text-white text-[11px] font-bold cursor-pointer hover:bg-blue-800"
                 >
@@ -1224,7 +1291,7 @@ export default function ProblemLocatorPage() {
                   locationHealthById={locationHealthById}
                   selectedDeviceId={selectedDevice?.id ?? null}
                   placingCount={placingIds.length}
-                  addingDevice={addingDevice}
+                  addingDevice={addingDevice || Boolean(placingStockDevice)}
                   isAdmin={user?.role === "admin" && editMode}
                   showConnections={showConnections}
                   zoom={zoom}
@@ -1234,9 +1301,27 @@ export default function ProblemLocatorPage() {
                   onToggleConnections={() => setShowConnections((value) => !value)}
                   onPlace={(x, y) => void place(x, y)}
                   onAddDeviceAt={(x, y, roomLocationId) => {
+                    if (placingStockDevice) {
+                      const target = placingStockDevice;
+                      setPlacingStockDevice(null);
+                      const url = new URL(window.location.href);
+                      url.searchParams.delete("placeStock");
+                      window.history.replaceState({}, "", url);
+                      setWizardState({
+                        device: target,
+                        initialPlacementMode: "map",
+                        defaultRoomId: roomLocationId,
+                        defaultCoords: {
+                          x: Number(x.toFixed(2)),
+                          y: Number(y.toFixed(2)),
+                        },
+                      });
+                      return;
+                    }
                     setAddingDevice(false);
                     setWizardState({
                       device: null,
+                      allowStockPick: true,
                       defaultRoomId: roomLocationId,
                       defaultCoords: {
                         x: Number(x.toFixed(2)),
@@ -1693,6 +1778,8 @@ export default function ProblemLocatorPage() {
           allDevices={devices}
           defaultRoomId={wizardState.defaultRoomId}
           defaultCoords={wizardState.defaultCoords}
+          initialPlacementMode={wizardState.initialPlacementMode}
+          allowStockPick={wizardState.allowStockPick}
           onClose={() => setWizardState(null)}
           onSaved={async (text, saved) => {
             setWizardState(null);
