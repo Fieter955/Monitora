@@ -31,6 +31,7 @@ import {
 } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { useMonitoraDataRefresh } from "@/lib/events";
 import { locationPathForId } from "@/lib/location-map";
 import type { Device, Location, SystemCapabilities, User } from "@/lib/types";
 
@@ -114,6 +115,10 @@ export default function DevicesPage() {
       setRefreshing(false);
     }
   }, []);
+
+  useMonitoraDataRefresh(() => {
+    void load(true);
+  });
 
   useEffect(() => {
     const initial = window.setTimeout(() => void load(), 0);

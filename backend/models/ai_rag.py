@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
@@ -45,7 +45,7 @@ class EmbeddingVector(TypeDecorator):
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class RagDocument(Base):
@@ -132,6 +132,50 @@ class ChatMessage(Base):
     role: Mapped[str] = mapped_column(String(20), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     sources_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    tool_steps_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    charts_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
     session: Mapped[ChatSession] = relationship(back_populates="messages")
+    pending_actions: Mapped[list["AiPendingAction"]] = relationship(
+        back_populates="message",
+        cascade="all, delete-orphan",
+        order_by="AiPendingAction.id",
+    )
+
+
+class AiPendingAction(Base):
+    """Draf aksi CRUD Website/Perangkat dari Agent AI yang menunggu konfirmasi Admin."""
+
+    __tablename__ = "ai_pending_actions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("chat_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    message_id: Mapped[int | None] = mapped_column(
+        ForeignKey("chat_messages.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    action_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    target_category: Mapped[str] = mapped_column(String(32), nullable=False)
+    target_device_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    target_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    summary_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
+    result_detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+    message: Mapped[ChatMessage | None] = relationship(back_populates="pending_actions")

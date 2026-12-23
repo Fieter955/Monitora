@@ -5,7 +5,10 @@ import {useRouter, useSearchParams} from "next/navigation";
 import {Suspense, useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {AlertGuideModal} from "@/components/alerts/alert-guide-modal";
 import {AlertValidationModal} from "@/components/alerts/alert-validation-modal";
+import {AutoTriageBanner} from "@/components/alerts/auto-triage-banner";
+import {IncidentHistoryPanel} from "@/components/alerts/incident-history-panel";
 import {PlaybookCatalog} from "@/components/alerts/playbook-catalog";
+import {PostmortemModal} from "@/components/alerts/postmortem-modal";
 import {PageHeader} from "@/components/app-shell";
 import {Icon} from "@/components/icons";
 import {EmptyState, StatusBadge} from "@/components/status";
@@ -27,16 +30,19 @@ import {
 } from "@/components/ui";
 import {ApiError, api} from "@/lib/api";
 import {cn} from "@/lib/cn";
+import {openMonitoraAssistant, useMonitoraDataRefresh} from "@/lib/events";
 import type {
   AlertItem,
   AlertProblemType,
   AlertValidationItem,
+  AutoTriageSnapshot,
   Device,
   DeviceHealth,
+  RootCauseCategory,
   User,
 } from "@/lib/types";
 
-type AlertPageTab = "active" | "playbooks" | "validations";
+type AlertPageTab = "active" | "playbooks" | "validations" | "history";
 
 function AlertsContent() {
   const router = useRouter();
@@ -49,6 +55,16 @@ function AlertsContent() {
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [playbooks, setPlaybooks] = useState<AlertProblemType[]>([]);
   const [validations, setValidations] = useState<AlertValidationItem[]>([]);
+  const [triage, setTriage] = useState<AutoTriageSnapshot | null>(null);
+  const [refreshingTriage, setRefreshingTriage] = useState(false);
+  const [historyRefreshSeq, setHistoryRefreshSeq] = useState(0);
+  const [postmortemTarget, setPostmortemTarget] = useState<{
+    incidentId: number;
+    title: string;
+    locationPath?: string;
+    rootCauseCategory?: RootCauseCategory | string;
+    resolutionNotes?: string;
+  } | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [focusedContext, setFocusedContext] = useState<{
     deviceId: number;
@@ -78,7 +94,7 @@ function AlertsContent() {
       const meData = await api<User>("/auth/me").catch(() => null);
       if (meData) setUser(meData);
       const adminMode = meData?.role === "admin";
-      const [alertData, playbookData, validationData] = await Promise.all([
+      const [alertData, playbookData, validationData, triageData] = await Promise.all([
         api<AlertItem[]>("/monitoring/alerts"),
         api<AlertProblemType[]>(
           adminMode ? "/alerts/playbooks?include_inactive=true" : "/alerts/playbooks",
@@ -86,10 +102,14 @@ function AlertsContent() {
         adminMode
           ? api<AlertValidationItem[]>("/monitoring/alerts/validations").catch(() => [])
           : Promise.resolve([]),
+        adminMode
+          ? api<AutoTriageSnapshot>("/ai/triage/active").catch(() => null)
+          : Promise.resolve(null),
       ]);
       setAlerts(alertData);
       setPlaybooks(playbookData);
       setValidations(validationData);
+      setTriage(triageData);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -112,6 +132,22 @@ function AlertsContent() {
       window.clearInterval(timer);
     };
   }, [load]);
+
+  useMonitoraDataRefresh(() => {
+    void load(true);
+    setHistoryRefreshSeq((prev) => prev + 1);
+  });
+
+  const handleRefreshTriage = useCallback(async () => {
+    setRefreshingTriage(true);
+    try {
+      const fresh = await api<AutoTriageSnapshot>("/ai/triage/refresh", {method: "POST"});
+      setTriage(fresh);
+      setHistoryRefreshSeq((prev) => prev + 1);
+    } finally {
+      setRefreshingTriage(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (focusedDeviceId == null) return;
@@ -233,10 +269,38 @@ function AlertsContent() {
             </span>
           </button>
         )}
+
+        {isAdmin && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "history"}
+            className={tabItemClasses(activeTab === "history")}
+            onClick={() => setActiveTab("history")}
+          >
+            Riwayat Insiden
+          </button>
+        )}
       </div>
 
       {activeTab === "active" && (
         <>
+          {isAdmin && triage && triage.incidents.length > 0 && (
+            <AutoTriageBanner
+              snapshot={triage}
+              refreshing={refreshingTriage}
+              onRefresh={() => void handleRefreshTriage()}
+              onOpenPostmortem={(card) =>
+                setPostmortemTarget({
+                  incidentId: card.incident_id,
+                  title: card.title,
+                  locationPath: card.location_path,
+                  rootCauseCategory: card.root_cause_category,
+                  resolutionNotes: card.resolution_notes,
+                })
+              }
+            />
+          )}
           {focusedDeviceId != null && !loading && !hasFocusedAlert && (
             <section
               className="mb-5 p-4 rounded-card border-2 border-[#efbdb8] bg-danger-bg/45 shadow-card grid gap-3"
@@ -295,15 +359,34 @@ function AlertsContent() {
                   Aturan dievaluasi Prometheus setiap 15 detik
                 </p>
               </div>
-              {focusedDeviceId != null && (
-                <button
-                  type="button"
-                  className={buttonClasses({size: "sm"})}
-                  onClick={() => router.replace("/alert", {scroll: false})}
-                >
-                  Reset sorotan ({focusedLabel})
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {isAdmin && orderedAlerts.length >= 2 && (
+                  <button
+                    type="button"
+                    className={buttonClasses({size: "sm", variant: "primary"})}
+                    onClick={() =>
+                      openMonitoraAssistant({
+                        newSession: true,
+                        context: {page: "/alert"},
+                        prompt:
+                          "Analisis akar masalah (RCA) dari seluruh alert aktif saat ini. Kelompokkan mana yang merupakan akar masalah utama dan mana yang merupakan dampak hilir, lengkap dengan lokasi ruangan dan urutan perbaikan.",
+                      })
+                    }
+                  >
+                    <Icon name="sparkles" className="w-3.5 h-3.5" />
+                    Analisis Akar Masalah (AI)
+                  </button>
+                )}
+                {focusedDeviceId != null && (
+                  <button
+                    type="button"
+                    className={buttonClasses({size: "sm"})}
+                    onClick={() => router.replace("/alert", {scroll: false})}
+                  >
+                    Reset sorotan ({focusedLabel})
+                  </button>
+                )}
+              </div>
             </div>
 
             {loading ? (
@@ -421,6 +504,32 @@ function AlertsContent() {
                           </td>
                           <td className={tdClasses}>
                             <div className="flex justify-end gap-2 flex-wrap">
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  className={buttonClasses(
+                                    {size: "sm"},
+                                    "border-blue-600/30 text-blue-700 bg-blue-50/70 hover:bg-blue-50",
+                                  )}
+                                  onClick={() =>
+                                    openMonitoraAssistant({
+                                      newSession: true,
+                                      context: {
+                                        page: "/alert",
+                                        device_id: alert.device_id,
+                                        device_name: targetTitle ?? alert.instance,
+                                        alert_code: alert.alert_code,
+                                        alert_name: alert.name,
+                                        alert_summary: alert.summary,
+                                      },
+                                      prompt: `Diagnosa alert "${alert.name}" (kode: ${alert.alert_code || "-"}) pada "${targetTitle ?? alert.instance}". Jalankan analisis RCA topologi dan uji koneksi live (live probe), lalu berikan langkah perbaikan paling tepat.`,
+                                    })
+                                  }
+                                >
+                                  <Icon name="sparkles" className="w-3.5 h-3.5" />
+                                  Diagnosa AI
+                                </button>
+                              )}
                               {isAdmin && alert.requires_human_validation && (
                                 <button
                                   type="button"
@@ -589,6 +698,21 @@ function AlertsContent() {
         </section>
       )}
 
+      {activeTab === "history" && isAdmin && (
+        <IncidentHistoryPanel
+          refreshSignal={historyRefreshSeq}
+          onEditPostmortem={(item) =>
+            setPostmortemTarget({
+              incidentId: item.id,
+              title: item.title,
+              locationPath: item.location_path,
+              rootCauseCategory: item.root_cause_category,
+              resolutionNotes: item.resolution_notes,
+            })
+          }
+        />
+      )}
+
       <AlertGuideModal
         alert={guideAlert}
         playbooks={playbooks}
@@ -601,6 +725,16 @@ function AlertsContent() {
         alert={validateAlertTarget}
         onClose={() => setValidateAlertTarget(null)}
         onValidated={() => void load(true)}
+      />
+
+      <PostmortemModal
+        key={postmortemTarget?.incidentId ?? "closed"}
+        target={postmortemTarget}
+        onClose={() => setPostmortemTarget(null)}
+        onSaved={() => {
+          setHistoryRefreshSeq((prev) => prev + 1);
+          void load(true);
+        }}
       />
     </>
   );

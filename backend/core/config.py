@@ -44,6 +44,15 @@ class Settings(BaseSettings):
     external_http_timeout: float = 60.0
     openrouter_max_keepalive_connections: int = 20
 
+    snmp_exporter_url: str = "http://snmp-exporter:9116"
+    monitora_server_ip: str = ""
+    ai_auto_triage_enabled: bool = True
+    ai_telegram_enabled: bool = False
+    telegram_bot_token: str = ""
+    telegram_bot_token_file: str = "/run/secrets/telegram_bot_token"
+    telegram_chat_id: str = ""
+    ai_telegram_cooldown_minutes: int = 15
+
     @property
     def allowed_host_list(self) -> list[str]:
         return [item.strip() for item in self.allowed_hosts.split(",") if item.strip()]

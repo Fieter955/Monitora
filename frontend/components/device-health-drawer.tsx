@@ -3,6 +3,7 @@
 import Link from "next/link";
 import {useEffect, useState} from "react";
 import {UPlotChart} from "@/components/charts/uplot-chart";
+import {SetupDoctorModal} from "@/components/perangkat/setup-doctor-modal";
 import {
   DrawerScrim,
   buttonClasses,
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui";
 import {api, formatBits} from "@/lib/api";
 import {cn} from "@/lib/cn";
+import {openMonitoraAssistant} from "@/lib/events";
 import {hypervisorPlatformLabel} from "@/lib/hypervisor-groups";
 import type {Device, DeviceHealth, DeviceMetric, MonitoringSummary, NetworkPort} from "@/lib/types";
 import {useLiveTelemetry} from "@/lib/use-live-telemetry";
@@ -34,17 +36,20 @@ const healthLabels = {
 export function DeviceHealthDrawer({
   device,
   allDevices = [],
+  isAdmin = true,
   onSelectDevice,
   onClose,
 }: {
   device: Device | null;
   allDevices?: Device[];
+  isAdmin?: boolean;
   onSelectDevice?: (device: Device) => void;
   onClose: () => void;
 }) {
   const [health, setHealth] = useState<DeviceHealth | null>(null);
   const [hostMetric, setHostMetric] = useState<DeviceMetric | null>(null);
   const [advanced, setAdvanced] = useState(false);
+  const [doctorOpen, setDoctorOpen] = useState(false);
 
   const telemetryEndpoint =
     device && device.prometheus_job !== "none"
@@ -62,6 +67,7 @@ export function DeviceHealthDrawer({
       setHealth(null);
       setHostMetric(null);
       setAdvanced(false);
+      setDoctorOpen(false);
       if (device) {
         void api<DeviceHealth>(`/devices/${device.id}/health`).then(setHealth);
         if (device.kind === "hypervisor") {
@@ -78,6 +84,13 @@ export function DeviceHealthDrawer({
 
   if (!device) return null;
   const status = health?.status ?? "unknown";
+  const hasSetupWarning =
+    status === "unknown" ||
+    Boolean(
+      health?.issues.some((item) =>
+        ["monitoring_data_stale", "monitoring_unavailable"].includes(item.code),
+      ),
+    );
   const telemetryUrl = getTelemetryDeviceUrl(device);
   const hostedVms =
     device.kind === "hypervisor"
@@ -114,7 +127,7 @@ export function DeviceHealthDrawer({
             <small className="text-ink-500 text-[12px] tabular-nums">
               Terakhir diperiksa: {formatDate(health?.checked_at)}
             </small>
-            <div className="mt-4">
+            <div className="mt-4 flex flex-wrap items-center gap-2">
               <Link
                 className={buttonClasses({variant: "primary"})}
                 href={telemetryUrl}
@@ -123,6 +136,47 @@ export function DeviceHealthDrawer({
                 <Icon name="telemetry" />
                 <span>Buka Analisis Lengkap</span>
               </Link>
+              {isAdmin && (
+                <button
+                  type="button"
+                  className={buttonClasses(
+                    {variant: "default"},
+                    hasSetupWarning
+                      ? "border-warning/45 text-warning bg-warning-bg/80 hover:bg-warning-bg"
+                      : "border-line-strong text-ink-800 bg-surface hover:bg-surface-subtle",
+                  )}
+                  onClick={() => setDoctorOpen(true)}
+                >
+                  <Icon name="check" className="w-4 h-4" />
+                  <span>Diagnosa Setup &amp; SNMP</span>
+                </button>
+              )}
+              {isAdmin && (
+                <button
+                  type="button"
+                  className={buttonClasses(
+                    {variant: "default"},
+                    "border-blue-600/35 text-blue-700 bg-surface hover:bg-blue-50/70",
+                  )}
+                  onClick={() => {
+                    const target = device;
+                    onClose();
+                    openMonitoraAssistant({
+                      newSession: true,
+                      context: {
+                        page: "/perangkat",
+                        device_id: target.id,
+                        device_name: target.web_name || target.name,
+                        location_name: target.location || undefined,
+                      },
+                      prompt: `Diagnosa kondisi "${target.web_name || target.name}". Jalankan uji koneksi live (live probe), cek jalur topologi hulu-hilir, dan tampilkan analisis bila ada anomali.`,
+                    });
+                  }}
+                >
+                  <Icon name="sparkles" className="w-4 h-4" />
+                  <span>Diagnosa &amp; Uji Live (AI)</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -362,6 +416,13 @@ export function DeviceHealthDrawer({
           </section>
         </div>
       </aside>
+      {doctorOpen && (
+        <SetupDoctorModal
+          device={device}
+          onClose={() => setDoctorOpen(false)}
+          onCloseParentDrawer={onClose}
+        />
+      )}
     </>
   );
 }

@@ -18,6 +18,7 @@ import {
   segmentedTrackClasses,
 } from "@/components/ui";
 import {cn} from "@/lib/cn";
+import {openMonitoraAssistant} from "@/lib/events";
 import {
   FULL_WIDTH_PANELS,
   LOAD_BADGE_MAP,
@@ -82,6 +83,30 @@ export function ServiceDetailView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {isAdmin && (
+            <button
+              type="button"
+              className={buttonClasses(
+                {size: "sm"},
+                "border-blue-600/30 text-blue-700 bg-blue-50/70 hover:bg-blue-50",
+              )}
+              onClick={() => {
+                const label = serviceCard?.service_name || fallbackTitle || `Website #${deviceId}`;
+                openMonitoraAssistant({
+                  newSession: true,
+                  context: {
+                    page: "/website",
+                    device_id: deviceId,
+                    device_name: label,
+                  },
+                  prompt: `Diagnosa layanan website "${label}". Jalankan uji koneksi live (ping, exporter, HTTP/SSL) serta analisis grafik CPU, RAM, dan latensinya dalam ${rangeKey} terakhir.`,
+                });
+              }}
+            >
+              <Icon name="sparkles" className="w-3.5 h-3.5" />
+              Diagnosa AI
+            </button>
+          )}
           <div className={segmentedTrackClasses} role="group" aria-label="Rentang waktu">
             {RANGE_OPTIONS.map((opt) => (
               <button

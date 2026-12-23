@@ -1,6 +1,9 @@
 "use client";
 
-import {useEffect, useRef, useState} from "react";
+import {useCallback, useEffect, useRef, useState} from "react";
+import {AssistantActionCard} from "@/components/ai/assistant-action-card";
+import {AssistantMiniChartCard} from "@/components/ai/assistant-mini-chart-card";
+import {AssistantToolSteps} from "@/components/ai/assistant-tool-steps";
 import {MarkdownContent} from "@/components/ai/markdown-content";
 import {Icon} from "@/components/icons";
 import {panelClasses} from "@/components/ui";
@@ -10,6 +13,8 @@ import type {
   AiChatAskResponse,
   AiChatMessage,
   AiChatSessionDetail,
+  AiPageContext,
+  AiPendingAction,
   AiSourceChunk,
 } from "@/lib/types";
 
@@ -17,37 +22,41 @@ const QUICK_PROMPTS = [
   {
     icon: "alerts" as const,
     accent: "bg-warning-bg text-warning border-warning/20",
-    title: "Ada masalah apa sekarang?",
-    subtitle: "Lihat gangguan aktif dan langkah penanganannya",
-    prompt: "Apa yang harus dilakukan terhadap alert aktif saat ini?",
+    title: "Analisis akar masalah (RCA)",
+    subtitle: "Kelompokkan gangguan hulu vs dampak hilir",
+    prompt:
+      "Analisis akar masalah (RCA) dari seluruh alert dan gangguan aktif saat ini beserta lokasi ruangan, riwayat insiden serupa, dan urutan perbaikannya.",
   },
   {
-    icon: "globe" as const,
-    accent: "bg-success-bg text-success border-success/20",
-    title: "Apakah jaringan aman?",
-    subtitle: "Cek kondisi perangkat dan website saat ini",
-    prompt: "Bagaimana kondisi perangkat dan website saat ini?",
-  },
-  {
-    icon: "info" as const,
-    accent: "bg-blue-50 text-blue-700 border-blue-600/20",
-    title: "Cara membaca peringatan",
-    subtitle: "Pahami arti peringatan dan cara menindaklanjutinya",
-    prompt: "Jelaskan fitur Alert & Panduan Penyelesaian (Apa, Gimana, Kenapa)",
-  },
-  {
-    icon: "sparkles" as const,
+    icon: "topology" as const,
     accent: "bg-blue-100/70 text-navy-800 border-navy-800/15",
-    title: "Apa saja fitur Monitora?",
-    subtitle: "Kenali fungsi utama yang tersedia di aplikasi",
-    prompt: "Jelaskan semua fitur utama yang ada di Monitora (Apa, Gimana, Kenapa)",
+    title: "Diagnosa setup SNMP & exporter",
+    subtitle: "Audit 5 lapis perangkat Unknown / No Data",
+    prompt:
+      "Cek daftar perangkat yang sedang bermasalah atau belum terbaca datanya, lalu jalankan diagnose_monitoring_setup untuk menemukan penyebab & perintah perbaikannya.",
+  },
+  {
+    icon: "telemetry" as const,
+    accent: "bg-blue-50 text-blue-700 border-blue-600/20",
+    title: "Riwayat insiden & solusi",
+    subtitle: "Perangkat sering gangguan, MTTR, & Post-Mortem",
+    prompt:
+      "Telusuri riwayat insiden 30 hari terakhir (search_incident_history), sebutkan perangkat yang paling sering bermasalah, rata-rata waktu pulih, dan catatan solusinya.",
+  },
+  {
+    icon: "reports" as const,
+    accent: "bg-success-bg text-success border-success/20",
+    title: "Buat laporan piket",
+    subtitle: "Ringkasan 24 jam siap salin ke WA / Telegram",
+    prompt:
+      "Buatkan Laporan Piket Harian (24 jam terakhir) yang ringkas dan siap disalin ke WhatsApp/Telegram termasuk status ISP, akar masalah, performa website, dan stok cadangan.",
   },
 ];
 
 const LOADING_PHRASES = [
-  "Memeriksa kondisi jaringan…",
-  "Membaca panduan & SOP…",
-  "Menyusun jawaban untuk Anda…",
+  "Melacak akar masalah & topologi jaringan…",
+  "Menjalankan diagnosa live & membaca grafik…",
+  "Menyusun analisis dan tindakan untuk Anda…",
 ];
 
 export interface LiveNetworkStatus {
@@ -56,12 +65,46 @@ export interface LiveNetworkStatus {
   totalDevices: number;
 }
 
+export interface AssistantPendingTrigger {
+  id: number;
+  prompt: string;
+  context?: AiPageContext;
+}
+
 interface AssistantChatPanelProps {
   sessionId: number | null;
   onSessionCreated?: (sessionId: number, title: string) => void;
   compact?: boolean;
   userName?: string;
   liveStatus?: LiveNetworkStatus | null;
+  pageContext?: AiPageContext | null;
+  hasCustomContext?: boolean;
+  onClearContext?: () => void;
+  pendingTrigger?: AssistantPendingTrigger | null;
+  onTriggerConsumed?: (triggerId: number) => void;
+}
+
+function serializePageContext(ctx?: AiPageContext | null): AiPageContext | undefined {
+  if (!ctx) return undefined;
+  const cleaned: AiPageContext = {page: (ctx.page || "").trim()};
+  if (ctx.device_id != null && ctx.device_id > 0) cleaned.device_id = ctx.device_id;
+  if (ctx.device_name?.trim()) cleaned.device_name = ctx.device_name.trim();
+  if (ctx.alert_code?.trim()) cleaned.alert_code = ctx.alert_code.trim();
+  if (ctx.alert_name?.trim()) cleaned.alert_name = ctx.alert_name.trim();
+  if (ctx.alert_summary?.trim()) cleaned.alert_summary = ctx.alert_summary.trim();
+  if (ctx.location_name?.trim()) cleaned.location_name = ctx.location_name.trim();
+  if (
+    !cleaned.page &&
+    !cleaned.device_id &&
+    !cleaned.device_name &&
+    !cleaned.alert_code &&
+    !cleaned.alert_name &&
+    !cleaned.alert_summary &&
+    !cleaned.location_name
+  ) {
+    return undefined;
+  }
+  return cleaned;
 }
 
 function TypewriterMarkdown({
@@ -123,6 +166,11 @@ export function AssistantChatPanel({
   compact = false,
   userName,
   liveStatus,
+  pageContext,
+  hasCustomContext = false,
+  onClearContext,
+  pendingTrigger,
+  onTriggerConsumed,
 }: AssistantChatPanelProps) {
   const [messages, setMessages] = useState<AiChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -136,6 +184,12 @@ export function AssistantChatPanel({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const tempIdRef = useRef(-1);
+  const consumedTriggerIdsRef = useRef<Set<number>>(new Set());
+  const sendingRef = useRef(false);
+
+  useEffect(() => {
+    sendingRef.current = sending;
+  }, [sending]);
 
   useEffect(() => {
     if (sessionId == null) return;
@@ -192,59 +246,81 @@ export function AssistantChatPanel({
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
   }
 
-  async function submitQuestion(rawQuestion: string) {
-    const question = rawQuestion.trim();
-    if (!question || sending) return;
+  const submitQuestion = useCallback(
+    async (rawQuestion: string, overrideContext?: AiPageContext | null) => {
+      const question = rawQuestion.trim();
+      if (!question || sendingRef.current) return;
 
-    const tempId = tempIdRef.current;
-    tempIdRef.current -= 1;
-    const optimisticUserMsg: AiChatMessage = {
-      id: tempId,
-      role: "user",
-      content: question,
-      sources: [],
-      created_at: "",
-    };
-
-    setMessages((prev) => [...prev, optimisticUserMsg]);
-    setInput("");
-    if (textareaRef.current) {
-      textareaRef.current.style.height = "auto";
-    }
-    setError(null);
-    setLoadingPhraseIdx(0);
-    setSending(true);
-
-    try {
-      const response = await api<AiChatAskResponse>("/ai/chat/ask", {
-        method: "POST",
-        body: JSON.stringify({
-          question,
-          session_id: sessionId,
-        }),
-      });
-      const assistantMsg: AiChatMessage = {
-        id: response.message_id,
-        role: "assistant",
-        content: response.answer,
-        sources: response.sources,
-        created_at: new Date().toISOString(),
+      const tempId = tempIdRef.current;
+      tempIdRef.current -= 1;
+      const optimisticUserMsg: AiChatMessage = {
+        id: tempId,
+        role: "user",
+        content: question,
+        sources: [],
+        created_at: "",
       };
-      setAnimatedMessageId(response.message_id);
-      setMessages((prev) => [...prev, assistantMsg]);
-      if (sessionId == null && onSessionCreated) {
-        onSessionCreated(response.session_id, response.session_title);
+
+      setMessages((prev) => [...prev, optimisticUserMsg]);
+      setInput("");
+      if (textareaRef.current) {
+        textareaRef.current.style.height = "auto";
       }
-    } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "Maaf, asisten sedang tidak dapat dihubungi. Coba kirim ulang sebentar lagi.",
-      );
-    } finally {
-      setSending(false);
-    }
-  }
+      setError(null);
+      setLoadingPhraseIdx(0);
+      sendingRef.current = true;
+      setSending(true);
+
+      const serializedContext = serializePageContext(overrideContext ?? pageContext);
+
+      try {
+        const response = await api<AiChatAskResponse>("/ai/chat/ask", {
+          method: "POST",
+          body: JSON.stringify({
+            question,
+            session_id: sessionId,
+            ...(serializedContext ? {page_context: serializedContext} : {}),
+          }),
+        });
+        const assistantMsg: AiChatMessage = {
+          id: response.message_id,
+          role: "assistant",
+          content: response.answer,
+          sources: response.sources,
+          tool_steps: response.tool_steps ?? [],
+          charts: response.charts ?? [],
+          pending_actions: response.pending_actions ?? [],
+          created_at: new Date().toISOString(),
+        };
+        setAnimatedMessageId(response.message_id);
+        setMessages((prev) => [...prev, assistantMsg]);
+        if (sessionId == null && onSessionCreated) {
+          onSessionCreated(response.session_id, response.session_title);
+        }
+      } catch (err) {
+        setError(
+          err instanceof ApiError
+            ? err.message
+            : "Maaf, asisten sedang tidak dapat dihubungi. Coba kirim ulang sebentar lagi.",
+        );
+      } finally {
+        sendingRef.current = false;
+        setSending(false);
+      }
+    },
+    [onSessionCreated, pageContext, sessionId],
+  );
+
+  useEffect(() => {
+    if (!pendingTrigger || loadingHistory) return;
+    if (consumedTriggerIdsRef.current.has(pendingTrigger.id)) return;
+    consumedTriggerIdsRef.current.add(pendingTrigger.id);
+    const timer = window.setTimeout(() => {
+      onTriggerConsumed?.(pendingTrigger.id);
+      void submitQuestion(pendingTrigger.prompt, pendingTrigger.context);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadingHistory, onTriggerConsumed, pendingTrigger, submitQuestion]);
 
   function handleFormSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -262,6 +338,20 @@ export function AssistantChatPanel({
     setExpandedSources((prev) => ({...prev, [key]: !prev[key]}));
   }
 
+  function handleActionUpdated(messageId: number, updated: AiPendingAction) {
+    setMessages((prev) =>
+      prev.map((item) => {
+        if (item.id !== messageId || !item.pending_actions) return item;
+        return {
+          ...item,
+          pending_actions: item.pending_actions.map((act) =>
+            act.id === updated.id ? updated : act,
+          ),
+        };
+      }),
+    );
+  }
+
   async function handleCopyAnswer(messageId: number, text: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -273,6 +363,16 @@ export function AssistantChatPanel({
   }
 
   const firstName = userName?.trim().split(/\s+/)[0] || "";
+
+  const contextParts: string[] = [];
+  if (pageContext?.page) contextParts.push(pageContext.page);
+  if (pageContext?.device_name) contextParts.push(pageContext.device_name);
+  else if (pageContext?.device_id) contextParts.push(`ID #${pageContext.device_id}`);
+  if (pageContext?.alert_code) contextParts.push(pageContext.alert_code);
+  else if (pageContext?.alert_name) contextParts.push(pageContext.alert_name);
+  const showContextChip =
+    Boolean(pageContext?.device_name || pageContext?.device_id || pageContext?.alert_code || pageContext?.alert_name || pageContext?.location_name) &&
+    contextParts.length > 0;
 
   return (
     <div
@@ -504,6 +604,10 @@ export function AssistantChatPanel({
                     <Icon name="sparkles" className="w-4 h-4" />
                   </span>
                   <div className="flex-1 min-w-0 max-w-[72ch] space-y-2.5">
+                    {msg.tool_steps && msg.tool_steps.length > 0 && (
+                      <AssistantToolSteps steps={msg.tool_steps} />
+                    )}
+
                     <div className="rounded-2xl rounded-tl-sm border border-line bg-surface px-4.5 py-3.5 shadow-[var(--shadow-card)]">
                       <TypewriterMarkdown
                         content={msg.content}
@@ -530,6 +634,30 @@ export function AssistantChatPanel({
                         </button>
                       </div>
                     </div>
+
+                    {msg.charts && msg.charts.length > 0 && (
+                      <div className="space-y-2.5">
+                        {msg.charts.map((chart) => (
+                          <AssistantMiniChartCard
+                            key={chart.id}
+                            chart={chart}
+                            syncKey={`ai-chart-${msg.id}`}
+                          />
+                        ))}
+                      </div>
+                    )}
+
+                    {msg.pending_actions && msg.pending_actions.length > 0 && (
+                      <div className="space-y-2.5">
+                        {msg.pending_actions.map((action) => (
+                          <AssistantActionCard
+                            key={action.id}
+                            action={action}
+                            onUpdated={(updated) => handleActionUpdated(msg.id, updated)}
+                          />
+                        ))}
+                      </div>
+                    )}
 
                     {hasSources && (
                       <div className="space-y-2">
@@ -640,6 +768,23 @@ export function AssistantChatPanel({
         )}
       >
         <div className={cn("mx-auto", compact ? "w-full" : "max-w-[760px]")}>
+          {showContextChip && (
+            <div className="mb-1.5 px-1 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-600/20 text-[11px] font-medium text-blue-700 max-w-full truncate">
+                <Icon name="sparkles" className="w-3 h-3 shrink-0" />
+                <span className="truncate">Konteks: {contextParts.join(" · ")}</span>
+              </span>
+              {hasCustomContext && onClearContext && (
+                <button
+                  type="button"
+                  onClick={onClearContext}
+                  className="text-[11px] text-ink-500 hover:text-ink-900 bg-transparent border-0 p-0 cursor-pointer shrink-0"
+                >
+                  Hapus konteks
+                </button>
+              )}
+            </div>
+          )}
           <div className="flex items-end gap-2 rounded-2xl border border-line-strong bg-surface p-2 pl-3.5 shadow-[0_6px_24px_rgba(8,36,61,0.08)] focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-100 transition-all">
             <textarea
               ref={textareaRef}

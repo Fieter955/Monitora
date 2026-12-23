@@ -555,11 +555,79 @@ export interface AiSourceChunk {
   source_kind: string;
 }
 
+export type AiToolStepStatus = "completed" | "proposed" | "failed";
+export type AiActionKind = "create" | "update" | "delete";
+export type AiTargetCategory = "web" | "device" | "playbook" | "incident";
+export type AiPendingActionStatus = "pending" | "approved" | "cancelled" | "failed" | "expired";
+
+export interface AiPageContext {
+  page: string;
+  device_id?: number | null;
+  device_name?: string | null;
+  alert_code?: string | null;
+  alert_name?: string | null;
+  alert_summary?: string | null;
+  location_name?: string | null;
+}
+
+export interface AiToolStep {
+  tool_name: string;
+  label: string;
+  status: AiToolStepStatus;
+  summary: string;
+}
+
+export interface AiChartArtifact {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: TelemetryCategory;
+  range_key: TelemetryRangeKey;
+  device_id: number | null;
+  device_name: string | null;
+  link_href: string;
+  panel: TelemetryPanel;
+}
+
+export interface AiActionDiffItem {
+  field: string;
+  label: string;
+  before: string | null;
+  after: string | null;
+}
+
+export interface AiPendingAction {
+  id: number;
+  action_kind: AiActionKind;
+  target_category: AiTargetCategory;
+  target_device_id: number | null;
+  target_name: string;
+  title: string;
+  summary_items: AiActionDiffItem[];
+  impact_warnings: string[];
+  status: AiPendingActionStatus;
+  result_detail: string;
+  expires_at: string;
+  decided_at: string | null;
+  created_at: string;
+}
+
+export interface AiActionDecisionResponse {
+  action: AiPendingAction;
+  mutated: boolean;
+  entity: AiTargetCategory;
+  operation: AiActionKind;
+  device_id: number | null;
+}
+
 export interface AiChatMessage {
   id: number;
   role: "user" | "assistant" | string;
   content: string;
   sources: AiSourceChunk[];
+  tool_steps?: AiToolStep[];
+  charts?: AiChartArtifact[];
+  pending_actions?: AiPendingAction[];
   created_at: string;
 }
 
@@ -579,6 +647,9 @@ export interface AiChatAskResponse {
   session_title: string;
   answer: string;
   sources: AiSourceChunk[];
+  tool_steps?: AiToolStep[];
+  charts?: AiChartArtifact[];
+  pending_actions?: AiPendingAction[];
   message_id: number;
 }
 
@@ -590,4 +661,142 @@ export interface AiRagDocument {
   chunk_count: number;
   created_at: string;
   updated_at: string;
+}
+
+export type RootCauseCategory =
+  | ""
+  | "power"
+  | "cable_port"
+  | "isp_wan"
+  | "config_auth"
+  | "hardware_fault"
+  | "software_load"
+  | "planned_maintenance"
+  | "false_positive";
+
+export interface PastIncidentMatch {
+  incident_id: number;
+  title: string;
+  started_at: string;
+  resolved_at: string | null;
+  duration_seconds: number | null;
+  root_cause_category: RootCauseCategory | string;
+  resolution_notes: string;
+  resolved_by_username: string;
+  match_reason: string;
+}
+
+export interface StockReplacementHint {
+  available_count: number;
+  sufficient_ports: boolean;
+  candidate_names: string[];
+  note: string;
+}
+
+export interface TriageIncidentCard {
+  incident_id: number;
+  fingerprint: string;
+  status: "open" | "resolved";
+  severity: "critical" | "warning";
+  title: string;
+  root_device_id: number | null;
+  root_device_name: string;
+  root_device_kind: string;
+  location_path: string;
+  uplink_summary: string;
+  alert_codes: string[];
+  downstream_count: number;
+  affected_rooms: string[];
+  downstream_names: string[];
+  triage_verdict: string;
+  probe_checks: Record<string, unknown>;
+  stock_hint: StockReplacementHint | null;
+  past_occurrences_30d: number;
+  similar_past_incidents: PastIncidentMatch[];
+  root_cause_category: RootCauseCategory | string;
+  resolution_notes: string;
+  started_at: string;
+  last_seen_at: string;
+}
+
+export interface AutoTriageSnapshot {
+  generated_at: string;
+  raw_active_alerts: number;
+  active_incident_count: number;
+  compressed_downstream_alerts: number;
+  isp_outage_active: boolean;
+  telegram_configured: boolean;
+  incidents: TriageIncidentCard[];
+}
+
+export interface IncidentRecordItem {
+  id: number;
+  fingerprint: string;
+  status: "open" | "resolved";
+  severity: "critical" | "warning";
+  title: string;
+  root_device_id: number | null;
+  root_device_name: string;
+  root_device_kind: string;
+  location_path: string;
+  uplink_summary: string;
+  alert_codes: string[];
+  downstream_count: number;
+  affected_rooms: string[];
+  downstream_names: string[];
+  triage_verdict: string;
+  probe_checks: Record<string, unknown>;
+  stock_hint: StockReplacementHint | null;
+  root_cause_category: RootCauseCategory | string;
+  resolution_notes: string;
+  resolved_by_username: string;
+  started_at: string;
+  last_seen_at: string;
+  resolved_at: string | null;
+  duration_seconds: number | null;
+  past_occurrences_30d: number;
+}
+
+export interface IncidentRecordPage {
+  items: IncidentRecordItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface TelegramDispatchResponse {
+  sent: boolean;
+  detail: string;
+  mode: string;
+}
+
+export type SetupCheckStatus = "pass" | "warn" | "fail" | "skip";
+
+export interface SetupCheckItem {
+  layer: string;
+  title: string;
+  status: SetupCheckStatus;
+  detail: string;
+  recommendation: string;
+}
+
+export interface SetupCliSnippet {
+  title: string;
+  platform: string;
+  language: string;
+  command: string;
+  notes: string;
+}
+
+export interface SetupDoctorReport {
+  device_id: number;
+  device_name: string;
+  device_kind: string;
+  address: string;
+  prometheus_job: string;
+  overall_status: "healthy" | "warning" | "broken";
+  summary: string;
+  checks: SetupCheckItem[];
+  cli_snippets: SetupCliSnippet[];
+  suggested_ai_prompt: string;
 }

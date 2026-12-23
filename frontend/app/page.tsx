@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AutoTriageBanner } from "@/components/alerts/auto-triage-banner";
 import { PageHeader } from "@/components/app-shell";
 import { kindLabels } from "@/components/device-wizard-drawer";
 import { Icon } from "@/components/icons";
@@ -19,9 +20,11 @@ import {
 } from "@/components/ui";
 import { api, formatBytes, formatUptime } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { useMonitoraDataRefresh } from "@/lib/events";
 import { getDeviceHierarchy, locationPathForId } from "@/lib/location-map";
 import type {
   AlertItem,
+  AutoTriageSnapshot,
   Device,
   Location,
   MonitoringSummary,
@@ -36,6 +39,7 @@ export default function DashboardPage() {
   const [locations, setLocations] = useState<Location[]>([]);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [topology, setTopology] = useState<Topology | null>(null);
+  const [triage, setTriage] = useState<AutoTriageSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -57,6 +61,12 @@ export default function DashboardPage() {
       setLocations(locationData);
       setAlerts(alertData);
       setTopology(topologyData);
+      if (meData.role === "admin" && (summaryData.firing_alerts > 0 || alertData.length > 0)) {
+        const triageData = await api<AutoTriageSnapshot>("/ai/triage/active").catch(() => null);
+        setTriage(triageData);
+      } else {
+        setTriage(null);
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -71,6 +81,10 @@ export default function DashboardPage() {
       window.clearInterval(timer);
     };
   }, [loadData]);
+
+  useMonitoraDataRefresh(() => {
+    void loadData(true);
+  });
 
   const metrics = useMemo(
     () => new Map(summary?.devices.map((item) => [item.device_id, item])),
@@ -149,6 +163,10 @@ export default function DashboardPage() {
           title="Ada perangkat atau website yang tidak terjangkau"
           description={`Periksa koneksi atau layanan pada ${summary.offline_devices} perangkat & website berstatus offline`}
         />
+      )}
+
+      {isAdmin && triage && triage.incidents.length > 0 && (
+        <AutoTriageBanner snapshot={triage} compact />
       )}
 
       <section

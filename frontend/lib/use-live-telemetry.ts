@@ -2,6 +2,7 @@
 
 import {useCallback, useEffect, useRef, useState} from "react";
 import {api} from "@/lib/api";
+import {useMonitoraDataRefresh} from "@/lib/events";
 import type {
   TelemetryDashboard,
   TelemetryPanel,
@@ -250,6 +251,12 @@ export function useLiveTelemetry({
   const refreshNow = useCallback(() => {
     void fetchSnapshot("full");
   }, [fetchSnapshot]);
+
+  useMonitoraDataRefresh(() => {
+    if (endpoint && enabled) {
+      void fetchSnapshot("full");
+    }
+  });
 
   return {data, loading, refreshing, error, refreshNow};
 }

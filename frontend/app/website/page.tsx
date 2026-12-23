@@ -18,6 +18,7 @@ import {
 import {WebServiceDrawer} from "@/components/web-service-drawer";
 import {api} from "@/lib/api";
 import {cn} from "@/lib/cn";
+import {useMonitoraDataRefresh} from "@/lib/events";
 import {
   groupByPhysicalHost,
 } from "@/lib/hypervisor-groups";
@@ -70,6 +71,10 @@ function WebsitePageContent() {
     const timer = window.setTimeout(() => void loadMetadata(), 0);
     return () => window.clearTimeout(timer);
   }, [loadMetadata]);
+
+  useMonitoraDataRefresh(() => {
+    void loadMetadata();
+  });
 
   const isAdmin = user?.role === "admin";
   const physicalHosts = useMemo(

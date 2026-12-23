@@ -1,14 +1,16 @@
 "use client";
 
-import {useCallback, useEffect, useState} from "react";
-import {AssistantChatPanel} from "@/components/ai/assistant-chat-panel";
+import {usePathname} from "next/navigation";
+import {useCallback, useEffect, useRef, useState} from "react";
+import {AssistantChatPanel, type AssistantPendingTrigger} from "@/components/ai/assistant-chat-panel";
 import {AssistantRagPanel} from "@/components/ai/assistant-rag-panel";
 import {AssistantSessionList} from "@/components/ai/assistant-session-list";
 import {Icon} from "@/components/icons";
 import {DrawerScrim, iconButtonClasses} from "@/components/ui";
 import {api} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import type {AiChatSession} from "@/lib/types";
+import {useMonitoraAssistantTrigger} from "@/lib/events";
+import type {AiChatSession, AiPageContext} from "@/lib/types";
 
 type DrawerTab = "chat" | "documents";
 
@@ -40,6 +42,7 @@ function writeStoredSessionId(id: number | null) {
 }
 
 export function AssistantFloatingDrawer() {
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
   const [tab, setTab] = useState<DrawerTab>("chat");
@@ -47,16 +50,57 @@ export function AssistantFloatingDrawer() {
   const [sessions, setSessions] = useState<AiChatSession[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [sessionId, setSessionId] = useState<number | null>(() => readStoredSessionId());
+  const [customContext, setCustomContext] = useState<AiPageContext | null>(null);
+  const [pendingTrigger, setPendingTrigger] = useState<AssistantPendingTrigger | null>(null);
+  const [urlDeviceId, setUrlDeviceId] = useState<number | null>(null);
+  const triggerSeqRef = useRef(0);
 
   const updateActiveSession = useCallback((nextId: number | null) => {
     setSessionId(nextId);
     writeStoredSessionId(nextId);
   }, []);
 
+  const syncUrlDeviceId = useCallback(() => {
+    if (typeof window === "undefined") return;
+    const raw = new URLSearchParams(window.location.search).get("device");
+    const parsed = raw && /^\d+$/.test(raw) ? Number(raw) : null;
+    setUrlDeviceId(parsed);
+  }, []);
+
   function openDrawer() {
+    syncUrlDeviceId();
     setHasOpened(true);
     setOpen(true);
   }
+
+  useMonitoraAssistantTrigger((detail) => {
+    syncUrlDeviceId();
+    setHasOpened(true);
+    setOpen(true);
+    setTab("chat");
+    setCustomContext(detail.context ?? null);
+    if (detail.newSession) {
+      updateActiveSession(null);
+    }
+    const promptText = detail.prompt?.trim();
+    if (promptText) {
+      triggerSeqRef.current += 1;
+      setPendingTrigger({
+        id: triggerSeqRef.current,
+        prompt: promptText,
+        context: detail.context,
+      });
+    }
+  });
+
+  const handleTriggerConsumed = useCallback((triggerId: number) => {
+    setPendingTrigger((current) => (current?.id === triggerId ? null : current));
+  }, []);
+
+  const ambientPageContext: AiPageContext = customContext ?? {
+    page: pathname || "/",
+    ...(urlDeviceId != null ? {device_id: urlDeviceId} : {}),
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -108,6 +152,7 @@ export function AssistantFloatingDrawer() {
 
   function handleNewChat() {
     updateActiveSession(null);
+    setCustomContext(null);
     setTab("chat");
   }
 
@@ -134,7 +179,7 @@ export function AssistantFloatingDrawer() {
             aria-label="Asisten AI Monitora"
             className={cn(
               "fixed top-0 right-0 bottom-0 z-[70] w-full bg-surface border-l border-line shadow-2xl flex flex-col transition-[max-width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
-              showSidebar ? "max-w-[740px]" : "max-w-[490px]",
+              showSidebar ? "max-w-[790px]" : "max-w-[540px]",
             )}
           >
             <header className="px-4 py-3 border-b border-line bg-surface space-y-2.5">
@@ -165,7 +210,7 @@ export function AssistantFloatingDrawer() {
                       Asisten AI Monitora
                     </h2>
                     <p className="m-0 text-[11.5px] text-ink-500 truncate">
-                      Fitur Monitora, alert aktif &amp; dokumen SOP
+                      Baca grafik, kelola web/perangkat &amp; panduan SOP
                     </p>
                   </div>
                 </div>
@@ -290,6 +335,11 @@ export function AssistantFloatingDrawer() {
                       key={sessionId ?? "new"}
                       compact
                       sessionId={sessionId}
+                      pageContext={ambientPageContext}
+                      hasCustomContext={customContext != null}
+                      onClearContext={() => setCustomContext(null)}
+                      pendingTrigger={pendingTrigger}
+                      onTriggerConsumed={handleTriggerConsumed}
                       onSessionCreated={(newId, title) => {
                         updateActiveSession(newId);
                         const now = new Date().toISOString();

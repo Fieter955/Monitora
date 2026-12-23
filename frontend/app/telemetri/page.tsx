@@ -22,6 +22,7 @@ import {
 } from "@/components/ui";
 import {api} from "@/lib/api";
 import {cn} from "@/lib/cn";
+import {useMonitoraDataRefresh} from "@/lib/events";
 import {FULL_WIDTH_PANELS, RANGE_OPTIONS, parseRange} from "@/lib/telemetry-ui";
 import type {
   Device,
@@ -90,6 +91,10 @@ function TelemetryContent() {
       },
     );
   }, []);
+
+  useMonitoraDataRefresh(() => {
+    void api<Device[]>("/devices").then(setDevices);
+  });
 
   const isAdmin = user?.role === "admin";
   const rangeKey = parseRange(searchParams.get("range"));

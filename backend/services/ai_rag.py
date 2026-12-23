@@ -1,6 +1,6 @@
-"""Layanan bisnis untuk manajemen dokumen pengetahuan RAG dan sesi percakapan Asisten AI."""
+"""Layanan bisnis untuk manajemen dokumen pengetahuan RAG dan sesi percakapan Asisten AI Agentic."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 import hashlib
 import json
 from pathlib import Path
@@ -8,15 +8,18 @@ from pathlib import Path
 from fastapi import UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
+from starlette.concurrency import run_in_threadpool
 
+from ai.agent_graph import run_monitora_agent
 from ai.chunker import run_chunking_async
-from ai.rag_graph import run_monitora_rag_pipeline
 from ai.vectorstore import embed_texts, replace_document_chunks
 from core.config import settings
 from core.exceptions import InvalidArgumentError, NotFoundError
 from models.ai_rag import ChatMessage, ChatSession, RagDocument
 from models.user import User
 from schemas.ai_rag import (
+    AiChartArtifactRead,
+    AiToolStepRead,
     ChatAskRequest,
     ChatAskResponse,
     ChatMessageResponse,
@@ -25,13 +28,23 @@ from schemas.ai_rag import (
     RagDocumentResponse,
     SourceChunk,
 )
+from services.ai_actions import build_action_proposal_tools, to_pending_action_read
+from services.ai_diagnostics import build_diagnostic_tools
+from services.ai_incident_memory import build_incident_memory_tools
+from services.ai_inventory_tools import build_inventory_tools
+from services.ai_live_context import build_live_monitora_context
+from services.ai_playbook_tools import build_playbook_proposal_tools
+from services.ai_rca import build_rca_tools
+from services.ai_reporting import build_reporting_tools
+from services.ai_setup_doctor import build_setup_doctor_tools
+from services.ai_telemetry_tools import AgentTurnCollector, build_telemetry_tools
 
 _ALLOWED_EXTENSIONS = {"pdf", "docx", "txt", "md"}
 _BUILTIN_KB_PATH = Path(__file__).resolve().parent.parent / "ai" / "knowledge" / "monitora_features.md"
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _build_session_title(question: str) -> str:
@@ -61,10 +74,38 @@ def _parse_sources(sources_json: str) -> list[SourceChunk]:
         return []
 
 
+def _parse_tool_steps(raw_json: str) -> list[AiToolStepRead]:
+    try:
+        items = json.loads(raw_json or "[]")
+        return [AiToolStepRead(**item) for item in items]
+    except Exception:
+        return []
+
+
+def _parse_charts(raw_json: str) -> list[AiChartArtifactRead]:
+    try:
+        items = json.loads(raw_json or "[]")
+        return [AiChartArtifactRead(**item) for item in items]
+    except Exception:
+        return []
+
+
+def _dedupe_sources(primary: list[SourceChunk], extra: list[SourceChunk]) -> list[SourceChunk]:
+    merged: list[SourceChunk] = []
+    seen: set[tuple[int, str]] = set()
+    for item in [*primary, *extra]:
+        key = (item.document_id, item.heading_hierarchy)
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(item)
+    return merged
+
+
 def _get_owned_session(db: Session, session_id: int, user_id: int) -> ChatSession:
     session = db.execute(
         select(ChatSession)
-        .options(selectinload(ChatSession.messages))
+        .options(selectinload(ChatSession.messages).selectinload(ChatMessage.pending_actions))
         .where(ChatSession.id == session_id, ChatSession.user_id == user_id)
     ).scalar_one_or_none()
     if session is None:
@@ -181,12 +222,11 @@ async def ask_assistant(
     user: User,
     payload: ChatAskRequest,
 ) -> ChatAskResponse:
-    """Memproses pertanyaan Admin ke pipeline Hybrid RAG + Live Monitora dan menyimpan riwayat sesi."""
+    """Memproses instruksi Admin ke loop Agentic AI (RAG + Tool Telemetri + Proposal CRUD)."""
     question = payload.question.strip()
     if len(question) < 2:
         raise InvalidArgumentError("Pertanyaan terlalu singkat.")
 
-    # Pastikan dokumen fitur bawaan sudah terindeks sebelum retrieval
     has_builtin = db.execute(
         select(RagDocument.id).where(RagDocument.source_type == "builtin")
     ).scalar_one_or_none()
@@ -202,35 +242,72 @@ async def ask_assistant(
         db.flush()
         history = []
 
-    answer, sources = await run_monitora_rag_pipeline(
+    live_context = await run_in_threadpool(build_live_monitora_context, db, payload.page_context)
+    collector = AgentTurnCollector()
+    tools = [
+        *build_inventory_tools(db, collector),
+        *build_telemetry_tools(db, collector),
+        *build_rca_tools(db, collector),
+        *build_diagnostic_tools(db, collector),
+        *build_setup_doctor_tools(db, collector),
+        *build_incident_memory_tools(db, user, session.id, collector),
+        *build_reporting_tools(db, collector),
+        *build_action_proposal_tools(db, user, session.id, collector),
+        *build_playbook_proposal_tools(db, user, session.id, collector),
+    ]
+
+    answer, initial_sources = await run_monitora_agent(
         db=db,
         question=question,
+        live_context=live_context,
         history=history,
+        tools=tools,
     )
+    sources = _dedupe_sources(initial_sources, collector.extra_sources)
 
     user_msg = ChatMessage(
         session_id=session.id,
         role="user",
         content=question,
         sources_json="[]",
+        tool_steps_json="[]",
+        charts_json="[]",
     )
     assistant_msg = ChatMessage(
         session_id=session.id,
         role="assistant",
         content=answer,
         sources_json=json.dumps([s.model_dump() for s in sources], ensure_ascii=False),
+        tool_steps_json=json.dumps(
+            [step.model_dump() for step in collector.tool_steps], ensure_ascii=False
+        ),
+        charts_json=json.dumps(
+            [chart.model_dump() for chart in collector.charts], ensure_ascii=False
+        ),
     )
     session.updated_at = _utcnow()
     db.add(user_msg)
     db.add(assistant_msg)
+    db.flush()
+
+    for pending in collector.pending_actions:
+        pending.message_id = assistant_msg.id
+
     db.commit()
     db.refresh(assistant_msg)
+    for pending in collector.pending_actions:
+        db.refresh(pending)
+
+    pending_reads = [to_pending_action_read(item) for item in collector.pending_actions]
 
     return ChatAskResponse(
         session_id=session.id,
         session_title=session.title,
         answer=answer,
         sources=sources,
+        tool_steps=collector.tool_steps,
+        charts=collector.charts,
+        pending_actions=pending_reads,
         message_id=assistant_msg.id,
     )
 
@@ -254,6 +331,7 @@ def list_chat_sessions(db: Session, user: User) -> list[ChatSessionResponse]:
 
 def get_chat_session_detail(db: Session, user: User, session_id: int) -> ChatSessionDetailResponse:
     session = _get_owned_session(db, session_id, user.id)
+    now = _utcnow()
     return ChatSessionDetailResponse(
         id=session.id,
         title=session.title,
@@ -265,6 +343,11 @@ def get_chat_session_detail(db: Session, user: User, session_id: int) -> ChatSes
                 role=msg.role,
                 content=msg.content,
                 sources=_parse_sources(msg.sources_json),
+                tool_steps=_parse_tool_steps(msg.tool_steps_json),
+                charts=_parse_charts(msg.charts_json),
+                pending_actions=[
+                    to_pending_action_read(action, now=now) for action in msg.pending_actions
+                ],
                 created_at=msg.created_at,
             )
             for msg in session.messages

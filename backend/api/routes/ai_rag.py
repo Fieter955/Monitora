@@ -6,12 +6,14 @@ from sqlalchemy.orm import Session
 from api.deps import get_db, require_admin
 from models.user import User
 from schemas.ai_rag import (
+    AiActionDecisionResponse,
     ChatAskRequest,
     ChatAskResponse,
     ChatSessionDetailResponse,
     ChatSessionResponse,
     RagDocumentResponse,
 )
+from services.ai_actions import cancel_pending_action, confirm_pending_action
 from services.ai_rag import (
     ask_assistant,
     delete_chat_session,
@@ -60,6 +62,24 @@ def chat_session_delete(
 ) -> Response:
     delete_chat_session(db=db, user=current_user, session_id=session_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/actions/{action_id}/confirm", response_model=AiActionDecisionResponse)
+def ai_action_confirm(
+    action_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+) -> AiActionDecisionResponse:
+    return confirm_pending_action(db=db, user=current_user, action_id=action_id)
+
+
+@router.post("/actions/{action_id}/cancel", response_model=AiActionDecisionResponse)
+def ai_action_cancel(
+    action_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+) -> AiActionDecisionResponse:
+    return cancel_pending_action(db=db, user=current_user, action_id=action_id)
 
 
 @router.get("/documents", response_model=list[RagDocumentResponse])

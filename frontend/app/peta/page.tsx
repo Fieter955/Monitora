@@ -36,6 +36,7 @@ import {
 } from "@/components/ui";
 import {api, ApiError} from "@/lib/api";
 import {cn} from "@/lib/cn";
+import {openMonitoraAssistant, useMonitoraDataRefresh} from "@/lib/events";
 import {
   classifyFloorEdges,
   computeLocationHealth,
@@ -192,6 +193,10 @@ export default function ProblemLocatorPage() {
       window.clearInterval(timer);
     };
   }, [load]);
+
+  useMonitoraDataRefresh(() => {
+    void load();
+  });
 
   useEffect(() => {
     if (!isFullscreen && !designMode) return;
@@ -1881,6 +1886,33 @@ export default function ProblemLocatorPage() {
                       </button>
                       {user?.role === "admin" && (
                         <>
+                          <button
+                            type="button"
+                            className={buttonClasses(
+                              {size: "sm"},
+                              "w-full text-[12px] border-blue-600/30 text-blue-700 bg-blue-50/70 hover:bg-blue-50",
+                            )}
+                            onClick={() => {
+                              const locPath = locationPathForId(
+                                selectedDevice.room_id,
+                                locations,
+                              ).join(" / ");
+                              setInspectorOpen(false);
+                              openMonitoraAssistant({
+                                newSession: true,
+                                context: {
+                                  page: "/peta",
+                                  device_id: selectedDevice.id,
+                                  device_name: selectedDevice.name,
+                                  location_name: locPath || undefined,
+                                },
+                                prompt: `Diagnosa kondisi perangkat "${selectedDevice.name}"${locPath ? ` di ${locPath}` : ""}. Jalankan uji koneksi live (live probe) dan cek jalur topologi hulu-hilirnya.`,
+                              });
+                            }}
+                          >
+                            <Icon name="sparkles" className="w-3.5 h-3.5" />
+                            Diagnosa AI
+                          </button>
                           <div className="grid grid-cols-2 gap-2">
                             <button
                               type="button"
@@ -1978,9 +2010,32 @@ export default function ProblemLocatorPage() {
                 )
               ) : (
                 <div className="grid gap-2.5">
-                  <p className="m-0 text-[11.5px] text-ink-500">
-                    Kritis ditampilkan lebih dahulu. Klik item untuk fokus di peta.
-                  </p>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <p className="m-0 text-[11.5px] text-ink-500">
+                      Kritis ditampilkan lebih dahulu. Klik item untuk fokus di peta.
+                    </p>
+                    {user?.role === "admin" && problems.length > 0 && (
+                      <button
+                        type="button"
+                        className={buttonClasses(
+                          {size: "sm"},
+                          "text-[11.5px] border-blue-600/30 text-blue-700 bg-blue-50/70 hover:bg-blue-50",
+                        )}
+                        onClick={() => {
+                          setInspectorOpen(false);
+                          openMonitoraAssistant({
+                            newSession: true,
+                            context: {page: "/peta"},
+                            prompt:
+                              "Analisis akar masalah (RCA) dari seluruh gangguan yang sedang tampil di Denah Interaktif (/peta). Urutkan titik lokasi fisik dan nomor port yang harus dicek lebih dahulu.",
+                          });
+                        }}
+                      >
+                        <Icon name="sparkles" className="w-3.5 h-3.5" />
+                        Analisis Semua (AI)
+                      </button>
+                    )}
+                  </div>
                   {problems.length === 0 ? (
                     <EmptyState
                       title="Tidak ada gangguan aktif"
@@ -2037,6 +2092,7 @@ export default function ProblemLocatorPage() {
       <DeviceHealthDrawer
         device={drawerDevice}
         allDevices={devices}
+        isAdmin={user?.role === "admin"}
         onSelectDevice={(next) => setDrawerDevice(next)}
         onClose={() => setDrawerDevice(null)}
       />

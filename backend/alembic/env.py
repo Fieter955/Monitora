@@ -5,6 +5,13 @@ from sqlalchemy import engine_from_config, pool
 from alembic import context
 from core.config import settings
 from db.base import Base
+from models.ai_rag import (  # noqa: F401
+    AiPendingAction,
+    ChatMessage,
+    ChatSession,
+    RagChunk,
+    RagDocument,
+)
 from models.alert_playbook import (  # noqa: F401
     AlertProblemType,
     AlertResolutionOption,
@@ -12,6 +19,7 @@ from models.alert_playbook import (  # noqa: F401
 from models.alert_validation import AlertValidation  # noqa: F401
 from models.credential import CredentialProfile  # noqa: F401
 from models.device import Device  # noqa: F401
+from models.incident import IncidentRecord  # noqa: F401
 from models.location import Location, MapLayout  # noqa: F401
 from models.network import (  # noqa: F401
     DeviceObservation,

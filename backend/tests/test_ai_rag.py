@@ -3,9 +3,9 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from ai.chunker import split_document_by_subheadings
-from ai.live_context import build_live_monitora_context
 from db.session import SessionLocal
 from schemas.monitoring import AlertRead
+from services.ai_live_context import build_live_monitora_context
 
 
 def test_builtin_knowledge_chunks_follow_apa_gimana_kenapa():
@@ -15,9 +15,10 @@ def test_builtin_knowledge_chunks_follow_apa_gimana_kenapa():
 
     assert "/topologi" not in text
     assert "Jalur Koneksi" not in text
+    assert "Asisten AI Agentic" in text
 
     chunks = split_document_by_subheadings(kb_path.name, raw)
-    assert len(chunks) >= 8
+    assert len(chunks) >= 9
     joined = "\n".join(str(c["content"]) for c in chunks)
     assert "**Apa:**" in joined
     assert "**Gimana:**" in joined
@@ -29,10 +30,11 @@ def test_ai_endpoints_require_admin(viewer_client):
     assert viewer_client.get("/api/v1/ai/documents").status_code == 403
     res = viewer_client.post("/api/v1/ai/chat/ask", json={"question": "Apa itu Monitora?"})
     assert res.status_code == 403
+    assert viewer_client.post("/api/v1/ai/actions/1/confirm").status_code == 403
+    assert viewer_client.post("/api/v1/ai/actions/1/cancel").status_code == 403
 
 
 def test_live_context_includes_active_alert_and_playbook(admin_client):
-    # Pastikan default playbook sudah ter-seed lewat endpoint
     assert admin_client.get("/api/v1/alerts/playbooks").status_code == 200
 
     fake_alert = AlertRead(
@@ -47,8 +49,11 @@ def test_live_context_includes_active_alert_and_playbook(admin_client):
     )
 
     with (
-        patch("ai.live_context.get_alerts", return_value=[fake_alert]),
-        patch("ai.live_context.get_monitoring_summary", side_effect=RuntimeError("prometheus off")),
+        patch("services.ai_live_context.get_alerts", return_value=[fake_alert]),
+        patch(
+            "services.ai_live_context.get_monitoring_summary",
+            side_effect=RuntimeError("prometheus off"),
+        ),
     ):
         with SessionLocal() as db:
             context = build_live_monitora_context(db)
@@ -64,17 +69,28 @@ def test_admin_can_ask_assistant_and_persist_session(admin_client):
     fake_llm_response.content = (
         "Untuk alert PerangkatJaringanTidakTerjangkau, ikuti Panduan & Opsi Penyelesaian di /alert."
     )
+    fake_llm_response.tool_calls = []
 
     fake_llm = MagicMock()
+    fake_llm.bind_tools = MagicMock(return_value=fake_llm)
     fake_llm.ainvoke = AsyncMock(return_value=fake_llm_response)
 
     with (
-        patch("ai.vectorstore.embed_texts", AsyncMock(side_effect=lambda texts: [fake_vector for _ in texts])),
-        patch("services.ai_rag.embed_texts", AsyncMock(side_effect=lambda texts: [fake_vector for _ in texts])),
-        patch("ai.rag_graph.embed_query", AsyncMock(return_value=fake_vector)),
-        patch("ai.rag_graph.get_chat_llm", return_value=fake_llm),
-        patch("ai.live_context.get_alerts", return_value=[]),
-        patch("ai.live_context.get_monitoring_summary", side_effect=RuntimeError("prometheus off")),
+        patch(
+            "ai.vectorstore.embed_texts",
+            AsyncMock(side_effect=lambda texts: [fake_vector for _ in texts]),
+        ),
+        patch(
+            "services.ai_rag.embed_texts",
+            AsyncMock(side_effect=lambda texts: [fake_vector for _ in texts]),
+        ),
+        patch("ai.agent_graph.embed_query", AsyncMock(return_value=fake_vector)),
+        patch("ai.agent_graph.get_chat_llm", return_value=fake_llm),
+        patch("services.ai_live_context.get_alerts", return_value=[]),
+        patch(
+            "services.ai_live_context.get_monitoring_summary",
+            side_effect=RuntimeError("prometheus off"),
+        ),
     ):
         ask_res = admin_client.post(
             "/api/v1/ai/chat/ask",
@@ -85,6 +101,9 @@ def test_admin_can_ask_assistant_and_persist_session(admin_client):
         assert body["session_id"] > 0
         assert "Panduan & Opsi Penyelesaian" in body["answer"]
         assert len(body["sources"]) > 0
+        assert body["tool_steps"] == []
+        assert body["charts"] == []
+        assert body["pending_actions"] == []
 
         sessions_res = admin_client.get("/api/v1/ai/chat/sessions")
         assert sessions_res.status_code == 200

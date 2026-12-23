@@ -17,6 +17,8 @@ class ProbeResult:
     status: str
     reason: str
     latency_ms: float | None = None
+    http_status_code: int | None = None
+    ssl_expiry_days: float | None = None
 
 
 def tcp_probe(address: str, port: int, timeout: float = 3.0) -> ProbeResult:
@@ -52,6 +54,81 @@ def icmp_probe(address: str, timeout: float = 6.0) -> ProbeResult:
         "online" if success else "offline",
         "Ping ICMP berhasil" if success else "Target tidak merespons ping ICMP",
         latency,
+    )
+
+
+def _parse_prom_metric_value(text: str, metric_name: str) -> float | None:
+    prefix = f"{metric_name} "
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith(prefix):
+            raw_val = stripped[len(prefix) :].strip().split()[0]
+            try:
+                return float(raw_val)
+            except ValueError:
+                return None
+    return None
+
+
+def http_blackbox_probe(url: str, timeout: float = 6.0) -> ProbeResult:
+    """Menguji ketersediaan HTTP/HTTPS melalui Blackbox Exporter (fallback TCP bila exporter mati)."""
+    cleaned = url.strip()
+    parsed = urlparse(cleaned)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+        return ProbeResult(False, "invalid", "URL website harus menggunakan skema http:// atau https://")
+    if any(char in cleaned for char in ("\r", "\n", " ", "\t")):
+        return ProbeResult(False, "invalid", "URL website tidak boleh memuat spasi atau karakter baris baru")
+
+    started = time.perf_counter()
+    try:
+        response = _http_client.get(
+            f"{settings.blackbox_exporter_url.rstrip('/')}/probe",
+            params={"module": "http_2xx", "target": cleaned},
+            timeout=timeout,
+        )
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+        tcp_res = tcp_probe(parsed.hostname, port, timeout=min(timeout, 4.0))
+        return ProbeResult(
+            tcp_res.reachable,
+            "online" if tcp_res.reachable else "offline",
+            (
+                f"Blackbox Exporter tidak tersedia ({exc}); fallback TCP {parsed.hostname}:{port}: "
+                f"{tcp_res.reason}"
+            ),
+            tcp_res.latency_ms,
+        )
+
+    latency = round((time.perf_counter() - started) * 1000, 2)
+    success_val = _parse_prom_metric_value(response.text, "probe_success")
+    success = success_val == 1.0
+    status_val = _parse_prom_metric_value(response.text, "probe_http_status_code")
+    http_status = int(status_val) if status_val is not None and status_val > 0 else None
+    ssl_expiry_epoch = _parse_prom_metric_value(response.text, "probe_ssl_earliest_cert_expiry")
+    ssl_days: float | None = None
+    if ssl_expiry_epoch is not None and ssl_expiry_epoch > 0:
+        ssl_days = round((ssl_expiry_epoch - time.time()) / 86400.0, 1)
+
+    if success:
+        reason = f"HTTP OK (status {http_status})" if http_status else "Pemeriksaan HTTP berhasil"
+        if ssl_days is not None:
+            reason += f" · SSL berlaku {ssl_days:.1f} hari"
+    else:
+        reason = (
+            f"Pemeriksaan HTTP gagal (status {http_status})"
+            if http_status
+            else "Pemeriksaan HTTP gagal menjangkau layanan"
+        )
+    return ProbeResult(
+        reachable=success,
+        status="online" if success else "offline",
+        reason=reason,
+        latency_ms=latency,
+        http_status_code=http_status,
+        ssl_expiry_days=ssl_days,
     )
 
 
