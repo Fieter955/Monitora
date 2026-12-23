@@ -94,13 +94,13 @@ export function PostmortemModal({target, onClose, onSaved}: PostmortemModalProps
         role="dialog"
         aria-modal="true"
         aria-labelledby="postmortem-title"
-        className="fixed inset-0 z-[75] grid place-items-center p-4 pointer-events-none"
+        className="fixed inset-0 z-[85] grid place-items-center p-3 sm:p-4 pointer-events-none"
       >
         <form
           onSubmit={handleSubmit}
-          className="pointer-events-auto w-full max-w-[520px] rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden"
+          className="pointer-events-auto w-full max-w-[520px] max-h-[90dvh] flex flex-col rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden"
         >
-          <div className="px-5 py-4 border-b border-line flex items-start justify-between gap-3">
+          <div className="shrink-0 px-4 sm:px-5 py-4 border-b border-line flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-blue-700">
                 Memori Insiden (Post-Mortem)
@@ -122,7 +122,7 @@ export function PostmortemModal({target, onClose, onSaved}: PostmortemModalProps
             </button>
           </div>
 
-          <div className="p-5 space-y-4">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
             <p className="m-0 text-[12.5px] text-ink-600 leading-relaxed">
               Catatan ini disimpan ke memori AI agar ketika gangguan serupa muncul di perangkat
               atau ruangan yang sama, Monitora langsung mengingatkan penyebab dan solusi yang
@@ -165,7 +165,7 @@ export function PostmortemModal({target, onClose, onSaved}: PostmortemModalProps
             )}
           </div>
 
-          <div className="px-5 py-3.5 border-t border-line bg-surface-subtle/60 flex items-center justify-end gap-2">
+          <div className="shrink-0 px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-line bg-surface-subtle/60 flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               onClick={onClose}

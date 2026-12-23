@@ -358,13 +358,13 @@ export function FloorplanCanvas({
 
       <div
         className={cn(
-          "overflow-auto border border-line-strong rounded-[6px] transition-colors duration-200",
+          "overflow-auto touch-pan-x touch-pan-y border border-line-strong rounded-[6px] transition-colors duration-200",
           showConnections ? "bg-[#e3e7eb]" : "bg-[#edf1f3]",
           fullscreen
             ? "flex-1 min-h-0"
             : compact
               ? "max-h-[440px]"
-              : "min-h-[440px] max-h-[calc(100dvh-250px)]",
+              : "min-h-[260px] sm:min-h-[440px] max-h-[calc(100dvh-250px)]",
         )}
       >
         <div

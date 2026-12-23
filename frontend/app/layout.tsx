@@ -1,4 +1,4 @@
-import type {Metadata} from "next";
+import type {Metadata, Viewport} from "next";
 import localFont from "next/font/local";
 import {AppShell} from "@/components/app-shell";
 import "./globals.css";
@@ -48,6 +48,12 @@ export const metadata: Metadata = {
     template: "%s | Pantau Infrastruktur",
   },
   description: "Portal monitoring server, jaringan, dan layanan digital.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({children}: Readonly<{children: React.ReactNode}>) {

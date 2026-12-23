@@ -236,7 +236,7 @@ export default function DashboardPage() {
                 .join(" · ");
               return (
                 <article
-                  className="grid grid-cols-[minmax(180px,1.05fr)_minmax(240px,1.55fr)_110px] max-[620px]:grid-cols-[1fr_auto] gap-5 max-[620px]:gap-3 items-center px-5 py-3.5 border-b border-line last:border-b-0"
+                  className="grid grid-cols-[minmax(180px,1.05fr)_minmax(240px,1.55fr)_110px] max-[620px]:grid-cols-[1fr_auto] gap-5 max-[620px]:gap-3 items-center px-5 max-[620px]:px-4 py-3.5 border-b border-line last:border-b-0"
                   key={device.id}
                 >
                   <div className="min-w-0">
@@ -271,7 +271,7 @@ export default function DashboardPage() {
                       </span>
                     )}
                   </div>
-                  <div className="grid grid-cols-3 gap-3 max-[620px]:col-span-full max-[620px]:row-start-2">
+                  <div className="grid grid-cols-3 max-[360px]:grid-cols-1 gap-3 max-[620px]:gap-2 max-[620px]:col-span-full max-[620px]:row-start-2">
                     <MetricBar compact label="CPU" value={metric?.cpu_percent ?? null} />
                     <MetricBar compact label="Memori" value={metric?.memory_percent ?? null} />
                     <MetricBar compact label="Disk" value={metric?.disk_percent ?? null} />
@@ -310,7 +310,7 @@ function SummaryCell({
   const content = (
     <>
       <div className="flex items-center justify-between gap-2 text-ink-600 text-[13px] font-medium leading-4">
-        <span className="truncate">{label}</span>
+        <span className="leading-4">{label}</span>
         <span
           className={cn("size-2 rounded-full shrink-0", summaryDotClasses[tone])}
           aria-hidden="true"

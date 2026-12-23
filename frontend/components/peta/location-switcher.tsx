@@ -114,7 +114,7 @@ export function LocationSwitcher({
 
           {floors.length > 0 && (
             <div
-              className={cn(segmentedTrackClasses, "h-9 p-1 min-w-0")}
+              className={cn(segmentedTrackClasses, "min-h-9 h-auto p-1 min-w-0 max-w-full flex-nowrap overflow-x-auto")}
               role="group"
               aria-label={`Lantai di ${activeBuilding.name}`}
             >

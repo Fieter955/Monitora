@@ -107,7 +107,7 @@ export function ServiceDetailView({
               Diagnosa AI
             </button>
           )}
-          <div className={segmentedTrackClasses} role="group" aria-label="Rentang waktu">
+          <div className={cn(segmentedTrackClasses, "max-w-full flex-nowrap overflow-x-auto")} role="group" aria-label="Rentang waktu">
             {RANGE_OPTIONS.map((opt) => (
               <button
                 key={opt.key}
@@ -174,7 +174,7 @@ export function ServiceDetailView({
 
       {serviceCard && (
         <section
-          className="mb-5 px-5 py-3.5 bg-surface border border-line rounded-card shadow-card grid gap-3"
+          className="mb-5 px-5 max-[640px]:px-4 py-3.5 bg-surface border border-line rounded-card shadow-card grid gap-3"
           aria-label="Ringkasan layanan terpilih"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">

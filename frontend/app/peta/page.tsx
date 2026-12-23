@@ -1026,93 +1026,6 @@ export default function ProblemLocatorPage() {
                 </div>
               )}
 
-              {hasFloorMap && outgoingOpen && groupedCrossLinks.length > 0 && (
-            <div className="px-4 py-3 bg-[#f8fafc] border-t border-line grid gap-2.5 shrink-0">
-              <div className="flex items-center justify-between gap-2">
-                <strong className="text-[12px] font-bold text-ink-900">
-                  Koneksi keluar denah ({crossCount} kabel lintas lantai/gedung)
-                </strong>
-                <button
-                  type="button"
-                  onClick={() => setOutgoingOpen(false)}
-                  className="px-2 py-0.5 rounded bg-white border border-line text-ink-600 text-[11px] font-semibold cursor-pointer hover:bg-surface-subtle"
-                >
-                  Tutup
-                </button>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {groupedCrossLinks.map((group) => (
-                  <div
-                    key={group.key}
-                    className="p-2.5 rounded-lg bg-white border border-line grid gap-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[12px] font-bold text-ink-900 truncate">
-                        {group.direction === "up"
-                          ? "↑ "
-                          : group.direction === "down"
-                            ? "↓ "
-                            : "→ "}
-                        {group.targetGroupLabel}
-                      </span>
-                      <span className="text-[11px] font-semibold text-ink-500 shrink-0">
-                        {group.links.length} kabel
-                      </span>
-                    </div>
-                    <div className="grid gap-1">
-                      {group.links.map((link) => {
-                        const dotColor =
-                          !link.active || link.status === "critical"
-                            ? "bg-danger"
-                            : link.status === "warning"
-                              ? "bg-[#c37816]"
-                              : link.status === "healthy"
-                                ? "bg-success"
-                                : "bg-ink-500";
-                        return (
-                          <div
-                            key={link.edgeId}
-                            className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-surface-subtle/70 border border-line/70 text-[11px]"
-                          >
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className={cn("size-2 rounded-full shrink-0", dotColor)} />
-                              <span
-                                className={cn(
-                                  "px-1 py-[0.5px] rounded text-[9px] font-extrabold shrink-0",
-                                  link.media === "fiber"
-                                    ? "bg-amber-100 text-amber-900"
-                                    : "bg-slate-200 text-slate-700",
-                                )}
-                              >
-                                {link.media === "fiber" ? "FO" : "LAN"}
-                              </span>
-                              <span className="truncate font-medium text-ink-800">
-                                {link.localDevice.name} ({link.sourcePort || "—"}) ↔{" "}
-                                {link.remoteDevice.name} ({link.targetPort || "—"})
-                              </span>
-                              {link.utilizationPercent != null && (
-                                <span className="text-ink-500 font-mono text-[10px] shrink-0">
-                                  {link.utilizationPercent}%
-                                </span>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => jumpToCrossLink(link)}
-                              className="px-2 py-0.5 rounded bg-white border border-line text-blue-700 text-[11px] font-bold cursor-pointer hover:bg-blue-50 shrink-0"
-                            >
-                              Buka →
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           {hasFloorMap && (
                 <>
                   <div
@@ -1121,7 +1034,7 @@ export default function ProblemLocatorPage() {
                   >
                     <button
                       type="button"
-                      className="w-7 h-8 border-0 bg-surface cursor-pointer text-[16px] hover:bg-blue-50"
+                      className="w-7 h-8 max-[640px]:w-10 max-[640px]:h-10 border-0 bg-surface cursor-pointer text-[16px] hover:bg-blue-50"
                       onClick={() =>
                         setZoom((value) => Math.max(0.8, Number((value - 0.2).toFixed(2))))
                       }
@@ -1138,7 +1051,7 @@ export default function ProblemLocatorPage() {
                     </span>
                     <button
                       type="button"
-                      className="w-7 h-8 border-0 bg-surface cursor-pointer text-[16px] hover:bg-blue-50"
+                      className="w-7 h-8 max-[640px]:w-10 max-[640px]:h-10 border-0 bg-surface cursor-pointer text-[16px] hover:bg-blue-50"
                       onClick={() =>
                         setZoom((value) => Math.min(2.2, Number((value + 0.2).toFixed(2))))
                       }
@@ -1186,7 +1099,7 @@ export default function ProblemLocatorPage() {
                   className={buttonClasses(
                     {size: "sm"},
                     cn(
-                      "h-8 w-8 px-0 justify-center",
+                      "h-8 w-8 max-[640px]:h-10 max-[640px]:w-10 px-0 justify-center",
                       editMode &&
                         "bg-amber-100 border-amber-400 text-amber-950 hover:bg-amber-200",
                     ),
@@ -1201,7 +1114,7 @@ export default function ProblemLocatorPage() {
                 onClick={() => setIsFullscreen((current) => !current)}
                 className={buttonClasses(
                   {size: "sm"},
-                  "h-8 px-3 text-[12px]",
+                  "h-8 max-[640px]:h-10 max-[640px]:min-w-10 px-3 text-[12px]",
                 )}
                 aria-label={isFullscreen ? "Keluar layar penuh" : "Layar penuh"}
                 title={isFullscreen ? "Keluar layar penuh (Esc)" : "Perluas denah"}
@@ -1698,7 +1611,7 @@ export default function ProblemLocatorPage() {
             </header>
 
             <div
-              className={cn(segmentedTrackClasses, "grid grid-cols-2 p-1 mx-6 mt-4 shrink-0")}
+              className={cn(segmentedTrackClasses, "grid grid-cols-2 p-1 mx-6 max-[620px]:mx-4 mt-4 shrink-0")}
               role="tablist"
               aria-label="Tampilan panel inspektor"
             >
@@ -1913,7 +1826,7 @@ export default function ProblemLocatorPage() {
                             <Icon name="sparkles" className="w-3.5 h-3.5" />
                             Diagnosa AI
                           </button>
-                          <div className="grid grid-cols-2 gap-2">
+                          <div className="grid grid-cols-2 max-[360px]:grid-cols-1 gap-2">
                             <button
                               type="button"
                               className={buttonClasses({size: "sm"}, "w-full text-[12px]")}
@@ -1929,7 +1842,7 @@ export default function ProblemLocatorPage() {
                               Ganti perangkat
                             </button>
                           </div>
-                          <div className="grid grid-cols-2 gap-2">
+                          <div className="grid grid-cols-2 max-[360px]:grid-cols-1 gap-2">
                             <button
                               type="button"
                               className={buttonClasses({size: "sm"}, "w-full text-[12px]")}

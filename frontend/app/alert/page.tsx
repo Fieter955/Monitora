@@ -78,6 +78,7 @@ function AlertsContent() {
   const [revokingId, setRevokingId] = useState<number | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const firstFocusedRowRef = useRef<HTMLTableRowElement | null>(null);
+  const firstFocusedCardRef = useRef<HTMLElement | null>(null);
 
   const focusedDevice =
     focusedDeviceId != null && focusedContext?.deviceId === focusedDeviceId
@@ -187,8 +188,11 @@ function AlertsContent() {
   );
 
   useEffect(() => {
-    if (!loading && activeTab === "active" && hasFocusedAlert && firstFocusedRowRef.current) {
-      firstFocusedRowRef.current.scrollIntoView({behavior: "smooth", block: "center"});
+    if (!loading && activeTab === "active" && hasFocusedAlert) {
+      const targetEl = window.matchMedia("(max-width: 760px)").matches
+        ? firstFocusedCardRef.current
+        : firstFocusedRowRef.current;
+      targetEl?.scrollIntoView({behavior: "smooth", block: "center"});
     }
   }, [loading, activeTab, hasFocusedAlert]);
 
@@ -402,174 +406,325 @@ function AlertsContent() {
                 description="Semua target berada dalam kondisi yang ditetapkan"
               />
             ) : (
-              <div className={tableWrapClasses}>
-                <table className={dataTableClasses}>
-                  <thead>
-                    <tr>
-                      <th scope="col" className={thClasses}>
-                        Alert
-                      </th>
-                      <th scope="col" className={thClasses}>
-                        Target
-                      </th>
-                      <th scope="col" className={thClasses}>
-                        Ringkasan
-                      </th>
-                      <th scope="col" className={thClasses}>
-                        Prioritas
-                      </th>
-                      <th scope="col" className={thClasses}>
-                        Aktif sejak
-                      </th>
-                      <th scope="col" className={thClasses}>
-                        <span className="sr-only">Tindakan</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {orderedAlerts.map((alert, index) => {
-                      const isFocused =
-                        focusedDeviceId != null && alert.device_id === focusedDeviceId;
-                      const isFirstFocused =
-                        isFocused &&
-                        orderedAlerts.findIndex((item) => item.device_id === focusedDeviceId) ===
-                          index;
-                      const targetTitle = alert.web_name || alert.device_name;
-                      const isService =
-                        alert.device_kind === "website" ||
-                        alert.device_kind === "linux_server" ||
-                        alert.device_kind === "windows_server" ||
-                        Boolean(alert.web_name);
+              <>
+                <div className={cn(tableWrapClasses, "max-[760px]:hidden")}>
+                  <table className={dataTableClasses}>
+                    <thead>
+                      <tr>
+                        <th scope="col" className={thClasses}>
+                          Alert
+                        </th>
+                        <th scope="col" className={thClasses}>
+                          Target
+                        </th>
+                        <th scope="col" className={thClasses}>
+                          Ringkasan
+                        </th>
+                        <th scope="col" className={thClasses}>
+                          Prioritas
+                        </th>
+                        <th scope="col" className={thClasses}>
+                          Aktif sejak
+                        </th>
+                        <th scope="col" className={thClasses}>
+                          <span className="sr-only">Tindakan</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {orderedAlerts.map((alert, index) => {
+                        const isFocused =
+                          focusedDeviceId != null && alert.device_id === focusedDeviceId;
+                        const isFirstFocused =
+                          isFocused &&
+                          orderedAlerts.findIndex((item) => item.device_id === focusedDeviceId) ===
+                            index;
+                        const targetTitle = alert.web_name || alert.device_name;
+                        const isService =
+                          alert.device_kind === "website" ||
+                          alert.device_kind === "linux_server" ||
+                          alert.device_kind === "windows_server" ||
+                          Boolean(alert.web_name);
 
-                      return (
-                        <tr
-                          key={`${alert.name}-${alert.instance}-${index}`}
-                          ref={isFirstFocused ? firstFocusedRowRef : undefined}
-                          className={cn(
-                            tableRowClasses,
-                            isFocused &&
-                              (alert.severity === "critical"
-                                ? "bg-danger-bg/65 hover:bg-danger-bg/80 border-l-4 border-l-danger"
-                                : "bg-warning-bg/75 hover:bg-warning-bg/90 border-l-4 border-l-[#c37816]"),
-                          )}
-                        >
-                          <td className={tdClasses}>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className={tablePrimaryClasses}>{alert.name}</span>
-                              {isFocused && (
-                                <span
-                                  className={cn(
-                                    "px-1.5 py-0.5 rounded text-[11px] font-semibold leading-none",
-                                    alert.severity === "critical"
-                                      ? "bg-danger text-white"
-                                      : "bg-[#c37816] text-white",
-                                  )}
-                                >
-                                  Dipilih
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className={tdClasses}>
-                            {targetTitle ? (
-                              <div>
-                                <span className={tablePrimaryClasses}>{targetTitle}</span>
-                                {alert.instance && alert.instance !== targetTitle && (
-                                  <code className="block font-mono text-[12px] tabular-nums text-ink-500 mt-0.5">
-                                    {alert.instance}
-                                  </code>
+                        return (
+                          <tr
+                            key={`${alert.name}-${alert.instance}-${index}`}
+                            ref={isFirstFocused ? firstFocusedRowRef : undefined}
+                            className={cn(
+                              tableRowClasses,
+                              isFocused &&
+                                (alert.severity === "critical"
+                                  ? "bg-danger-bg/65 hover:bg-danger-bg/80 border-l-4 border-l-danger"
+                                  : "bg-warning-bg/75 hover:bg-warning-bg/90 border-l-4 border-l-[#c37816]"),
+                            )}
+                          >
+                            <td className={tdClasses}>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className={tablePrimaryClasses}>{alert.name}</span>
+                                {isFocused && (
+                                  <span
+                                    className={cn(
+                                      "px-1.5 py-0.5 rounded text-[11px] font-semibold leading-none",
+                                      alert.severity === "critical"
+                                        ? "bg-danger text-white"
+                                        : "bg-[#c37816] text-white",
+                                    )}
+                                  >
+                                    Dipilih
+                                  </span>
                                 )}
                               </div>
-                            ) : (
-                              <code className="font-mono text-[13px] tabular-nums text-ink-900">
-                                {alert.instance}
-                              </code>
-                            )}
-                          </td>
-                          <td className={tdClasses}>
-                            {alert.summary || "Tidak ada keterangan tambahan"}
-                          </td>
-                          <td className={tdClasses}>
-                            <StatusBadge status={alert.severity} />
-                          </td>
-                          <td className={tdClasses}>
-                            <span className="tabular-nums text-[13px] text-ink-700">
-                              {alert.active_since
-                                ? new Intl.DateTimeFormat("id-ID", {
-                                    dateStyle: "medium",
-                                    timeStyle: "short",
-                                  }).format(new Date(alert.active_since))
-                                : "—"}
-                            </span>
-                          </td>
-                          <td className={tdClasses}>
-                            <div className="flex justify-end gap-2 flex-wrap">
-                              {isAdmin && (
-                                <button
-                                  type="button"
-                                  className={buttonClasses(
-                                    {size: "sm"},
-                                    "border-blue-600/30 text-blue-700 bg-blue-50/70 hover:bg-blue-50",
+                            </td>
+                            <td className={tdClasses}>
+                              {targetTitle ? (
+                                <div>
+                                  <span className={tablePrimaryClasses}>{targetTitle}</span>
+                                  {alert.instance && alert.instance !== targetTitle && (
+                                    <code className="block font-mono text-[12px] tabular-nums text-ink-500 mt-0.5">
+                                      {alert.instance}
+                                    </code>
                                   )}
-                                  onClick={() =>
-                                    openMonitoraAssistant({
-                                      newSession: true,
-                                      context: {
-                                        page: "/alert",
-                                        device_id: alert.device_id,
-                                        device_name: targetTitle ?? alert.instance,
-                                        alert_code: alert.alert_code,
-                                        alert_name: alert.name,
-                                        alert_summary: alert.summary,
-                                      },
-                                      prompt: `Diagnosa alert "${alert.name}" (kode: ${alert.alert_code || "-"}) pada "${targetTitle ?? alert.instance}". Jalankan analisis RCA topologi dan uji koneksi live (live probe), lalu berikan langkah perbaikan paling tepat.`,
-                                    })
-                                  }
-                                >
-                                  <Icon name="sparkles" className="w-3.5 h-3.5" />
-                                  Diagnosa AI
-                                </button>
+                                </div>
+                              ) : (
+                                <code className="font-mono text-[13px] tabular-nums text-ink-900">
+                                  {alert.instance}
+                                </code>
                               )}
-                              {isAdmin && alert.requires_human_validation && (
+                            </td>
+                            <td className={tdClasses}>
+                              {alert.summary || "Tidak ada keterangan tambahan"}
+                            </td>
+                            <td className={tdClasses}>
+                              <StatusBadge status={alert.severity} />
+                            </td>
+                            <td className={tdClasses}>
+                              <span className="tabular-nums text-[13px] text-ink-700">
+                                {alert.active_since
+                                  ? new Intl.DateTimeFormat("id-ID", {
+                                      dateStyle: "medium",
+                                      timeStyle: "short",
+                                    }).format(new Date(alert.active_since))
+                                  : "—"}
+                              </span>
+                            </td>
+                            <td className={tdClasses}>
+                              <div className="flex justify-end gap-2 flex-wrap">
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    className={buttonClasses(
+                                      {size: "sm"},
+                                      "border-blue-600/30 text-blue-700 bg-blue-50/70 hover:bg-blue-50",
+                                    )}
+                                    onClick={() =>
+                                      openMonitoraAssistant({
+                                        newSession: true,
+                                        context: {
+                                          page: "/alert",
+                                          device_id: alert.device_id,
+                                          device_name: targetTitle ?? alert.instance,
+                                          alert_code: alert.alert_code,
+                                          alert_name: alert.name,
+                                          alert_summary: alert.summary,
+                                        },
+                                        prompt: `Diagnosa alert "${alert.name}" (kode: ${alert.alert_code || "-"}) pada "${targetTitle ?? alert.instance}". Jalankan analisis RCA topologi dan uji koneksi live (live probe), lalu berikan langkah perbaikan paling tepat.`,
+                                      })
+                                    }
+                                  >
+                                    <Icon name="sparkles" className="w-3.5 h-3.5" />
+                                    Diagnosa AI
+                                  </button>
+                                )}
+                                {isAdmin && alert.requires_human_validation && (
+                                  <button
+                                    type="button"
+                                    className={buttonClasses({size: "sm", variant: "primary"})}
+                                    onClick={() => setValidateAlertTarget(alert)}
+                                  >
+                                    Validasi Wajar
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  className={buttonClasses({size: "sm", variant: "primary"})}
-                                  onClick={() => setValidateAlertTarget(alert)}
+                                  className={buttonClasses({size: "sm"})}
+                                  onClick={() => setGuideAlert(alert)}
                                 >
-                                  Validasi Wajar
+                                  Panduan
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                className={buttonClasses({size: "sm"})}
-                                onClick={() => setGuideAlert(alert)}
+                                {alert.device_id &&
+                                  (isService || !isAdmin ? (
+                                    <Link
+                                      className={buttonClasses({size: "sm"})}
+                                      href={`/website?device=${alert.device_id}`}
+                                    >
+                                      Lihat Grafik
+                                    </Link>
+                                  ) : (
+                                    <Link
+                                      className={buttonClasses({size: "sm"})}
+                                      href={`/peta?device=${alert.device_id}`}
+                                    >
+                                      Temukan
+                                    </Link>
+                                  ))}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="hidden max-[760px]:grid divide-y divide-line">
+                  {orderedAlerts.map((alert, index) => {
+                    const isFocused =
+                      focusedDeviceId != null && alert.device_id === focusedDeviceId;
+                    const isFirstFocused =
+                      isFocused &&
+                      orderedAlerts.findIndex((item) => item.device_id === focusedDeviceId) ===
+                        index;
+                    const targetTitle = alert.web_name || alert.device_name;
+                    const isService =
+                      alert.device_kind === "website" ||
+                      alert.device_kind === "linux_server" ||
+                      alert.device_kind === "windows_server" ||
+                      Boolean(alert.web_name);
+
+                    return (
+                      <article
+                        key={`mobile-${alert.name}-${alert.instance}-${index}`}
+                        ref={isFirstFocused ? firstFocusedCardRef : undefined}
+                        className={cn(
+                          "p-4 grid gap-2.5",
+                          isFocused &&
+                            (alert.severity === "critical"
+                              ? "bg-danger-bg/65 border-l-4 border-l-danger"
+                              : "bg-warning-bg/75 border-l-4 border-l-[#c37816]"),
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                            <strong className="font-semibold text-[14px] leading-5 text-ink-900 break-words">
+                              {alert.name}
+                            </strong>
+                            {isFocused && (
+                              <span
+                                className={cn(
+                                  "px-1.5 py-0.5 rounded text-[11px] font-semibold leading-none",
+                                  alert.severity === "critical"
+                                    ? "bg-danger text-white"
+                                    : "bg-[#c37816] text-white",
+                                )}
                               >
-                                Panduan
-                              </button>
-                              {alert.device_id &&
-                                (isService || !isAdmin ? (
-                                  <Link
-                                    className={buttonClasses({size: "sm"})}
-                                    href={`/website?device=${alert.device_id}`}
-                                  >
-                                    Lihat Grafik
-                                  </Link>
-                                ) : (
-                                  <Link
-                                    className={buttonClasses({size: "sm"})}
-                                    href={`/peta?device=${alert.device_id}`}
-                                  >
-                                    Temukan
-                                  </Link>
-                                ))}
+                                Dipilih
+                              </span>
+                            )}
+                          </div>
+                          <StatusBadge status={alert.severity} />
+                        </div>
+
+                        <div className="min-w-0 text-[13px]">
+                          <span className="block text-[11.5px] font-medium text-ink-500">Target</span>
+                          {targetTitle ? (
+                            <div>
+                              <span className="font-medium text-ink-900 break-words">
+                                {targetTitle}
+                              </span>
+                              {alert.instance && alert.instance !== targetTitle && (
+                                <code className="block font-mono text-[12px] tabular-nums text-ink-500 break-all">
+                                  {alert.instance}
+                                </code>
+                              )}
                             </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                          ) : (
+                            <code className="font-mono text-[12.5px] tabular-nums text-ink-900 break-all">
+                              {alert.instance}
+                            </code>
+                          )}
+                        </div>
+
+                        <p className="m-0 text-[13px] leading-5 text-ink-700 break-words">
+                          {alert.summary || "Tidak ada keterangan tambahan"}
+                        </p>
+
+                        <div className="text-[12px] text-ink-500 tabular-nums">
+                          Aktif sejak:{" "}
+                          <span className="text-ink-700 font-medium">
+                            {alert.active_since
+                              ? new Intl.DateTimeFormat("id-ID", {
+                                  dateStyle: "medium",
+                                  timeStyle: "short",
+                                }).format(new Date(alert.active_since))
+                              : "—"}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2 pt-2 border-t border-line/70">
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              className={buttonClasses(
+                                {size: "sm"},
+                                "border-blue-600/30 text-blue-700 bg-blue-50/70 hover:bg-blue-50",
+                              )}
+                              onClick={() =>
+                                openMonitoraAssistant({
+                                  newSession: true,
+                                  context: {
+                                    page: "/alert",
+                                    device_id: alert.device_id,
+                                    device_name: targetTitle ?? alert.instance,
+                                    alert_code: alert.alert_code,
+                                    alert_name: alert.name,
+                                    alert_summary: alert.summary,
+                                  },
+                                  prompt: `Diagnosa alert "${alert.name}" (kode: ${alert.alert_code || "-"}) pada "${targetTitle ?? alert.instance}". Jalankan analisis RCA topologi dan uji koneksi live (live probe), lalu berikan langkah perbaikan paling tepat.`,
+                                })
+                              }
+                            >
+                              <Icon name="sparkles" className="w-3.5 h-3.5" />
+                              Diagnosa AI
+                            </button>
+                          )}
+                          {isAdmin && alert.requires_human_validation && (
+                            <button
+                              type="button"
+                              className={buttonClasses({size: "sm", variant: "primary"})}
+                              onClick={() => setValidateAlertTarget(alert)}
+                            >
+                              Validasi Wajar
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className={buttonClasses({size: "sm"})}
+                            onClick={() => setGuideAlert(alert)}
+                          >
+                            Panduan
+                          </button>
+                          {alert.device_id &&
+                            (isService || !isAdmin ? (
+                              <Link
+                                className={buttonClasses({size: "sm"})}
+                                href={`/website?device=${alert.device_id}`}
+                              >
+                                Lihat Grafik
+                              </Link>
+                            ) : (
+                              <Link
+                                className={buttonClasses({size: "sm"})}
+                                href={`/peta?device=${alert.device_id}`}
+                              >
+                                Temukan
+                              </Link>
+                            ))}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </>
             )}
           </section>
         </>
@@ -609,91 +764,158 @@ function AlertsContent() {
               description="Gunakan tombol Validasi Wajar pada alert yang memerlukan konfirmasi manusia"
             />
           ) : (
-            <div className={tableWrapClasses}>
-              <table className={dataTableClasses}>
-                <thead>
-                  <tr>
-                    <th scope="col" className={thClasses}>
-                      Alert
-                    </th>
-                    <th scope="col" className={thClasses}>
-                      Target
-                    </th>
-                    <th scope="col" className={thClasses}>
-                      Catatan Validasi
-                    </th>
-                    <th scope="col" className={thClasses}>
-                      Divalidasi Oleh
-                    </th>
-                    <th scope="col" className={thClasses}>
-                      <span className="sr-only">Aksi</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {validations.map((item) => (
-                    <tr key={item.id} className={tableRowClasses}>
-                      <td className={tdClasses}>
-                        <code className="px-1.5 py-0.5 rounded bg-surface-subtle border border-line font-mono text-[12px] text-ink-800">
-                          {item.alert_code}
-                        </code>
-                      </td>
-                      <td className={tdClasses}>
-                        <span className={tablePrimaryClasses}>
-                          {item.device_name || item.instance || "—"}
-                        </span>
-                        {item.match_summary && (
-                          <span className="block text-[12px] text-ink-500 mt-0.5">
-                            {item.match_summary}
-                          </span>
-                        )}
-                      </td>
-                      <td className={tdClasses}>{item.reason || "—"}</td>
-                      <td className={tdClasses}>
-                        <span className="text-[13px] text-ink-700">
-                          {item.validated_by_username || "Admin"}
-                        </span>
-                        <span className="block text-[12px] text-ink-500 tabular-nums">
-                          {new Intl.DateTimeFormat("id-ID", {
-                            dateStyle: "medium",
-                            timeStyle: "short",
-                          }).format(new Date(item.validated_at))}
-                        </span>
-                      </td>
-                      <td className={tdClasses}>
-                        <div className="flex justify-end">
-                          <button
-                            type="button"
-                            className={buttonClasses({size: "sm"})}
-                            disabled={revokingId === item.id}
-                            onClick={async () => {
-                              setRevokingId(item.id);
-                              setValidationError(null);
-                              try {
-                                await api(`/monitoring/alerts/validations/${item.id}`, {
-                                  method: "DELETE",
-                                });
-                                await load(true);
-                              } catch (err) {
-                                setValidationError(
-                                  err instanceof ApiError
-                                    ? err.message
-                                    : "Gagal mencabut status validasi.",
-                                );
-                              } finally {
-                                setRevokingId(null);
-                              }
-                            }}
-                          >
-                            {revokingId === item.id ? "Memproses…" : "Pantau Lagi"}
-                          </button>
-                        </div>
-                      </td>
+            <>
+              <div className={cn(tableWrapClasses, "max-[760px]:hidden")}>
+                <table className={dataTableClasses}>
+                  <thead>
+                    <tr>
+                      <th scope="col" className={thClasses}>
+                        Alert
+                      </th>
+                      <th scope="col" className={thClasses}>
+                        Target
+                      </th>
+                      <th scope="col" className={thClasses}>
+                        Catatan Validasi
+                      </th>
+                      <th scope="col" className={thClasses}>
+                        Divalidasi Oleh
+                      </th>
+                      <th scope="col" className={thClasses}>
+                        <span className="sr-only">Aksi</span>
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {validations.map((item) => (
+                      <tr key={item.id} className={tableRowClasses}>
+                        <td className={tdClasses}>
+                          <code className="px-1.5 py-0.5 rounded bg-surface-subtle border border-line font-mono text-[12px] text-ink-800">
+                            {item.alert_code}
+                          </code>
+                        </td>
+                        <td className={tdClasses}>
+                          <span className={tablePrimaryClasses}>
+                            {item.device_name || item.instance || "—"}
+                          </span>
+                          {item.match_summary && (
+                            <span className="block text-[12px] text-ink-500 mt-0.5">
+                              {item.match_summary}
+                            </span>
+                          )}
+                        </td>
+                        <td className={tdClasses}>{item.reason || "—"}</td>
+                        <td className={tdClasses}>
+                          <span className="text-[13px] text-ink-700">
+                            {item.validated_by_username || "Admin"}
+                          </span>
+                          <span className="block text-[12px] text-ink-500 tabular-nums">
+                            {new Intl.DateTimeFormat("id-ID", {
+                              dateStyle: "medium",
+                              timeStyle: "short",
+                            }).format(new Date(item.validated_at))}
+                          </span>
+                        </td>
+                        <td className={tdClasses}>
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              className={buttonClasses({size: "sm"})}
+                              disabled={revokingId === item.id}
+                              onClick={async () => {
+                                setRevokingId(item.id);
+                                setValidationError(null);
+                                try {
+                                  await api(`/monitoring/alerts/validations/${item.id}`, {
+                                    method: "DELETE",
+                                  });
+                                  await load(true);
+                                } catch (err) {
+                                  setValidationError(
+                                    err instanceof ApiError
+                                      ? err.message
+                                      : "Gagal mencabut status validasi.",
+                                  );
+                                } finally {
+                                  setRevokingId(null);
+                                }
+                              }}
+                            >
+                              {revokingId === item.id ? "Memproses…" : "Pantau Lagi"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="hidden max-[760px]:grid divide-y divide-line">
+                {validations.map((item) => (
+                  <article key={`mobile-val-${item.id}`} className="p-4 grid gap-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <code className="px-1.5 py-0.5 rounded bg-surface-subtle border border-line font-mono text-[12px] text-ink-800 break-all">
+                        {item.alert_code}
+                      </code>
+                      <span className="text-[12px] text-ink-500 tabular-nums">
+                        {new Intl.DateTimeFormat("id-ID", {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        }).format(new Date(item.validated_at))}
+                      </span>
+                    </div>
+
+                    <div className="min-w-0 text-[13px]">
+                      <strong className="block font-semibold text-ink-900 break-words">
+                        {item.device_name || item.instance || "—"}
+                      </strong>
+                      {item.match_summary && (
+                        <span className="block text-[12px] text-ink-500 mt-0.5 break-words">
+                          {item.match_summary}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="text-[12.5px] text-ink-700 break-words">
+                      <span className="font-medium text-ink-500">Catatan: </span>
+                      {item.reason || "—"}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line/70">
+                      <span className="text-[12px] text-ink-600">
+                        Oleh: <strong className="text-ink-900">{item.validated_by_username || "Admin"}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className={buttonClasses({size: "sm"})}
+                        disabled={revokingId === item.id}
+                        onClick={async () => {
+                          setRevokingId(item.id);
+                          setValidationError(null);
+                          try {
+                            await api(`/monitoring/alerts/validations/${item.id}`, {
+                              method: "DELETE",
+                            });
+                            await load(true);
+                          } catch (err) {
+                            setValidationError(
+                              err instanceof ApiError
+                                ? err.message
+                                : "Gagal mencabut status validasi.",
+                            );
+                          } finally {
+                            setRevokingId(null);
+                          }
+                        }}
+                      >
+                        {revokingId === item.id ? "Memproses…" : "Pantau Lagi"}
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </>
           )}
         </section>
       )}

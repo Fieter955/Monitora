@@ -164,7 +164,7 @@ export function AssistantFloatingDrawer() {
         type="button"
         onClick={openDrawer}
         aria-label="Buka Asisten AI Monitora"
-        className="fixed bottom-6 right-6 z-[45] h-12 pl-3 pr-4 rounded-full bg-navy-900 text-white shadow-[0_10px_28px_rgba(8,36,61,0.28)] border border-white/15 inline-flex items-center gap-2.5 text-[13.5px] font-medium hover:bg-navy-800 active:scale-[0.98] transition-all cursor-pointer print:hidden"
+        className="fixed bottom-6 right-6 max-[640px]:bottom-[calc(1rem+env(safe-area-inset-bottom))] max-[640px]:right-4 z-[45] h-12 max-[640px]:h-11 pl-3 pr-4 max-[640px]:pl-2.5 max-[640px]:pr-3.5 rounded-full bg-navy-900 text-white shadow-[0_10px_28px_rgba(8,36,61,0.28)] border border-white/15 inline-flex items-center gap-2.5 text-[13.5px] max-[640px]:text-[13px] font-medium hover:bg-navy-800 active:scale-[0.98] transition-all cursor-pointer print:hidden"
       >
         <span className="size-7 rounded-full bg-blue-600/90 grid place-items-center">
           <Icon name="assistant" className="w-4 h-4" />
@@ -178,7 +178,7 @@ export function AssistantFloatingDrawer() {
           <aside
             aria-label="Asisten AI Monitora"
             className={cn(
-              "fixed top-0 right-0 bottom-0 z-[70] w-full bg-surface border-l border-line shadow-2xl flex flex-col transition-[max-width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
+              "fixed top-0 right-0 bottom-0 z-[80] h-dvh w-full bg-surface border-l border-line shadow-2xl flex flex-col transition-[max-width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
               showSidebar ? "max-w-[790px]" : "max-w-[540px]",
             )}
           >

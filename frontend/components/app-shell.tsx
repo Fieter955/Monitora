@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import {usePathname, useRouter} from "next/navigation";
-import {useEffect, useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {AssistantFloatingDrawer} from "@/components/ai/assistant-floating-drawer";
 import {eyebrowClasses, iconButtonClasses} from "@/components/ui";
 import {api} from "@/lib/api";
@@ -24,7 +24,7 @@ const navigation = [
 ];
 
 const navLinkClasses =
-  "h-9 flex items-center gap-3 px-3 text-[#b8cad8] no-underline rounded-lg text-[14px] font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:text-white hover:bg-white/[0.07]";
+  "h-9 max-[820px]:min-h-11 max-[820px]:text-[15px] flex items-center gap-3 px-3 text-[#b8cad8] no-underline rounded-lg text-[14px] font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:text-white hover:bg-white/[0.07]";
 
 const SIDEBAR_STORAGE_KEY = "monitora:sidebar-open";
 
@@ -42,6 +42,9 @@ export function AppShell({children}: {children: React.ReactNode}) {
     }
   });
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const closeMenuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const prevMenuOpenRef = useRef(false);
 
   const isLoginPage = pathname === "/login";
 
@@ -63,12 +66,42 @@ export function AppShell({children}: {children: React.ReactNode}) {
   }, [isLoginPage, router, user]);
 
   useEffect(() => {
-    if (!menuOpen) return;
+    const media = window.matchMedia("(min-width: 821px)");
+    function handleChange(event: MediaQueryListEvent) {
+      if (event.matches) setMenuOpen(false);
+    }
+    media.addEventListener("change", handleChange);
+    return () => media.removeEventListener("change", handleChange);
+  }, []);
+
+  useEffect(() => {
+    const wasOpen = prevMenuOpenRef.current;
+    prevMenuOpenRef.current = menuOpen;
+
+    if (!menuOpen) {
+      if (wasOpen && window.matchMedia("(max-width: 820px)").matches) {
+        menuButtonRef.current?.focus();
+      }
+      return;
+    }
+
+    const isMobile = window.matchMedia("(max-width: 820px)").matches;
+    const prevOverflow = document.body.style.overflow;
+    if (isMobile) {
+      document.body.style.overflow = "hidden";
+      window.requestAnimationFrame(() => closeMenuButtonRef.current?.focus());
+    }
+
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") setMenuOpen(false);
     }
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      if (isMobile) {
+        document.body.style.overflow = prevOverflow;
+      }
+    };
   }, [menuOpen]);
 
   function toggleDesktopSidebar() {
@@ -199,6 +232,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
             </button>
           )}
           <button
+            ref={closeMenuButtonRef}
             className={iconButtonClasses(
               "hidden max-[820px]:inline-grid ml-auto text-[#9db5c6] hover:text-white hover:bg-white/[0.08] hover:border-transparent",
             )}
@@ -208,7 +242,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
             <Icon name="close" />
           </button>
         </div>
-        <nav className="px-3 py-4 grid gap-1">
+        <nav className="px-3 py-4 grid gap-1 content-start overflow-y-auto flex-1">
           {navigation
             .filter(
               (item) =>
@@ -260,7 +294,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
         </nav>
         <div
           className={cn(
-            "mt-auto px-5 py-4 border-t border-white/10 flex items-center gap-1.5 text-[#88a1b3] text-[12px] leading-4",
+            "mt-auto px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-white/10 flex items-center gap-1.5 text-[#88a1b3] text-[12px] leading-4",
             !desktopOpen && "min-[821px]:justify-center min-[821px]:px-0",
           )}
           title={!desktopOpen ? "Made with ♥ by Fieter" : undefined}
@@ -289,6 +323,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
       >
         <header className="sticky top-0 z-30 h-16 flex items-center px-8 max-[820px]:px-4 bg-surface/95 backdrop-blur-xs border-b border-line print:hidden">
           <button
+            ref={menuButtonRef}
             className={iconButtonClasses("hidden max-[820px]:inline-grid mr-2")}
             aria-label={menuOpen ? "Tutup navigasi" : "Buka navigasi"}
             aria-expanded={menuOpen}
@@ -332,7 +367,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
         </header>
         <main
           id="main-content"
-          className="max-w-[1480px] mx-auto px-8 max-[820px]:px-4 pt-6 pb-16 print:block print:m-0 print:p-0"
+          className="max-w-[1480px] mx-auto px-8 max-[820px]:px-4 pt-6 pb-16 max-[820px]:pb-24 print:block print:m-0 print:p-0"
           tabIndex={-1}
         >
           {children}

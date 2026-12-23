@@ -9,7 +9,7 @@ const motionInteractive =
   "transition-[color,background-color,border-color,opacity,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]";
 
 const buttonBaseClasses = cn(
-  "h-9 inline-flex items-center justify-center gap-2 px-4 border border-line-strong rounded-lg text-[14px] font-medium text-ink-900 bg-surface no-underline cursor-pointer hover:bg-surface-subtle hover:border-[#b3becb] disabled:opacity-55 disabled:cursor-not-allowed disabled:active:scale-100",
+  "h-9 max-[640px]:min-h-11 inline-flex items-center justify-center gap-2 px-4 border border-line-strong rounded-lg text-[14px] font-medium text-ink-900 bg-surface no-underline cursor-pointer hover:bg-surface-subtle hover:border-[#b3becb] disabled:opacity-55 disabled:cursor-not-allowed disabled:active:scale-100",
   motionInteractive,
 );
 
@@ -22,7 +22,7 @@ const buttonVariantClasses: Record<ButtonVariant, string> = {
 
 const buttonSizeClasses: Record<ButtonSize, string> = {
   md: "",
-  sm: "h-8 px-3 text-[13px]",
+  sm: "h-8 max-[640px]:min-h-10 max-[640px]:h-auto max-[640px]:py-2 px-3 text-[13px]",
 };
 
 /** Mengembalikan daftar class Tailwind untuk tombol standar Monitora. */
@@ -38,7 +38,7 @@ export function buttonClasses(
 /** Mengembalikan class Tailwind untuk tombol ikon kotak 36px. */
 export function iconButtonClasses(className?: string) {
   return cn(
-    "size-9 inline-grid place-items-center p-0 text-ink-600 bg-transparent border border-transparent rounded-lg cursor-pointer hover:text-ink-900 hover:bg-surface-subtle hover:border-line",
+    "size-9 max-[640px]:size-10 inline-grid place-items-center p-0 text-ink-600 bg-transparent border border-transparent rounded-lg cursor-pointer hover:text-ink-900 hover:bg-surface-subtle hover:border-line",
     motionInteractive,
     className,
   );
@@ -52,7 +52,7 @@ export const mutedClasses = "text-ink-500 text-[13px] leading-5";
 export const panelClasses = "bg-surface border border-line rounded-card shadow-card overflow-hidden";
 
 export const panelHeaderClasses =
-  "min-h-14 flex items-center justify-between gap-4 px-5 py-4 border-b border-line";
+  "min-h-14 flex flex-wrap items-center justify-between gap-4 px-5 py-4 max-[640px]:px-4 max-[640px]:py-3.5 max-[640px]:gap-2.5 border-b border-line";
 
 export const panelTitleClasses = "m-0 text-[16px] font-semibold leading-5 tracking-[-0.01em]";
 
@@ -61,7 +61,7 @@ export const panelSubtitleClasses = "mt-1 mb-0 text-ink-500 text-[12px] leading-
 export const panelLinkClasses =
   "text-blue-700 font-medium text-[13px] no-underline hover:underline hover:underline-offset-4";
 
-export const panelBodyClasses = "p-5";
+export const panelBodyClasses = "p-5 max-[640px]:p-4";
 
 const noticeToneClasses = {
   info: "bg-[#f2f8fd] border-[#c4dff2] border-l-blue-600 text-[#123f5c]",
@@ -93,7 +93,7 @@ export function Notice({
   return (
     <div
       className={cn(
-        "flex items-start gap-3 px-4 py-3 mb-5 border border-l-[3px] rounded-lg",
+        "flex flex-wrap items-start gap-3 px-4 py-3 mb-5 border border-l-[3px] rounded-lg",
         compact && "mb-0 px-3 py-2",
         noticeToneClasses[tone],
         className,
@@ -107,7 +107,9 @@ export function Notice({
         <strong className="block font-semibold text-[14px] leading-5">{title}</strong>
         {description != null && <p className="mt-0.5 mb-0 text-[13px] leading-5">{description}</p>}
       </div>
-      {action}
+      {action != null && (
+        <div className="shrink-0 max-[640px]:w-full max-[640px]:pt-1">{action}</div>
+      )}
     </div>
   );
 }
@@ -133,7 +135,7 @@ export function DrawerScrim({
 /** Mengembalikan class panel drawer samping kanan (standar 520px atau lebar 740px). */
 export function drawerClasses(options?: {wide?: boolean}, className?: string) {
   return cn(
-    "fixed z-[80] inset-y-0 right-0 flex flex-col bg-surface border-l border-line shadow-[-12px_0_32px_rgba(15,23,42,0.12)]",
+    "fixed z-[80] inset-y-0 right-0 h-dvh flex flex-col bg-surface border-l border-line shadow-[-12px_0_32px_rgba(15,23,42,0.12)]",
     options?.wide ? "w-[min(740px,100%)]" : "w-[min(520px,100%)]",
     className,
   );
@@ -143,8 +145,8 @@ export function drawerHeaderClasses(wizard = false, className?: string) {
   return cn(
     "shrink-0 flex justify-between border-b border-line",
     wizard
-      ? "items-center gap-5 px-6 py-4 max-[620px]:px-4"
-      : "items-start gap-5 px-6 py-5",
+      ? "items-center gap-5 px-6 py-4 max-[620px]:px-4 max-[620px]:py-4"
+      : "items-start gap-5 px-6 py-5 max-[620px]:px-4 max-[620px]:py-4",
     className,
   );
 }
@@ -170,13 +172,15 @@ export function drawerSubtitleClasses(wizard = false, className?: string) {
 export function drawerBodyClasses(wizard = false, className?: string) {
   return cn(
     "flex-1 overflow-y-auto overflow-x-hidden",
-    wizard ? "px-6 py-5 max-[620px]:px-4" : "p-6",
+    wizard
+      ? "px-6 py-5 max-[620px]:px-4 max-[620px]:py-4"
+      : "p-6 max-[620px]:px-4 max-[620px]:py-4",
     className,
   );
 }
 
 export const drawerFooterClasses =
-  "shrink-0 flex items-center justify-between gap-3 px-6 py-4 max-[620px]:px-4 max-[620px]:flex-wrap bg-surface border-t border-line";
+  "shrink-0 flex items-center justify-between gap-3 px-6 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] max-[620px]:px-4 max-[620px]:flex-wrap bg-surface border-t border-line";
 
 export const drawerFooterGroupClasses = "flex items-center gap-2";
 
@@ -192,11 +196,11 @@ export const fieldLabelClasses = "text-ink-700 text-[13px] font-medium leading-4
 const formControlBase =
   "w-full text-ink-900 bg-surface border border-line-strong rounded-lg text-[14px] transition-[border-color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[#9aa7b5] focus-visible:outline-none focus-visible:border-blue-700 focus-visible:shadow-[0_0_0_3px_rgba(18,97,160,0.12)]";
 
-export const inputClasses = `${formControlBase} h-9 px-3 leading-5`;
+export const inputClasses = `${formControlBase} h-9 max-[640px]:min-h-11 max-[640px]:text-[16px] px-3 leading-5`;
 
-export const fileInputClasses = `${formControlBase} h-auto min-h-9 px-3 py-2`;
+export const fileInputClasses = `${formControlBase} h-auto min-h-9 max-[640px]:min-h-11 max-[640px]:text-[16px] px-3 py-2`;
 
-export const textareaClasses = `${formControlBase} min-h-20 px-3 py-2 resize-y`;
+export const textareaClasses = `${formControlBase} min-h-20 max-[640px]:text-[16px] px-3 py-2 resize-y`;
 
 export const fieldHintClasses = "m-0 text-ink-500 text-[12px] leading-4";
 
@@ -224,12 +228,12 @@ export const tableSecondaryClasses = "block mt-0.5 text-ink-500 text-[12px] lead
 
 export const tableActionsClasses = "flex gap-1 justify-end";
 
-export const tabBarClasses = "flex items-center gap-6 border-b border-line mb-4 overflow-x-auto";
+export const tabBarClasses = "flex items-center gap-5 max-[640px]:gap-4 border-b border-line mb-4 overflow-x-auto -mx-1 px-1";
 
 /** Mengembalikan class Tailwind untuk item tab garis bawah yang tenang. */
 export function tabItemClasses(active: boolean, className?: string) {
   return cn(
-    "relative pb-2.5 text-[14px] font-medium whitespace-nowrap cursor-pointer border-0 bg-transparent transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
+    "relative shrink-0 pb-2.5 max-[640px]:py-2.5 text-[14px] font-medium whitespace-nowrap cursor-pointer border-0 bg-transparent transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
     active
       ? "text-blue-700 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-blue-700 after:rounded-full"
       : "text-ink-500 hover:text-ink-900",
@@ -243,7 +247,7 @@ export const segmentedTrackClasses =
 /** Mengembalikan class Tailwind untuk opsi di dalam segmented control. */
 export function segmentedItemClasses(active: boolean, className?: string) {
   return cn(
-    "h-7 px-2.5 rounded-md text-[12px] font-medium border-0 cursor-pointer transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
+    "h-7 max-[640px]:min-h-9 max-[640px]:px-3 px-2.5 rounded-md text-[12px] font-medium border-0 cursor-pointer transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
     active
       ? "bg-surface text-ink-900 shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
       : "bg-transparent text-ink-600 hover:text-ink-900",

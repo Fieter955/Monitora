@@ -232,7 +232,7 @@ function WebsitePageContent() {
             : undefined
         }
         className={cn(
-          "min-w-0 overflow-hidden p-5 rounded-card border border-line bg-surface shadow-card grid grid-cols-[minmax(0,1fr)] gap-4 content-between transition-colors duration-150 hover:border-[#b8c4d0]",
+          "min-w-0 overflow-hidden p-5 max-[640px]:p-4 rounded-card border border-line bg-surface shadow-card grid grid-cols-[minmax(0,1fr)] gap-4 content-between transition-colors duration-150 hover:border-[#b8c4d0]",
           hasIssue && "cursor-pointer",
         )}
       >
@@ -283,7 +283,7 @@ function WebsitePageContent() {
               <Link
                 href={alertHref}
                 onClick={(e) => e.stopPropagation()}
-                className="inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-900 no-underline hover:text-blue-700 hover:underline hover:underline-offset-4"
+                className="inline-flex items-center gap-1.5 py-1.5 -my-1.5 text-[13px] font-medium text-ink-900 no-underline hover:text-blue-700 hover:underline hover:underline-offset-4"
               >
                 <span>Lihat Masalah</span>
                 <Icon name="arrow-right" />
@@ -295,7 +295,7 @@ function WebsitePageContent() {
                 e.stopPropagation();
                 setSelectedChartDeviceId(card.device_id);
               }}
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-blue-700 bg-transparent border-0 p-0 cursor-pointer hover:underline hover:underline-offset-4"
+              className="inline-flex items-center gap-1.5 py-1.5 -my-1.5 text-[13px] font-medium text-blue-700 bg-transparent border-0 p-0 cursor-pointer hover:underline hover:underline-offset-4"
             >
               <span>Lihat Grafik</span>
               {!hasIssue && <Icon name="arrow-right" />}
@@ -305,7 +305,7 @@ function WebsitePageContent() {
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
-                className={iconButtonClasses("size-8")}
+                className={iconButtonClasses("size-8 max-[640px]:size-10")}
                 aria-label={`Edit ${card.service_name}`}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -316,7 +316,7 @@ function WebsitePageContent() {
               </button>
               <button
                 type="button"
-                className={iconButtonClasses("size-8")}
+                className={iconButtonClasses("size-8 max-[640px]:size-10")}
                 aria-label={`Arsipkan ${card.service_name}`}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -417,8 +417,8 @@ function WebsitePageContent() {
             className="mb-4 flex flex-wrap items-center justify-between gap-3"
             aria-label="Filter layanan website"
           >
-            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
-              <div className="relative min-w-[220px] flex-1 max-w-[320px]">
+            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0 max-[620px]:w-full">
+              <div className="relative min-w-[200px] flex-1 max-w-[320px] max-[620px]:min-w-0 max-[620px]:max-w-none max-[620px]:w-full">
                 <Icon
                   name="search"
                   className="text-ink-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -435,7 +435,7 @@ function WebsitePageContent() {
 
               {isAdmin && (
                 <select
-                  className={cn(inputClasses, "w-auto min-w-[180px] bg-surface")}
+                  className={cn(inputClasses, "w-auto min-w-[180px] max-[620px]:w-full max-[620px]:min-w-0 bg-surface")}
                   aria-label="Filter server induk"
                   value={hostFilter}
                   onChange={(e) => setHostFilter(e.target.value)}
@@ -491,7 +491,7 @@ function WebsitePageContent() {
                         ) : undefined
                       }
                     />
-                    <div className="grid grid-cols-[repeat(auto-fill,minmax(310px,1fr))] gap-4">
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))] gap-4">
                       {group.items.map(renderServiceCard)}
                     </div>
                   </section>
@@ -500,7 +500,7 @@ function WebsitePageContent() {
             </div>
           ) : (
             <section
-              className="grid grid-cols-[repeat(auto-fill,minmax(310px,1fr))] gap-4"
+              className="grid grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))] gap-4"
               aria-label="Daftar layanan website"
             >
               {mergedCards.map(renderServiceCard)}

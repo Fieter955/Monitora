@@ -154,13 +154,13 @@ function AlertValidationDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="validate-modal-title"
-        className="fixed inset-0 z-[85] flex items-center justify-center p-4 pointer-events-none"
+        className="fixed inset-0 z-[85] flex items-center justify-center p-3 sm:p-4 pointer-events-none"
       >
         <form
           onSubmit={handleSubmit}
-          className="pointer-events-auto w-full max-w-[540px] max-h-[85vh] flex flex-col bg-surface border border-line rounded-card shadow-[0_20px_50px_rgba(15,23,42,0.18)] overflow-hidden"
+          className="pointer-events-auto w-full max-w-[540px] max-h-[90dvh] flex flex-col bg-surface border border-line rounded-card shadow-[0_20px_50px_rgba(15,23,42,0.18)] overflow-hidden"
         >
-          <div className="shrink-0 flex items-start justify-between gap-4 px-6 py-5 border-b border-line">
+          <div className="shrink-0 flex items-start justify-between gap-4 px-4 py-4 sm:px-6 sm:py-5 border-b border-line">
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <StatusBadge status={alert.severity} />
@@ -193,7 +193,7 @@ function AlertValidationDialog({
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-6 py-5 grid gap-4">
+          <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 grid gap-4">
             <div className="grid gap-2">
               <span className={fieldLabelClasses}>Pilih tindakan validasi</span>
               {options.map((opt) => (
@@ -233,7 +233,7 @@ function AlertValidationDialog({
             {error && <p className={formErrorClasses}>{error}</p>}
           </div>
 
-          <div className="shrink-0 flex items-center justify-end gap-2 px-6 py-4 border-t border-line bg-surface">
+          <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 px-4 py-3.5 sm:px-6 sm:py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-line bg-surface">
             <button type="button" className={buttonClasses()} onClick={onClose}>
               Batal
             </button>

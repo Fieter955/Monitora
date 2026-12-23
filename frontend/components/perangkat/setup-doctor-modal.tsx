@@ -3,7 +3,6 @@
 import {useCallback, useEffect, useState} from "react";
 import {Icon} from "@/components/icons";
 import {
-  DrawerScrim,
   buttonClasses,
   iconButtonClasses,
 } from "@/components/ui";
@@ -78,15 +77,20 @@ export function SetupDoctorModal({
 
   return (
     <>
-      <DrawerScrim label="Tutup Diagnosa Setup" onClick={onClose} />
+      <button
+        type="button"
+        className="fixed inset-0 z-[84] bg-[rgba(8,36,61,0.38)] border-0"
+        aria-label="Tutup Diagnosa Setup"
+        onClick={onClose}
+      />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="setup-doctor-title"
-        className="fixed inset-0 z-[75] grid place-items-center p-4 pointer-events-none"
+        className="fixed inset-0 z-[85] grid place-items-center p-3 sm:p-4 pointer-events-none"
       >
-        <div className="pointer-events-auto w-full max-w-[680px] max-h-[88vh] flex flex-col rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-line flex items-start justify-between gap-3">
+        <div className="pointer-events-auto w-full max-w-[680px] max-h-[90dvh] flex flex-col rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden">
+          <div className="shrink-0 px-4 sm:px-5 py-4 border-b border-line flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-blue-700">
                 Onboarding &amp; SNMP / Exporter Doctor
@@ -111,7 +115,7 @@ export function SetupDoctorModal({
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
             {loading ? (
               <div className="py-10 text-center text-[13.5px] text-ink-600">
                 Menjalankan pemeriksaan 5 lapis secara live…
@@ -216,7 +220,7 @@ export function SetupDoctorModal({
             ) : null}
           </div>
 
-          <div className="px-5 py-3.5 border-t border-line bg-surface-subtle/60 flex flex-wrap items-center justify-between gap-2">
+          <div className="shrink-0 px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-line bg-surface-subtle/60 flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => void runAudit()}

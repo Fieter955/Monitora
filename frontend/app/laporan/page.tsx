@@ -51,7 +51,7 @@ export default function ReportsPage() {
       />
 
       <section
-        className="grid grid-cols-[48px_minmax(0,1fr)_auto] max-[620px]:grid-cols-[40px_1fr] items-center gap-4 p-5 bg-surface border border-line rounded-card shadow-card"
+        className="grid grid-cols-[48px_minmax(0,1fr)_auto] max-[620px]:grid-cols-[40px_1fr] items-center gap-4 p-5 max-[620px]:p-4 bg-surface border border-line rounded-card shadow-card"
         aria-labelledby="status-report-title"
       >
         <span
@@ -80,7 +80,7 @@ export default function ReportsPage() {
 
       {isAdmin && (
         <section
-          className="mt-4 grid grid-cols-[48px_minmax(0,1fr)_auto] max-[780px]:grid-cols-[40px_1fr] items-center gap-4 p-5 bg-surface border border-blue-600/25 rounded-card shadow-card"
+          className="mt-4 grid grid-cols-[48px_minmax(0,1fr)_auto] max-[780px]:grid-cols-[40px_1fr] items-center gap-4 p-5 max-[620px]:p-4 bg-surface border border-blue-600/25 rounded-card shadow-card"
           aria-labelledby="ai-shift-report-title"
         >
           <span
@@ -101,7 +101,7 @@ export default function ReportsPage() {
           <div className="flex flex-wrap items-center gap-2 max-[780px]:col-span-full">
             <button
               type="button"
-              className={buttonClasses({variant: "primary"})}
+              className={cn(buttonClasses({variant: "primary"}), "max-[620px]:w-full")}
               onClick={() =>
                 openMonitoraAssistant({
                   newSession: true,
@@ -116,7 +116,7 @@ export default function ReportsPage() {
             </button>
             <button
               type="button"
-              className={buttonClasses({variant: "default"})}
+              className={cn(buttonClasses({variant: "default"}), "max-[620px]:w-full")}
               onClick={() =>
                 openMonitoraAssistant({
                   newSession: true,

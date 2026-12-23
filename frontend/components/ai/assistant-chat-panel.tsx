@@ -764,7 +764,9 @@ export function AssistantChatPanel({
         onSubmit={handleFormSubmit}
         className={cn(
           "bg-gradient-to-t from-canvas via-canvas/95 to-transparent pt-2",
-          compact ? "px-3.5 pb-3" : "px-6 pb-4 max-[640px]:px-4",
+          compact
+            ? "px-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+            : "px-6 pb-[max(1rem,env(safe-area-inset-bottom))] max-[640px]:px-4 max-[640px]:pb-[max(0.75rem,env(safe-area-inset-bottom))]",
         )}
       >
         <div className={cn("mx-auto", compact ? "w-full" : "max-w-[760px]")}>
@@ -797,7 +799,7 @@ export function AssistantChatPanel({
               rows={1}
               placeholder="Ketik pertanyaan Anda di sini…"
               disabled={sending}
-              className="flex-1 resize-none border-0 bg-transparent py-2 text-[14px] text-ink-900 placeholder:text-ink-500 focus:outline-none max-h-[132px]"
+              className="flex-1 resize-none border-0 bg-transparent py-2 text-[14px] max-[640px]:text-[16px] text-ink-900 placeholder:text-ink-500 focus:outline-none max-h-[132px]"
             />
             <button
               type="submit"

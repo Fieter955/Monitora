@@ -48,7 +48,7 @@ export default function LoginPage() {
   return (
     <main className="min-h-screen grid grid-cols-[minmax(340px,0.9fr)_minmax(440px,1.1fr)] max-[820px]:grid-cols-1 bg-surface">
       <section
-        className="flex flex-col justify-between p-12 lg:p-16 max-[820px]:min-h-[280px] max-[820px]:p-8 text-[#e6f1f8] bg-navy-950"
+        className="flex flex-col justify-between p-12 lg:p-16 max-[820px]:min-h-0 max-[820px]:px-5 max-[820px]:py-6 text-[#e6f1f8] bg-navy-950"
         aria-labelledby="product-title"
       >
         <div className="flex items-center gap-3">
@@ -69,17 +69,17 @@ export default function LoginPage() {
             </span>
           </div>
         </div>
-        <div className="max-w-[520px] my-8">
-          <p className="mb-3 text-[#6cc1ed] text-[13px] font-medium">
+        <div className="max-w-[520px] my-8 max-[820px]:my-4">
+          <p className="mb-3 max-[820px]:mb-1.5 text-[#6cc1ed] text-[13px] font-medium">
             Portal Monitoring Infrastruktur
           </p>
           <h1
             id="product-title"
-            className="m-0 text-white font-semibold text-[clamp(32px,4vw,48px)] max-[820px]:text-[32px] leading-[1.1] tracking-[-0.025em]"
+            className="m-0 text-white font-semibold text-[clamp(32px,4vw,48px)] max-[820px]:text-[28px] max-[620px]:text-[24px] leading-[1.1] tracking-[-0.025em]"
           >
             Kondisi layanan, terlihat dalam satu tempat
           </h1>
-          <p className="mt-4 mb-0 max-w-[440px] text-[#adc2d1] text-[15px] leading-6 max-[620px]:text-[14px]">
+          <p className="mt-4 max-[820px]:mt-2 mb-0 max-w-[440px] text-[#adc2d1] text-[15px] leading-6 max-[620px]:text-[14px]">
             Pantau server, jaringan, dan layanan digital kantor untuk penanganan gangguan yang lebih
             cepat.
           </p>
@@ -90,7 +90,7 @@ export default function LoginPage() {
       </section>
 
       <section
-        className="grid place-items-center p-8 max-[620px]:px-6 bg-canvas"
+        className="grid place-items-center p-8 max-[820px]:items-start max-[820px]:py-6 max-[620px]:px-5 bg-canvas"
         aria-labelledby="login-title"
       >
         <div className="w-[min(400px,100%)]">
@@ -115,6 +115,8 @@ export default function LoginPage() {
                 name="username"
                 className={inputClasses}
                 autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
                 required
                 minLength={3}
                 value={username}

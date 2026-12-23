@@ -59,10 +59,10 @@ export function AlertGuideModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="guide-modal-title"
-        className="fixed inset-0 z-[85] flex items-center justify-center p-4 pointer-events-none"
+        className="fixed inset-0 z-[85] flex items-center justify-center p-3 sm:p-4 pointer-events-none"
       >
-        <div className="pointer-events-auto w-full max-w-[600px] max-h-[85vh] flex flex-col bg-surface border border-line rounded-card shadow-[0_20px_50px_rgba(15,23,42,0.18)] overflow-hidden">
-          <div className="shrink-0 flex items-start justify-between gap-4 px-6 py-5 border-b border-line">
+        <div className="pointer-events-auto w-full max-w-[600px] max-h-[90dvh] flex flex-col bg-surface border border-line rounded-card shadow-[0_20px_50px_rgba(15,23,42,0.18)] overflow-hidden">
+          <div className="shrink-0 flex items-start justify-between gap-4 px-4 py-4 sm:px-6 sm:py-5 border-b border-line">
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <StatusBadge status={alert.severity} />
@@ -96,7 +96,7 @@ export function AlertGuideModal({
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-6 py-5 grid gap-4">
+          <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 grid gap-4">
             {matchedPlaybook?.description && (
               <p className="m-0 text-[13px] leading-relaxed text-ink-700">
                 {matchedPlaybook.description}
@@ -145,7 +145,7 @@ export function AlertGuideModal({
             )}
           </div>
 
-          <div className="shrink-0 flex items-center justify-between gap-2 px-6 py-4 border-t border-line bg-surface">
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-6 sm:py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-line bg-surface">
             <div>
               {isAdmin && (
                 <button

@@ -257,9 +257,9 @@ function TelemetryContent() {
         className="mb-5 flex flex-wrap items-center justify-between gap-3"
         aria-label="Filter dan rentang waktu telemetri"
       >
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 max-[640px]:w-full">
           <select
-            className={cn(inputClasses, "w-auto min-w-[220px] max-w-[300px] bg-surface")}
+            className={cn(inputClasses, "w-auto min-w-[220px] max-w-[300px] max-[640px]:w-full max-[640px]:min-w-0 max-[640px]:max-w-none bg-surface")}
             aria-label="Filter perangkat jaringan"
             value={effectiveDeviceId ?? ""}
             onChange={(e) => {
@@ -277,7 +277,7 @@ function TelemetryContent() {
           </select>
 
           <select
-            className={cn(inputClasses, "w-auto min-w-[196px] bg-surface")}
+            className={cn(inputClasses, "w-auto min-w-[196px] max-[640px]:w-full max-[640px]:min-w-0 bg-surface")}
             aria-label="Interface SNMP"
             value={selectedInterface}
             onChange={(e) => setSelectedInterface(e.target.value)}
@@ -292,8 +292,8 @@ function TelemetryContent() {
           </select>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className={segmentedTrackClasses} role="group" aria-label="Rentang waktu">
+        <div className="flex flex-wrap items-center gap-3 max-[640px]:w-full">
+          <div className={cn(segmentedTrackClasses, "max-w-full flex-nowrap overflow-x-auto")} role="group" aria-label="Rentang waktu">
             {RANGE_OPTIONS.map((opt) => (
               <button
                 key={opt.key}

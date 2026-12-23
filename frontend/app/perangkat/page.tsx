@@ -427,9 +427,9 @@ export default function DevicesPage() {
                   : `${filteredPhysicalDevices.length} perangkat fisik terdaftar · sinkron otomatis dengan Peta`}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 max-[620px]:w-full">
             <select
-              className={cn(inputClasses, "w-auto min-w-[180px] bg-surface")}
+              className={cn(inputClasses, "w-auto min-w-[180px] max-[620px]:w-full max-[620px]:min-w-0 bg-surface")}
               aria-label="Filter status pemantauan"
               value={monitoringFilter}
               onChange={(e) => setMonitoringFilter(e.target.value as MonitoringFilter)}
@@ -466,117 +466,196 @@ export default function DevicesPage() {
             }
           />
         ) : (
-          <div className={tableWrapClasses}>
-            <table className={dataTableClasses}>
-              <thead>
-                <tr>
-                  <th className={thClasses}>Perangkat</th>
-                  <th className={thClasses}>Jenis &amp; Port</th>
-                  <th className={thClasses}>Terhubung Ke</th>
-                  <th className={thClasses}>Pemantauan</th>
-                  <th className={thClasses}>Lokasi / Status</th>
-                  {isAdmin && (
-                    <th className={thClasses}>
-                      <span className="sr-only">Tindakan</span>
-                    </th>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {(activeTab === "mapped"
-                  ? filteredMappedDevices.map((d) => ({
-                    key: `mapped:${d.id}`,
-                    items: [d],
-                    isGrouped: false,
-                    label: d.name,
-                    modelName: d.model_name ?? "",
-                    kind: d.kind,
-                    portCount: d.port_count ?? null,
-                  }))
-                  : activeTab === "stock"
-                    ? stockGroupedRows
-                    : allGroupedRows
-                ).flatMap((group) => {
-                  const isExpanded = expandedGroups.has(group.key);
-                  if (group.isGrouped) {
-                    const mappedInGroup = group.items.filter((i) => i.room_id != null).length;
-                    const stockInGroup = group.items.length - mappedInGroup;
-                    const firstStock = group.items.find((i) => i.room_id == null) ?? group.items[0];
-                    const groupRow = (
-                      <tr key={group.key} className={cn(tableRowClasses, "bg-[#fafbfc]")}>
-                        <td className={tdClasses}>
-                          <button
-                            type="button"
-                            className="group block p-0 text-inherit bg-transparent border-0 text-left cursor-pointer"
-                            onClick={() => toggleGroup(group.key)}
-                          >
-                            <span className={cn(tablePrimaryClasses, "inline-flex items-center gap-2")}>
-                              <span>{group.label}</span>
-                              <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 text-[11px] font-bold tabular-nums">
-                                {group.items.length} unit
-                              </span>
-                            </span>
-                            <span className={tableSecondaryClasses}>
-                              {mappedInGroup > 0 && `${mappedInGroup} di Peta`}
-                              {mappedInGroup > 0 && stockInGroup > 0 && " · "}
-                              {stockInGroup > 0 && `${stockInGroup} Stok tersedia`}
-                            </span>
-                          </button>
-                        </td>
-                        <td className={tdClasses}>
-                          <span className={tablePrimaryClasses}>
-                            {kindLabels[group.kind] ?? group.kind}
-                          </span>
-                          {group.portCount != null && (
-                            <span className={tableSecondaryClasses}>{group.portCount} port/unit</span>
-                          )}
-                        </td>
-                        <td className={tdClasses}>
-                          <span className="text-ink-500 text-[12.5px]">
-                            {activeTab === "stock" ? "Belum dipasang (Stok)" : "Bervariasi per unit"}
-                          </span>
-                        </td>
-                        <td className={tdClasses}>
-                          <span className="text-ink-500 text-[12.5px]">
-                            {isExpanded ? "Tampilkan rincian di bawah" : "Klik untuk lihat unit"}
-                          </span>
-                        </td>
-                        <td className={tdClasses}>
-                          <span className="inline-block px-2 py-0.5 rounded-md bg-surface-subtle text-ink-700 text-[12px] font-medium">
-                            {activeTab === "stock" ? "Stok Gudang" : "Kelompok Model"}
-                          </span>
-                        </td>
-                        {isAdmin && (
+          <>
+            <div className={cn(tableWrapClasses, "max-[820px]:hidden")}>
+              <table className={dataTableClasses}>
+                <thead>
+                  <tr>
+                    <th className={thClasses}>Perangkat</th>
+                    <th className={thClasses}>Jenis &amp; Port</th>
+                    <th className={thClasses}>Terhubung Ke</th>
+                    <th className={thClasses}>Pemantauan</th>
+                    <th className={thClasses}>Lokasi / Status</th>
+                    {isAdmin && (
+                      <th className={thClasses}>
+                        <span className="sr-only">Tindakan</span>
+                      </th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(activeTab === "mapped"
+                    ? filteredMappedDevices.map((d) => ({
+                      key: `mapped:${d.id}`,
+                      items: [d],
+                      isGrouped: false,
+                      label: d.name,
+                      modelName: d.model_name ?? "",
+                      kind: d.kind,
+                      portCount: d.port_count ?? null,
+                    }))
+                    : activeTab === "stock"
+                      ? stockGroupedRows
+                      : allGroupedRows
+                  ).flatMap((group) => {
+                    const isExpanded = expandedGroups.has(group.key);
+                    if (group.isGrouped) {
+                      const mappedInGroup = group.items.filter((i) => i.room_id != null).length;
+                      const stockInGroup = group.items.length - mappedInGroup;
+                      const firstStock = group.items.find((i) => i.room_id == null) ?? group.items[0];
+                      const groupRow = (
+                        <tr key={group.key} className={cn(tableRowClasses, "bg-[#fafbfc]")}>
                           <td className={tdClasses}>
-                            <div className={tableActionsClasses}>
-                              {stockInGroup > 0 && (
-                                <Link
-                                  href={`/peta?placeStock=${firstStock.id}`}
-                                  className={buttonClasses({ size: "sm" }, "no-underline")}
-                                >
-                                  Pasang ke Peta
-                                </Link>
-                              )}
-                              <button
-                                type="button"
-                                className={buttonClasses({ size: "sm" })}
-                                onClick={() => toggleGroup(group.key)}
-                              >
-                                {isExpanded ? "Tutup" : `Rincian (${group.items.length})`}
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              className="group block p-0 text-inherit bg-transparent border-0 text-left cursor-pointer"
+                              onClick={() => toggleGroup(group.key)}
+                            >
+                              <span className={cn(tablePrimaryClasses, "inline-flex items-center gap-2")}>
+                                <span>{group.label}</span>
+                                <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 text-[11px] font-bold tabular-nums">
+                                  {group.items.length} unit
+                                </span>
+                              </span>
+                              <span className={tableSecondaryClasses}>
+                                {mappedInGroup > 0 && `${mappedInGroup} di Peta`}
+                                {mappedInGroup > 0 && stockInGroup > 0 && " · "}
+                                {stockInGroup > 0 && `${stockInGroup} Stok tersedia`}
+                              </span>
+                            </button>
                           </td>
+                          <td className={tdClasses}>
+                            <span className={tablePrimaryClasses}>
+                              {kindLabels[group.kind] ?? group.kind}
+                            </span>
+                            {group.portCount != null && (
+                              <span className={tableSecondaryClasses}>{group.portCount} port/unit</span>
+                            )}
+                          </td>
+                          <td className={tdClasses}>
+                            <span className="text-ink-500 text-[12.5px]">
+                              {activeTab === "stock" ? "Belum dipasang (Stok)" : "Bervariasi per unit"}
+                            </span>
+                          </td>
+                          <td className={tdClasses}>
+                            <span className="text-ink-500 text-[12.5px]">
+                              {isExpanded ? "Tampilkan rincian di bawah" : "Klik untuk lihat unit"}
+                            </span>
+                          </td>
+                          <td className={tdClasses}>
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-surface-subtle text-ink-700 text-[12px] font-medium">
+                              {activeTab === "stock" ? "Stok Gudang" : "Kelompok Model"}
+                            </span>
+                          </td>
+                          {isAdmin && (
+                            <td className={tdClasses}>
+                              <div className={tableActionsClasses}>
+                                {stockInGroup > 0 && (
+                                  <Link
+                                    href={`/peta?placeStock=${firstStock.id}`}
+                                    className={buttonClasses({ size: "sm" }, "no-underline")}
+                                  >
+                                    Pasang ke Peta
+                                  </Link>
+                                )}
+                                <button
+                                  type="button"
+                                  className={buttonClasses({ size: "sm" })}
+                                  onClick={() => toggleGroup(group.key)}
+                                >
+                                  {isExpanded ? "Tutup" : `Rincian (${group.items.length})`}
+                                </button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                      if (!isExpanded) return [groupRow];
+                      return [groupRow, ...group.items.map((device) => renderDeviceRow(device, true))];
+                    }
+                    return [renderDeviceRow(group.items[0], false)];
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="hidden max-[820px]:grid divide-y divide-line">
+              {(activeTab === "mapped"
+                ? filteredMappedDevices.map((d) => ({
+                  key: `mapped:${d.id}`,
+                  items: [d],
+                  isGrouped: false,
+                  label: d.name,
+                  modelName: d.model_name ?? "",
+                  kind: d.kind,
+                  portCount: d.port_count ?? null,
+                }))
+                : activeTab === "stock"
+                  ? stockGroupedRows
+                  : allGroupedRows
+              ).flatMap((group) => {
+                const isExpanded = expandedGroups.has(group.key);
+                if (group.isGrouped) {
+                  const mappedInGroup = group.items.filter((i) => i.room_id != null).length;
+                  const stockInGroup = group.items.length - mappedInGroup;
+                  const firstStock = group.items.find((i) => i.room_id == null) ?? group.items[0];
+                  const groupCard = (
+                    <article key={`m-group-${group.key}`} className="p-4 bg-[#fafbfc] grid gap-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          className="min-w-0 p-0 text-inherit bg-transparent border-0 text-left cursor-pointer"
+                          onClick={() => toggleGroup(group.key)}
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <strong className="font-semibold text-[14px] text-ink-900 break-words">
+                              {group.label}
+                            </strong>
+                            <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 text-[11px] font-bold tabular-nums">
+                              {group.items.length} unit
+                            </span>
+                          </div>
+                          <span className="block mt-0.5 text-[12px] text-ink-500">
+                            {kindLabels[group.kind] ?? group.kind}
+                            {group.portCount != null ? ` · ${group.portCount} port/unit` : ""}
+                          </span>
+                          <span className="block mt-0.5 text-[12px] text-ink-600">
+                            {mappedInGroup > 0 && `${mappedInGroup} di Peta`}
+                            {mappedInGroup > 0 && stockInGroup > 0 && " · "}
+                            {stockInGroup > 0 && `${stockInGroup} Stok tersedia`}
+                          </span>
+                        </button>
+                        <span className="shrink-0 px-2 py-0.5 rounded-md bg-surface-subtle border border-line text-ink-700 text-[11.5px] font-medium">
+                          {activeTab === "stock" ? "Stok" : "Model"}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 pt-2 border-t border-line/70">
+                        {isAdmin && stockInGroup > 0 && (
+                          <Link
+                            href={`/peta?placeStock=${firstStock.id}`}
+                            className={buttonClasses({ size: "sm" }, "no-underline")}
+                          >
+                            Pasang ke Peta
+                          </Link>
                         )}
-                      </tr>
-                    );
-                    if (!isExpanded) return [groupRow];
-                    return [groupRow, ...group.items.map((device) => renderDeviceRow(device, true))];
-                  }
-                  return [renderDeviceRow(group.items[0], false)];
-                })}
-              </tbody>
-            </table>
-          </div>
+                        <button
+                          type="button"
+                          className={buttonClasses({ size: "sm" })}
+                          onClick={() => toggleGroup(group.key)}
+                        >
+                          {isExpanded ? "Tutup" : `Rincian (${group.items.length})`}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                  if (!isExpanded) return [groupCard];
+                  return [groupCard, ...group.items.map((device) => renderDeviceMobileCard(device, true))];
+                }
+                return [renderDeviceMobileCard(group.items[0], false)];
+              })}
+            </div>
+          </>
         )}
       </section>
 
@@ -800,6 +879,194 @@ export default function DevicesPage() {
           </td>
         )}
       </tr>
+    );
+  }
+
+  function renderDeviceMobileCard(device: Device, indented: boolean) {
+    const uplinkDevice =
+      device.uplink_type === "device" && device.uplink_device_id != null
+        ? deviceById.get(device.uplink_device_id)
+        : undefined;
+    const usedPorts = usedPortsByDevice.get(device.id) ?? 0;
+    const hostedVms = vmCountByHost.get(device.id) ?? 0;
+    const isStock = device.room_id == null;
+    const isUnplugged =
+      !isStock &&
+      (device.uplink_type === "" ||
+        (device.uplink_type === "device" && device.uplink_device_id == null));
+    const locationPath = device.room_id
+      ? locationPathForId(device.room_id, locations).join(" · ")
+      : "";
+    const isNetworkPortDevice = NETWORK_PORT_KINDS.has(device.kind);
+
+    return (
+      <article
+        key={`m-dev-${device.id}`}
+        className={cn(
+          "p-4 grid gap-3",
+          indented && "bg-[#fcfdfe] pl-6 border-l-2 border-l-blue-100",
+        )}
+      >
+        <div className="flex items-start justify-between gap-2.5">
+          <button
+            type="button"
+            className="min-w-0 p-0 text-inherit bg-transparent border-0 text-left cursor-pointer"
+            onClick={() => setSelectedDevice(device)}
+          >
+            <strong className="block font-semibold text-[14px] leading-5 text-ink-900 hover:text-blue-700 hover:underline break-words">
+              {device.name}
+            </strong>
+          </button>
+          {isStock ? (
+            isAdmin ? (
+              <Link
+                href={`/peta?placeStock=${device.id}`}
+                className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11.5px] font-semibold no-underline hover:bg-blue-100"
+              >
+                Stok · Pasang
+              </Link>
+            ) : (
+              <span className="shrink-0 inline-block px-2 py-0.5 rounded-md bg-surface-subtle text-ink-700 text-[11.5px] font-medium">
+                Stok
+              </span>
+            )
+          ) : (
+            <Link
+              href={`/peta?device=${device.id}`}
+              className="shrink-0 max-w-[48%] text-right text-[12px] font-medium text-blue-700 no-underline hover:underline break-words"
+            >
+              {locationPath || "Di Peta"}
+            </Link>
+          )}
+        </div>
+
+        <dl className="m-0 grid grid-cols-2 max-[380px]:grid-cols-1 gap-x-3 gap-y-2 text-[12.5px]">
+          <div className="min-w-0">
+            <dt className="text-[11px] font-medium text-ink-500">Jenis &amp; Port</dt>
+            <dd className="m-0 mt-0.5 text-ink-900 font-medium">
+              <span className="block">{kindLabels[device.kind] ?? device.kind}</span>
+              <span className="inline-flex flex-wrap gap-1 mt-0.5">
+                {device.kind === "hypervisor" && (
+                  <span className="inline-block px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 text-[11px] font-semibold">
+                    {hostedVms > 0 ? `${hostedVms} VM aktif` : "Wadah VM"}
+                  </span>
+                )}
+                {isNetworkPortDevice && device.port_count != null && (
+                  <span
+                    className={cn(
+                      "inline-block px-1.5 py-0.5 rounded text-[11px] font-semibold tabular-nums",
+                      usedPorts >= device.port_count
+                        ? "bg-warning-bg text-warning"
+                        : "bg-surface-subtle text-ink-700",
+                    )}
+                  >
+                    {usedPorts}/{device.port_count} port
+                  </span>
+                )}
+              </span>
+            </dd>
+          </div>
+
+          <div className="min-w-0">
+            <dt className="text-[11px] font-medium text-ink-500">Pemantauan</dt>
+            <dd className="m-0 mt-0.5 text-ink-900 font-medium break-words">
+              <span className="block">{monitoringMethodLabel(device)}</span>
+              {device.prometheus_job !== "none" &&
+                device.prometheus_target &&
+                device.prometheus_target !== "not-monitored" && (
+                  <span className="block text-[11.5px] font-normal font-mono text-ink-500 break-all">
+                    {device.prometheus_target}
+                  </span>
+                )}
+            </dd>
+          </div>
+
+          <div className="min-w-0 col-span-full">
+            <dt className="text-[11px] font-medium text-ink-500">Terhubung Ke</dt>
+            <dd className="m-0 mt-0.5">
+              {isStock ? (
+                <span className="text-ink-500 text-[12px]">Belum dipasang (Stok)</span>
+              ) : device.uplink_type === "isp" ? (
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[12px] font-semibold">
+                  ISP (Internet Utama)
+                  <span
+                    className={cn(
+                      "px-1 py-0.5 rounded text-[10px] font-bold",
+                      device.uplink_media === "fiber"
+                        ? "bg-amber-100 text-amber-800"
+                        : "bg-red-100 text-red-700",
+                    )}
+                  >
+                    {device.uplink_media === "fiber" ? "FO" : "LAN"}
+                  </span>
+                </span>
+              ) : uplinkDevice ? (
+                <span className="inline-flex flex-wrap items-center gap-1.5 text-ink-900 font-medium">
+                  <span>{uplinkDevice.name}</span>
+                  <span className="text-[12px] font-normal text-ink-500">
+                    {device.uplink_port_number ? `Port ${device.uplink_port_number}` : "Terhubung"}
+                  </span>
+                  <span
+                    className={cn(
+                      "px-1 py-0.5 rounded text-[10px] font-bold",
+                      device.uplink_media === "fiber"
+                        ? "bg-amber-100 text-amber-800"
+                        : "bg-red-100 text-red-700",
+                    )}
+                  >
+                    {device.uplink_media === "fiber" ? "FO" : "LAN"}
+                  </span>
+                </span>
+              ) : isUnplugged ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-50 text-red-700 text-[11.5px] font-semibold">
+                  Tidak terhubung (Nganggur)
+                </span>
+              ) : (
+                <span className="text-ink-500 text-[12px]">Belum dihubungkan</span>
+              )}
+            </dd>
+          </div>
+        </dl>
+
+        {isAdmin && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-line/70">
+            {isStock ? (
+              <Link
+                href={`/peta?placeStock=${device.id}`}
+                className={buttonClasses({ size: "sm" }, "no-underline flex-1")}
+                title="Pilih lokasi di peta untuk memasang unit stok ini"
+              >
+                Pasang ke Peta
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className={buttonClasses({ size: "sm" }, "flex-1")}
+                onClick={() => setReplacingDevice(device)}
+                title="Ganti perangkat ini dengan unit stok atau perangkat baru"
+              >
+                Ganti
+              </button>
+            )}
+            <button
+              type="button"
+              className={iconButtonClasses("border border-line-strong bg-surface")}
+              aria-label={`Edit ${device.name}`}
+              onClick={() => setEditing(device)}
+            >
+              <Icon name="edit" />
+            </button>
+            <button
+              type="button"
+              className={iconButtonClasses("border border-line-strong bg-surface")}
+              aria-label={`Arsipkan ${device.name}`}
+              onClick={() => void remove(device)}
+            >
+              <Icon name="trash" />
+            </button>
+          </div>
+        )}
+      </article>
     );
   }
 }
