@@ -15,6 +15,7 @@ import {
 } from "@/components/ui";
 import {api, ApiError} from "@/lib/api";
 import {cn} from "@/lib/cn";
+import {tactileSound} from "@/lib/tactile-audio";
 import type {
   Device,
   DeviceKind,
@@ -318,6 +319,7 @@ export function ReplaceDeviceModal({
         method: "POST",
         body: JSON.stringify(payload),
       });
+      tactileSound.success();
       await onReplaced(
         res,
         `${device.name} digantikan oleh ${res.replacement.name}.${
@@ -327,6 +329,7 @@ export function ReplaceDeviceModal({
         }`,
       );
     } catch (reason) {
+      tactileSound.error();
       setError(reason instanceof ApiError ? reason.message : "Gagal mengganti perangkat.");
       setSubmitting(false);
     }
@@ -334,12 +337,12 @@ export function ReplaceDeviceModal({
 
   return (
     <div
-      className="fixed inset-0 z-[130] grid place-items-center p-4 bg-[rgba(5,22,35,0.52)]"
+      className="fixed inset-0 z-[130] grid place-items-center p-4 bg-[rgba(5,22,35,0.52)] t-scrim-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="replace-modal-title"
     >
-      <div className="w-full max-w-[660px] max-h-[92vh] flex flex-col bg-white border border-line rounded-[10px] shadow-[0_24px_60px_rgba(7,29,45,0.28)] overflow-hidden">
+      <div className="w-full max-w-[660px] max-h-[92vh] flex flex-col bg-white border border-line rounded-[10px] shadow-[0_24px_60px_rgba(7,29,45,0.28)] overflow-hidden t-modal-in">
         <header className="flex items-start justify-between gap-3 px-5 py-4 border-b border-line shrink-0">
           <div>
             <h2 id="replace-modal-title" className="m-0 text-[17px] font-bold text-ink-900">

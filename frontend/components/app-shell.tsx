@@ -5,9 +5,11 @@ import Link from "next/link";
 import {usePathname, useRouter} from "next/navigation";
 import {useEffect, useRef, useState} from "react";
 import {AssistantFloatingDrawer} from "@/components/ai/assistant-floating-drawer";
+import {useTactileSound} from "@/components/tactile-provider";
 import {eyebrowClasses, iconButtonClasses} from "@/components/ui";
 import {api} from "@/lib/api";
 import {cn} from "@/lib/cn";
+import {tactileSound} from "@/lib/tactile-audio";
 import type {SystemCapabilities, User} from "@/lib/types";
 import {Icon} from "./icons";
 
@@ -24,13 +26,14 @@ const navigation = [
 ];
 
 const navLinkClasses =
-  "h-9 max-[820px]:min-h-11 max-[820px]:text-[15px] flex items-center gap-3 px-3 text-[#b8cad8] no-underline rounded-lg text-[14px] font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:text-white hover:bg-white/[0.07]";
+  "h-9 max-[820px]:min-h-11 max-[820px]:text-[15px] flex items-center gap-3 px-3 text-[#b8cad8] no-underline rounded-lg text-[14px] font-medium t-press hover:text-white hover:bg-white/[0.07]";
 
 const SIDEBAR_STORAGE_KEY = "monitora:sidebar-open";
 
 export function AppShell({children}: {children: React.ReactNode}) {
   const pathname = usePathname();
   const router = useRouter();
+  const {enabled: soundEnabled, toggleEnabled: toggleSound} = useTactileSound();
   const [user, setUser] = useState<User | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [desktopOpen, setDesktopOpen] = useState(() => {
@@ -107,6 +110,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
   function toggleDesktopSidebar() {
     setDesktopOpen((prev) => {
       const next = !prev;
+      tactileSound.toggle(next);
       try {
         window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
       } catch {
@@ -185,7 +189,9 @@ export function AppShell({children}: {children: React.ReactNode}) {
           />
           {!desktopOpen && (
             <button
-              className="hidden min-[821px]:inline-grid group relative size-9 place-items-center rounded-lg bg-transparent border border-transparent cursor-pointer transition-colors duration-150 hover:bg-white/[0.08] focus-visible:bg-white/[0.08]"
+              type="button"
+              data-tactile="none"
+              className="hidden min-[821px]:inline-grid group relative size-9 place-items-center rounded-lg bg-transparent border border-transparent cursor-pointer t-press t-press-icon hover:bg-white/[0.08] focus-visible:bg-white/[0.08]"
               aria-label="Buka sidebar"
               onClick={toggleDesktopSidebar}
             >
@@ -221,6 +227,8 @@ export function AppShell({children}: {children: React.ReactNode}) {
           </div>
           {desktopOpen && (
             <button
+              type="button"
+              data-tactile="none"
               className={iconButtonClasses(
                 "hidden min-[821px]:inline-grid ml-auto text-[#9db5c6] hover:text-white hover:bg-white/[0.08] hover:border-transparent",
               )}
@@ -309,7 +317,9 @@ export function AppShell({children}: {children: React.ReactNode}) {
 
       {menuOpen && (
         <button
-          className="hidden max-[820px]:block fixed inset-0 z-40 w-full bg-[rgba(8,36,61,0.45)] border-0 print:hidden"
+          type="button"
+          data-tactile="none"
+          className="hidden max-[820px]:block fixed inset-0 z-40 w-full bg-[rgba(8,36,61,0.45)] border-0 t-scrim-in print:hidden"
           aria-label="Tutup navigasi"
           onClick={() => setMenuOpen(false)}
         />
@@ -341,6 +351,23 @@ export function AppShell({children}: {children: React.ReactNode}) {
             </span>
           </div>
           <div className="ml-auto flex items-center gap-3">
+            <button
+              type="button"
+              data-tactile="none"
+              className={iconButtonClasses(
+                soundEnabled ? "text-ink-700" : "text-ink-400",
+              )}
+              aria-label={soundEnabled ? "Matikan suara UI" : "Aktifkan suara UI"}
+              aria-pressed={soundEnabled}
+              title={
+                soundEnabled
+                  ? "Suara UI aktif (klik untuk matikan)"
+                  : "Suara UI mati (klik untuk aktifkan)"
+              }
+              onClick={toggleSound}
+            >
+              <Icon name={soundEnabled ? "volume-on" : "volume-off"} />
+            </button>
             <span
               className="size-8 grid place-items-center text-navy-800 bg-blue-100 rounded-full text-[13px] font-semibold"
               aria-hidden="true"

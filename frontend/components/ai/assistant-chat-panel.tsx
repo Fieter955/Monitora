@@ -6,9 +6,10 @@ import {AssistantMiniChartCard} from "@/components/ai/assistant-mini-chart-card"
 import {AssistantToolSteps} from "@/components/ai/assistant-tool-steps";
 import {MarkdownContent} from "@/components/ai/markdown-content";
 import {Icon} from "@/components/icons";
-import {panelClasses} from "@/components/ui";
+import {CopyFeedbackIcon, panelClasses} from "@/components/ui";
 import {api, ApiError} from "@/lib/api";
 import {cn} from "@/lib/cn";
+import {tactileSound} from "@/lib/tactile-audio";
 import type {
   AiChatAskResponse,
   AiChatMessage,
@@ -355,10 +356,11 @@ export function AssistantChatPanel({
   async function handleCopyAnswer(messageId: number, text: string) {
     try {
       await navigator.clipboard.writeText(text);
+      tactileSound.success();
       setCopiedId(messageId);
       setTimeout(() => setCopiedId((prev) => (prev === messageId ? null : prev)), 1800);
     } catch {
-      // Abaikan jika clipboard tidak tersedia
+      tactileSound.error();
     }
   }
 
@@ -414,10 +416,10 @@ export function AssistantChatPanel({
                 <div className="relative flex items-center gap-3.5">
                   <div className="relative size-11 shrink-0 grid place-items-center">
                     <span
-                      className="absolute inset-0 rounded-full bg-aqua-400/40 blur-md animate-orb-glow"
+                      className="absolute inset-0 rounded-full bg-aqua-400/30 blur-md opacity-70"
                       aria-hidden="true"
                     />
-                    <span className="relative size-11 rounded-full bg-gradient-to-br from-blue-600 via-blue-700 to-aqua-400 grid place-items-center text-white shadow-md ring-1 ring-white/25 animate-orb-float">
+                    <span className="relative size-11 rounded-full bg-gradient-to-br from-blue-600 via-blue-700 to-aqua-400 grid place-items-center text-white shadow-md ring-1 ring-white/25">
                       <Icon name="sparkles" className="w-5 h-5" />
                     </span>
                   </div>
@@ -442,7 +444,7 @@ export function AssistantChatPanel({
                       key={item.prompt}
                       type="button"
                       onClick={() => void submitQuestion(item.prompt)}
-                      className="group flex items-center gap-3 text-left rounded-xl border border-line bg-surface p-3 shadow-[var(--shadow-card)] hover:-translate-y-0.5 hover:border-blue-600/40 hover:shadow-md transition-all cursor-pointer"
+                      className="group flex items-center gap-3 text-left rounded-xl border border-line bg-surface p-3 shadow-[var(--shadow-card)] hover:-translate-y-0.5 hover:border-blue-600/40 hover:shadow-md transition-[transform,border-color,box-shadow,background-color] duration-150 ease-[var(--ease-tactile)] t-press cursor-pointer"
                     >
                       <span
                         className={cn(
@@ -460,7 +462,7 @@ export function AssistantChatPanel({
                       </div>
                       <Icon
                         name="arrow-right"
-                        className="w-4 h-4 text-ink-500 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all shrink-0"
+                        className="w-4 h-4 text-ink-500 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-[opacity,transform] duration-150 ease-[var(--ease-tactile)] shrink-0"
                       />
                     </button>
                   ))}
@@ -493,10 +495,10 @@ export function AssistantChatPanel({
                   {/* Orb AI */}
                   <div className="relative size-[84px] grid place-items-center mb-4">
                     <span
-                      className="absolute inset-0 rounded-full bg-aqua-400/45 blur-xl animate-orb-glow"
+                      className="absolute inset-0 rounded-full bg-aqua-400/35 blur-xl opacity-70"
                       aria-hidden="true"
                     />
-                    <span className="relative size-[76px] rounded-full bg-gradient-to-br from-blue-600 via-blue-700 to-aqua-400 grid place-items-center text-white shadow-[0_8px_28px_rgba(56,189,248,0.35)] ring-1 ring-white/30 animate-orb-float">
+                    <span className="relative size-[76px] rounded-full bg-gradient-to-br from-blue-600 via-blue-700 to-aqua-400 grid place-items-center text-white shadow-[0_8px_28px_rgba(56,189,248,0.28)] ring-1 ring-white/30">
                       <Icon name="sparkles" className="w-8 h-8" />
                     </span>
                   </div>
@@ -551,7 +553,7 @@ export function AssistantChatPanel({
                       key={item.prompt}
                       type="button"
                       onClick={() => void submitQuestion(item.prompt)}
-                      className="group flex items-center gap-3.5 text-left rounded-2xl border border-line bg-surface p-4 shadow-[var(--shadow-card)] hover:-translate-y-0.5 hover:border-blue-600/45 hover:shadow-[0_8px_20px_rgba(18,97,160,0.09)] transition-all duration-200 cursor-pointer"
+                      className="group flex items-center gap-3.5 text-left rounded-2xl border border-line bg-surface p-4 shadow-[var(--shadow-card)] hover:-translate-y-0.5 hover:border-blue-600/45 hover:shadow-[0_8px_20px_rgba(18,97,160,0.09)] transition-[transform,border-color,box-shadow,background-color] duration-150 ease-[var(--ease-tactile)] t-press cursor-pointer"
                     >
                       <span
                         className={cn(
@@ -571,7 +573,7 @@ export function AssistantChatPanel({
                       </div>
                       <Icon
                         name="arrow-right"
-                        className="w-4 h-4 text-blue-700 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all shrink-0"
+                        className="w-4 h-4 text-blue-700 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-[opacity,transform] duration-150 ease-[var(--ease-tactile)] shrink-0"
                       />
                     </button>
                   ))}
@@ -617,19 +619,17 @@ export function AssistantChatPanel({
                       <div className="mt-2.5 pt-2 border-t border-line/60 flex items-center justify-end gap-2">
                         <button
                           type="button"
+                          data-tactile="none"
                           onClick={() => void handleCopyAnswer(msg.id, msg.content)}
                           className={cn(
-                            "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-medium border transition-colors cursor-pointer",
+                            "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-medium border transition-[color,background-color,border-color,opacity] duration-150 cursor-pointer t-press",
                             copiedId === msg.id
                               ? "bg-success-bg text-success border-success/25"
                               : "bg-transparent border-transparent text-ink-500 hover:bg-surface-subtle hover:text-ink-900 opacity-75 group-hover:opacity-100",
                           )}
                           title="Salin jawaban"
                         >
-                          <Icon
-                            name={copiedId === msg.id ? "check" : "copy"}
-                            className="w-3.5 h-3.5"
-                          />
+                          <CopyFeedbackIcon copied={copiedId === msg.id} className="w-3.5 h-3.5" />
                           <span>{copiedId === msg.id ? "Tersalin" : "Salin"}</span>
                         </button>
                       </div>
@@ -733,9 +733,9 @@ export function AssistantChatPanel({
                 </span>
                 <div className="rounded-2xl rounded-tl-sm border border-line bg-surface px-4 py-3 shadow-[var(--shadow-card)] inline-flex items-center gap-2.5 text-[13.5px]">
                   <span className="inline-flex gap-1" aria-hidden="true">
-                    <span className="size-1.5 rounded-full bg-blue-600 animate-bounce [animation-delay:-0.2s]" />
-                    <span className="size-1.5 rounded-full bg-blue-600 animate-bounce [animation-delay:-0.1s]" />
-                    <span className="size-1.5 rounded-full bg-aqua-400 animate-bounce" />
+                    <span className="size-1.5 rounded-full bg-blue-600 animate-pulse [animation-delay:0ms]" />
+                    <span className="size-1.5 rounded-full bg-blue-600 animate-pulse [animation-delay:150ms]" />
+                    <span className="size-1.5 rounded-full bg-aqua-400 animate-pulse [animation-delay:300ms]" />
                   </span>
                   <span className="font-medium animate-shimmer-text">
                     {LOADING_PHRASES[loadingPhraseIdx]}

@@ -61,7 +61,7 @@ export function AlertGuideModal({
         aria-labelledby="guide-modal-title"
         className="fixed inset-0 z-[85] flex items-center justify-center p-3 sm:p-4 pointer-events-none"
       >
-        <div className="pointer-events-auto w-full max-w-[600px] max-h-[90dvh] flex flex-col bg-surface border border-line rounded-card shadow-[0_20px_50px_rgba(15,23,42,0.18)] overflow-hidden">
+        <div className="pointer-events-auto w-full max-w-[600px] max-h-[90dvh] flex flex-col bg-surface border border-line rounded-card shadow-[0_20px_50px_rgba(15,23,42,0.18)] overflow-hidden t-modal-in">
           <div className="shrink-0 flex items-start justify-between gap-4 px-4 py-4 sm:px-6 sm:py-5 border-b border-line">
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">

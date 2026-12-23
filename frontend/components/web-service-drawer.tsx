@@ -26,6 +26,7 @@ import {
 } from "@/components/ui";
 import {api, ApiError} from "@/lib/api";
 import {cn} from "@/lib/cn";
+import {tactileSound} from "@/lib/tactile-audio";
 import type {Device, DeviceInput, HypervisorHost} from "@/lib/types";
 
 type WebRuntimeKind = "linux_server" | "windows_server";
@@ -79,17 +80,20 @@ export function WebServiceDrawer({
     event.preventDefault();
     const cleanWebName = webName.trim();
     if (cleanWebName.length < 2) {
+      tactileSound.error();
       setError("Nama website wajib diisi minimal 2 karakter.");
       return;
     }
 
     if (parentDeviceId == null) {
+      tactileSound.error();
       setError(
         "Pilih Server Fisik induk yang terdaftar di menu Perangkat. Tambahkan Server Fisik terlebih dahulu jika belum tersedia.",
       );
       return;
     }
     if (address.trim().length < 2) {
+      tactileSound.error();
       setError("Alamat IP VM wajib diisi.");
       return;
     }
@@ -139,8 +143,10 @@ export function WebServiceDrawer({
             body: JSON.stringify(payload),
           });
       await api(`/devices/${stored.id}/discover`, {method: "POST"}).catch(() => null);
+      tactileSound.success();
       await onSaved(`Layanan website "${stored.web_name || stored.name}" berhasil disimpan.`);
     } catch (reason) {
+      tactileSound.error();
       setError(reason instanceof ApiError ? reason.message : "Website tidak dapat disimpan");
     } finally {
       setSaving(false);

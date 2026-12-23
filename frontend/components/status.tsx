@@ -86,10 +86,10 @@ export function MetricBar({
       >
         <span
           className={cn(
-            "h-full block rounded-[inherit] transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
+            "h-full w-full block rounded-[inherit] origin-left transition-transform duration-300 ease-[var(--ease-tactile)]",
             metricFillClasses[level],
           )}
-          style={{width: `${safeValue}%`}}
+          style={{transform: `scaleX(${safeValue / 100})`}}
         />
       </div>
     </div>

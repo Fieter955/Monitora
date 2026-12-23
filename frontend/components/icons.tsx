@@ -43,7 +43,9 @@ type IconName =
   | "file"
   | "sparkles"
   | "upload"
-  | "check";
+  | "check"
+  | "volume-on"
+  | "volume-off";
 
 const paths: Record<IconName, React.ReactNode> = {
   dashboard: (
@@ -275,6 +277,19 @@ const paths: Record<IconName, React.ReactNode> = {
     </>
   ),
   check: <path d="m5 12 5 5L20 7" />,
+  "volume-on": (
+    <>
+      <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+      <path d="M18.8 5.8a9 9 0 0 1 0 12.4" />
+    </>
+  ),
+  "volume-off": (
+    <>
+      <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+      <path d="m22 9-6 6M16 9l6 6" />
+    </>
+  ),
 };
 
 export function Icon({

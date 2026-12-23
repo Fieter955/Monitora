@@ -139,12 +139,12 @@ export function SplitRoomModal({
   const pctB = 100 - pctA;
 
   return (
-    <div className="fixed inset-0 z-[120] grid place-items-center bg-[rgba(8,36,61,0.45)] p-4">
+    <div className="fixed inset-0 z-[120] grid place-items-center bg-[rgba(8,36,61,0.45)] p-4 t-scrim-in">
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="split-room-title"
-        className="w-full max-w-[540px] max-h-[90dvh] flex flex-col bg-surface border border-line rounded-xl shadow-2xl overflow-hidden"
+        className="w-full max-w-[540px] max-h-[90dvh] flex flex-col bg-surface border border-line rounded-xl shadow-2xl overflow-hidden t-modal-in"
       >
         <header className="px-5 py-4 border-b border-line flex items-start justify-between gap-3">
           <div>
@@ -430,12 +430,12 @@ export function MergeRoomModal({
   }
 
   return (
-    <div className="fixed inset-0 z-[120] grid place-items-center bg-[rgba(8,36,61,0.45)] p-4">
+    <div className="fixed inset-0 z-[120] grid place-items-center bg-[rgba(8,36,61,0.45)] p-4 t-scrim-in">
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="merge-room-title"
-        className="w-full max-w-[480px] flex flex-col bg-surface border border-line rounded-xl shadow-2xl overflow-hidden"
+        className="w-full max-w-[480px] flex flex-col bg-surface border border-line rounded-xl shadow-2xl overflow-hidden t-modal-in"
       >
         <header className="px-5 py-4 border-b border-line flex items-start justify-between gap-3">
           <div>
@@ -595,12 +595,12 @@ export function TemplateCopyModal({
   }
 
   return (
-    <div className="fixed inset-0 z-[120] grid place-items-center bg-[rgba(8,36,61,0.45)] p-4">
+    <div className="fixed inset-0 z-[120] grid place-items-center bg-[rgba(8,36,61,0.45)] p-4 t-scrim-in">
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="template-modal-title"
-        className="w-full max-w-[740px] max-h-[88dvh] flex flex-col bg-surface border border-line rounded-xl shadow-2xl overflow-hidden"
+        className="w-full max-w-[740px] max-h-[88dvh] flex flex-col bg-surface border border-line rounded-xl shadow-2xl overflow-hidden t-modal-in"
       >
         <header className="px-5 py-4 border-b border-line flex items-start justify-between gap-3">
           <div>

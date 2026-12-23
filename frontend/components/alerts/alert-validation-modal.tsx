@@ -13,6 +13,7 @@ import {
   textareaClasses,
 } from "@/components/ui";
 import {ApiError, api} from "@/lib/api";
+import {tactileSound} from "@/lib/tactile-audio";
 import type {AlertItem, AlertValidationAction} from "@/lib/types";
 
 interface AlertValidationModalProps {
@@ -138,9 +139,11 @@ function AlertValidationDialog({
           reason: reason.trim(),
         }),
       });
+      tactileSound.success();
       onValidated();
       onClose();
     } catch (err) {
+      tactileSound.error();
       setError(err instanceof ApiError ? err.message : "Gagal menyimpan validasi alert.");
     } finally {
       setSaving(false);
@@ -158,7 +161,7 @@ function AlertValidationDialog({
       >
         <form
           onSubmit={handleSubmit}
-          className="pointer-events-auto w-full max-w-[540px] max-h-[90dvh] flex flex-col bg-surface border border-line rounded-card shadow-[0_20px_50px_rgba(15,23,42,0.18)] overflow-hidden"
+          className="pointer-events-auto w-full max-w-[540px] max-h-[90dvh] flex flex-col bg-surface border border-line rounded-card shadow-[0_20px_50px_rgba(15,23,42,0.18)] overflow-hidden t-modal-in"
         >
           <div className="shrink-0 flex items-start justify-between gap-4 px-4 py-4 sm:px-6 sm:py-5 border-b border-line">
             <div className="min-w-0">

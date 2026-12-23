@@ -5,11 +5,10 @@ import {cn} from "@/lib/cn";
 export type ButtonVariant = "default" | "primary" | "danger";
 export type ButtonSize = "md" | "sm";
 
-const motionInteractive =
-  "transition-[color,background-color,border-color,opacity,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]";
+const motionInteractive = "t-press";
 
 const buttonBaseClasses = cn(
-  "h-9 max-[640px]:min-h-11 inline-flex items-center justify-center gap-2 px-4 border border-line-strong rounded-lg text-[14px] font-medium text-ink-900 bg-surface no-underline cursor-pointer hover:bg-surface-subtle hover:border-[#b3becb] disabled:opacity-55 disabled:cursor-not-allowed disabled:active:scale-100",
+  "h-9 max-[640px]:min-h-11 inline-flex items-center justify-center gap-2 px-4 border border-line-strong rounded-lg text-[14px] font-medium text-ink-900 bg-surface no-underline cursor-pointer hover:bg-surface-subtle hover:border-[#b3becb] disabled:opacity-55 disabled:cursor-not-allowed",
   motionInteractive,
 );
 
@@ -38,8 +37,7 @@ export function buttonClasses(
 /** Mengembalikan class Tailwind untuk tombol ikon kotak 36px. */
 export function iconButtonClasses(className?: string) {
   return cn(
-    "size-9 max-[640px]:size-10 inline-grid place-items-center p-0 text-ink-600 bg-transparent border border-transparent rounded-lg cursor-pointer hover:text-ink-900 hover:bg-surface-subtle hover:border-line",
-    motionInteractive,
+    "size-9 max-[640px]:size-10 inline-grid place-items-center p-0 text-ink-600 bg-transparent border border-transparent rounded-lg cursor-pointer hover:text-ink-900 hover:bg-surface-subtle hover:border-line t-press t-press-icon disabled:opacity-55 disabled:cursor-not-allowed",
     className,
   );
 }
@@ -93,7 +91,7 @@ export function Notice({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-start gap-3 px-4 py-3 mb-5 border border-l-[3px] rounded-lg",
+        "flex flex-wrap items-start gap-3 px-4 py-3 mb-5 border border-l-[3px] rounded-lg t-notice-in",
         compact && "mb-0 px-3 py-2",
         noticeToneClasses[tone],
         className,
@@ -125,7 +123,8 @@ export function DrawerScrim({
   return (
     <button
       type="button"
-      className="fixed inset-0 z-[70] bg-[rgba(8,36,61,0.38)] border-0"
+      data-tactile="none"
+      className="fixed inset-0 z-[70] bg-[rgba(8,36,61,0.38)] border-0 t-scrim-in"
       aria-label={label}
       onClick={onClick}
     />
@@ -135,9 +134,42 @@ export function DrawerScrim({
 /** Mengembalikan class panel drawer samping kanan (standar 520px atau lebar 740px). */
 export function drawerClasses(options?: {wide?: boolean}, className?: string) {
   return cn(
-    "fixed z-[80] inset-y-0 right-0 h-dvh flex flex-col bg-surface border-l border-line shadow-[-12px_0_32px_rgba(15,23,42,0.12)]",
+    "fixed z-[80] inset-y-0 right-0 h-dvh flex flex-col bg-surface border-l border-line shadow-[-12px_0_32px_rgba(15,23,42,0.12)] t-drawer-in",
     options?.wide ? "w-[min(740px,100%)]" : "w-[min(520px,100%)]",
     className,
+  );
+}
+
+/** Mengembalikan class backdrop modal dengan animasi masuk halus. */
+export function modalBackdropClasses(className?: string) {
+  return cn(
+    "fixed inset-0 z-[120] grid place-items-center p-4 bg-[rgba(8,36,61,0.45)] t-scrim-in",
+    className,
+  );
+}
+
+/** Mengembalikan class permukaan dialog modal dengan animasi skala & fade GPU-only. */
+export function modalSurfaceClasses(className?: string) {
+  return cn("t-modal-in", className);
+}
+
+/** Ikon salin-ke-clipboard dengan transisi cross-scale halus ke tanda centang. */
+export function CopyFeedbackIcon({
+  copied,
+  className,
+}: {
+  copied: boolean;
+  className?: string;
+}) {
+  return (
+    <span
+      className="t-copy-stack"
+      data-copied={copied ? "true" : "false"}
+      aria-hidden="true"
+    >
+      <Icon name="copy" className={cn("t-copy-icon", className)} />
+      <Icon name="check" className={cn("t-copy-check", className)} />
+    </span>
   );
 }
 
@@ -233,10 +265,10 @@ export const tabBarClasses = "flex items-center gap-5 max-[640px]:gap-4 border-b
 /** Mengembalikan class Tailwind untuk item tab garis bawah yang tenang. */
 export function tabItemClasses(active: boolean, className?: string) {
   return cn(
-    "relative shrink-0 pb-2.5 max-[640px]:py-2.5 text-[14px] font-medium whitespace-nowrap cursor-pointer border-0 bg-transparent transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
+    "relative shrink-0 pb-2.5 max-[640px]:py-2.5 text-[14px] font-medium whitespace-nowrap cursor-pointer border-0 bg-transparent t-press after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-blue-700 after:rounded-full after:origin-center after:transition-transform after:duration-200 after:ease-[var(--ease-tactile)]",
     active
-      ? "text-blue-700 after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-blue-700 after:rounded-full"
-      : "text-ink-500 hover:text-ink-900",
+      ? "text-blue-700 after:scale-x-100"
+      : "text-ink-500 hover:text-ink-900 after:scale-x-0",
     className,
   );
 }
@@ -247,7 +279,7 @@ export const segmentedTrackClasses =
 /** Mengembalikan class Tailwind untuk opsi di dalam segmented control. */
 export function segmentedItemClasses(active: boolean, className?: string) {
   return cn(
-    "h-7 max-[640px]:min-h-9 max-[640px]:px-3 px-2.5 rounded-md text-[12px] font-medium border-0 cursor-pointer transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
+    "h-7 max-[640px]:min-h-9 max-[640px]:px-3 px-2.5 rounded-md text-[12px] font-medium border-0 cursor-pointer t-press transition-[color,background-color,box-shadow] duration-150 ease-[var(--ease-tactile)]",
     active
       ? "bg-surface text-ink-900 shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
       : "bg-transparent text-ink-600 hover:text-ink-900",
@@ -258,7 +290,7 @@ export function segmentedItemClasses(active: boolean, className?: string) {
 /** Mengembalikan class Tailwind untuk tombol status auto-refresh live yang tidak mencolok. */
 export function liveToggleClasses(active: boolean, className?: string) {
   return cn(
-    "h-9 inline-flex items-center gap-2 px-3 rounded-lg text-[13px] font-medium border cursor-pointer transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
+    "h-9 inline-flex items-center gap-2 px-3 rounded-lg text-[13px] font-medium border cursor-pointer t-press transition-[color,background-color,border-color] duration-150 ease-[var(--ease-tactile)]",
     active
       ? "bg-surface text-ink-900 border-line-strong hover:bg-surface-subtle"
       : "bg-surface-subtle text-ink-500 border-line hover:text-ink-700",

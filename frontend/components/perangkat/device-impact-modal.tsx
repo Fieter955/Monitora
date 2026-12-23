@@ -12,6 +12,7 @@ import {
   inputClasses,
 } from "@/components/ui";
 import {cn} from "@/lib/cn";
+import {tactileSound} from "@/lib/tactile-audio";
 import type {Device, DownstreamPortAssignment} from "@/lib/types";
 
 export type ImpactModalMode = "delete" | "edit" | "stock";
@@ -142,7 +143,9 @@ export function DeviceImpactModal({
             }))
           : undefined;
       await onConfirm(payload);
+      tactileSound.success();
     } catch (reason) {
+      tactileSound.error();
       setError(reason instanceof Error ? reason.message : "Gagal memproses perubahan perangkat.");
       setSubmitting(false);
     }
@@ -150,12 +153,12 @@ export function DeviceImpactModal({
 
   return (
     <div
-      className="fixed inset-0 z-[140] grid place-items-center p-4 bg-[rgba(5,22,35,0.52)]"
+      className="fixed inset-0 z-[140] grid place-items-center p-4 bg-[rgba(5,22,35,0.52)] t-scrim-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="impact-modal-title"
     >
-      <div className="w-full max-w-[600px] max-h-[90vh] flex flex-col bg-white border border-line rounded-[10px] shadow-[0_24px_60px_rgba(7,29,45,0.28)] overflow-hidden">
+      <div className="w-full max-w-[600px] max-h-[90vh] flex flex-col bg-white border border-line rounded-[10px] shadow-[0_24px_60px_rgba(7,29,45,0.28)] overflow-hidden t-modal-in">
         <header className="flex items-start justify-between gap-3 px-5 py-4 border-b border-line shrink-0">
           <div>
             <h2 id="impact-modal-title" className="m-0 text-[17px] font-bold text-ink-900">

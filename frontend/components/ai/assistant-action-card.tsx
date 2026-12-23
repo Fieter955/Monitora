@@ -5,6 +5,7 @@ import {Icon} from "@/components/icons";
 import {api, ApiError} from "@/lib/api";
 import {cn} from "@/lib/cn";
 import {dispatchMonitoraDataMutated} from "@/lib/events";
+import {tactileSound} from "@/lib/tactile-audio";
 import type {AiActionDecisionResponse, AiPendingAction} from "@/lib/types";
 
 const ACTION_BADGE_MAP = {
@@ -48,6 +49,7 @@ export function AssistantActionCard({
       const response = await api<AiActionDecisionResponse>(`/ai/actions/${action.id}/${mode}`, {
         method: "POST",
       });
+      tactileSound.success();
       onUpdated(response.action);
       if (response.mutated) {
         dispatchMonitoraDataMutated({
@@ -57,6 +59,7 @@ export function AssistantActionCard({
         });
       }
     } catch (err) {
+      tactileSound.error();
       setError(
         err instanceof ApiError
           ? err.message
@@ -188,7 +191,7 @@ export function AssistantActionCard({
             type="button"
             disabled={submitting !== null}
             onClick={() => void decide("cancel")}
-            className="h-8 px-3 rounded-lg border border-line-strong bg-surface text-[12px] font-medium text-ink-700 hover:bg-surface-subtle disabled:opacity-50 cursor-pointer transition-colors"
+            className="h-8 px-3 rounded-lg border border-line-strong bg-surface text-[12px] font-medium text-ink-700 hover:bg-surface-subtle disabled:opacity-50 cursor-pointer t-press"
           >
             {submitting === "cancel" ? "Membatalkan…" : "Batalkan"}
           </button>
@@ -197,7 +200,7 @@ export function AssistantActionCard({
             disabled={submitting !== null}
             onClick={() => void decide("confirm")}
             className={cn(
-              "h-8 px-3 rounded-lg border-0 text-white text-[12px] font-medium disabled:opacity-50 cursor-pointer transition-all inline-flex items-center gap-1.5",
+              "h-8 px-3 rounded-lg border-0 text-white text-[12px] font-medium disabled:opacity-50 cursor-pointer transition-[filter,opacity,background-color] duration-150 t-press inline-flex items-center gap-1.5",
               isDelete
                 ? "bg-danger hover:brightness-110"
                 : "bg-gradient-to-br from-navy-900 to-blue-700 hover:brightness-110",

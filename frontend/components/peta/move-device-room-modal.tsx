@@ -61,12 +61,12 @@ export function MoveDeviceRoomModal({
 
   return (
     <div
-      className="fixed inset-0 z-[120] grid place-items-center p-4 bg-[rgba(5,22,35,0.48)]"
+      className="fixed inset-0 z-[120] grid place-items-center p-4 bg-[rgba(5,22,35,0.48)] t-scrim-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="move-room-title"
     >
-      <div className="w-full max-w-[460px] bg-white border border-line rounded-[10px] shadow-[0_24px_60px_rgba(7,29,45,0.28)] overflow-hidden">
+      <div className="w-full max-w-[460px] bg-white border border-line rounded-[10px] shadow-[0_24px_60px_rgba(7,29,45,0.28)] overflow-hidden t-modal-in">
         <header className="flex items-start justify-between gap-3 px-5 py-4 border-b border-line">
           <div>
             <h2 id="move-room-title" className="m-0 text-[17px] font-bold text-ink-900">

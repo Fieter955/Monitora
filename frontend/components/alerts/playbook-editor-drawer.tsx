@@ -23,6 +23,7 @@ import {
   textareaClasses,
 } from "@/components/ui";
 import {ApiError, api} from "@/lib/api";
+import {tactileSound} from "@/lib/tactile-audio";
 import type {
   AlertProblemCategory,
   AlertProblemType,
@@ -143,6 +144,7 @@ export function PlaybookEditorDrawer({
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!alertCode.trim() || !title.trim()) {
+      tactileSound.error();
       setError("Kode alert dan nama masalah wajib diisi.");
       return;
     }
@@ -156,6 +158,7 @@ export function PlaybookEditorDrawer({
       .filter((opt) => opt.title.length > 0);
 
     if (cleanedOptions.some((opt) => opt.title.length < 2)) {
+      tactileSound.error();
       setError("Judul opsi penyelesaian minimal 2 karakter.");
       return;
     }
@@ -186,9 +189,11 @@ export function PlaybookEditorDrawer({
           body: JSON.stringify(payload),
         });
       }
+      tactileSound.success();
       onSaved();
       onClose();
     } catch (err) {
+      tactileSound.error();
       setError(err instanceof ApiError ? err.message : "Gagal menyimpan panduan masalah.");
     } finally {
       setSaving(false);

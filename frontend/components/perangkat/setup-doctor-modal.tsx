@@ -3,12 +3,14 @@
 import {useCallback, useEffect, useState} from "react";
 import {Icon} from "@/components/icons";
 import {
+  CopyFeedbackIcon,
   buttonClasses,
   iconButtonClasses,
 } from "@/components/ui";
 import {ApiError, api} from "@/lib/api";
 import {cn} from "@/lib/cn";
 import {openMonitoraAssistant} from "@/lib/events";
+import {tactileSound} from "@/lib/tactile-audio";
 import type {Device, SetupCheckStatus, SetupDoctorReport} from "@/lib/types";
 
 const STATUS_BADGE: Record<SetupCheckStatus, {label: string; cls: string}> = {
@@ -68,10 +70,11 @@ export function SetupDoctorModal({
   async function handleCopy(idx: number, cmd: string) {
     try {
       await navigator.clipboard.writeText(cmd);
+      tactileSound.success();
       setCopiedIdx(idx);
       window.setTimeout(() => setCopiedIdx((prev) => (prev === idx ? null : prev)), 1800);
     } catch {
-      // Abaikan jika clipboard diblokir browser
+      tactileSound.error();
     }
   }
 
@@ -79,7 +82,8 @@ export function SetupDoctorModal({
     <>
       <button
         type="button"
-        className="fixed inset-0 z-[84] bg-[rgba(8,36,61,0.38)] border-0"
+        data-tactile="none"
+        className="fixed inset-0 z-[84] bg-[rgba(8,36,61,0.38)] border-0 t-scrim-in"
         aria-label="Tutup Diagnosa Setup"
         onClick={onClose}
       />
@@ -89,7 +93,7 @@ export function SetupDoctorModal({
         aria-labelledby="setup-doctor-title"
         className="fixed inset-0 z-[85] grid place-items-center p-3 sm:p-4 pointer-events-none"
       >
-        <div className="pointer-events-auto w-full max-w-[680px] max-h-[90dvh] flex flex-col rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden">
+        <div className="pointer-events-auto w-full max-w-[680px] max-h-[90dvh] flex flex-col rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden t-modal-in">
           <div className="shrink-0 px-4 sm:px-5 py-4 border-b border-line flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-blue-700">
@@ -197,10 +201,11 @@ export function SetupDoctorModal({
                           </span>
                           <button
                             type="button"
+                            data-tactile="none"
                             onClick={() => void handleCopy(idx, snip.command)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-line-strong bg-surface text-[11px] font-medium text-ink-700 hover:bg-blue-50 cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-line-strong bg-surface text-[11px] font-medium text-ink-700 hover:bg-blue-50 cursor-pointer t-press"
                           >
-                            <Icon name={copiedIdx === idx ? "check" : "copy"} className="w-3 h-3" />
+                            <CopyFeedbackIcon copied={copiedIdx === idx} className="w-3 h-3" />
                             <span>{copiedIdx === idx ? "Tersalin" : "Salin"}</span>
                           </button>
                         </div>

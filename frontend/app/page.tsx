@@ -131,7 +131,7 @@ export default function DashboardPage() {
             onClick={() => void loadData(true)}
             disabled={refreshing}
           >
-            <Icon name="refresh" />
+            <Icon name="refresh" className={refreshing ? "animate-spin" : undefined} />
             {refreshing ? "Memperbarui…" : "Perbarui"}
           </button>
         }
@@ -236,7 +236,7 @@ export default function DashboardPage() {
                 .join(" · ");
               return (
                 <article
-                  className="grid grid-cols-[minmax(180px,1.05fr)_minmax(240px,1.55fr)_110px] max-[620px]:grid-cols-[1fr_auto] gap-5 max-[620px]:gap-3 items-center px-5 max-[620px]:px-4 py-3.5 border-b border-line last:border-b-0"
+                  className="grid grid-cols-[minmax(180px,1.05fr)_minmax(240px,1.55fr)_110px] max-[620px]:grid-cols-[1fr_auto] gap-5 max-[620px]:gap-3 items-center px-5 max-[620px]:px-4 py-3.5 border-b border-line last:border-b-0 transition-colors duration-150 hover:bg-[#f8fafc]"
                   key={device.id}
                 >
                   <div className="min-w-0">
@@ -326,7 +326,7 @@ function SummaryCell({
     return (
       <Link
         href={href}
-        className="px-5 py-4 max-[620px]:p-3.5 bg-surface flex flex-col justify-between gap-2 no-underline text-inherit transition-colors duration-150 hover:bg-surface-subtle"
+        className="px-5 py-4 max-[620px]:p-3.5 bg-surface flex flex-col justify-between gap-2 no-underline text-inherit t-press hover:bg-surface-subtle"
       >
         {content}
       </Link>

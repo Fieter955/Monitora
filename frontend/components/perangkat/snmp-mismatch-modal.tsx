@@ -11,6 +11,7 @@ import {
   iconButtonClasses,
   inputClasses,
 } from "@/components/ui";
+import { tactileSound } from "@/lib/tactile-audio";
 
 /** Rincian perbedaan antara data yang dicatat pengguna dan hasil deteksi SNMP. */
 export interface SnmpMismatchDiff {
@@ -60,6 +61,7 @@ export function SnmpMismatchModal({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!phraseMatches) {
+      tactileSound.error();
       setError(`Ketik "${expectedPhrase}" untuk melanjutkan dengan data SNMP.`);
       return;
     }
@@ -67,7 +69,9 @@ export function SnmpMismatchModal({
     setError("");
     try {
       await onConfirmUseSnmp();
+      tactileSound.success();
     } catch (reason) {
+      tactileSound.error();
       setError(reason instanceof Error ? reason.message : "Gagal menerapkan data SNMP.");
       setSubmitting(false);
     }
@@ -75,12 +79,12 @@ export function SnmpMismatchModal({
 
   return (
     <div
-      className="fixed inset-0 z-[140] grid place-items-center p-4 bg-[rgba(5,22,35,0.52)]"
+      className="fixed inset-0 z-[140] grid place-items-center p-4 bg-[rgba(5,22,35,0.52)] t-scrim-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="snmp-mismatch-title"
     >
-      <div className="w-full max-w-[560px] max-h-[90vh] flex flex-col bg-white border border-line rounded-[10px] shadow-[0_24px_60px_rgba(7,29,45,0.28)] overflow-hidden">
+      <div className="w-full max-w-[560px] max-h-[90vh] flex flex-col bg-white border border-line rounded-[10px] shadow-[0_24px_60px_rgba(7,29,45,0.28)] overflow-hidden t-modal-in">
         <header className="flex items-start justify-between gap-3 px-5 py-4 border-b border-line shrink-0">
           <div>
             <h2 id="snmp-mismatch-title" className="m-0 text-[17px] font-bold text-ink-900">

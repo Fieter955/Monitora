@@ -6,7 +6,7 @@ import {AssistantChatPanel, type AssistantPendingTrigger} from "@/components/ai/
 import {AssistantRagPanel} from "@/components/ai/assistant-rag-panel";
 import {AssistantSessionList} from "@/components/ai/assistant-session-list";
 import {Icon} from "@/components/icons";
-import {DrawerScrim, iconButtonClasses} from "@/components/ui";
+import {iconButtonClasses} from "@/components/ui";
 import {api} from "@/lib/api";
 import {cn} from "@/lib/cn";
 import {useMonitoraAssistantTrigger} from "@/lib/events";
@@ -164,7 +164,7 @@ export function AssistantFloatingDrawer() {
         type="button"
         onClick={openDrawer}
         aria-label="Buka Asisten AI Monitora"
-        className="fixed bottom-6 right-6 max-[640px]:bottom-[calc(1rem+env(safe-area-inset-bottom))] max-[640px]:right-4 z-[45] h-12 max-[640px]:h-11 pl-3 pr-4 max-[640px]:pl-2.5 max-[640px]:pr-3.5 rounded-full bg-navy-900 text-white shadow-[0_10px_28px_rgba(8,36,61,0.28)] border border-white/15 inline-flex items-center gap-2.5 text-[13.5px] max-[640px]:text-[13px] font-medium hover:bg-navy-800 active:scale-[0.98] transition-all cursor-pointer print:hidden"
+        className="fixed bottom-6 right-6 max-[640px]:bottom-[calc(1rem+env(safe-area-inset-bottom))] max-[640px]:right-4 z-[45] h-12 max-[640px]:h-11 pl-3 pr-4 max-[640px]:pl-2.5 max-[640px]:pr-3.5 rounded-full bg-navy-900 text-white shadow-[0_10px_28px_rgba(8,36,61,0.28)] border border-white/15 inline-flex items-center gap-2.5 text-[13.5px] max-[640px]:text-[13px] font-medium hover:bg-navy-800 transition-[background-color,box-shadow,transform] duration-150 ease-[var(--ease-tactile)] t-press cursor-pointer print:hidden"
       >
         <span className="size-7 rounded-full bg-blue-600/90 grid place-items-center">
           <Icon name="assistant" className="w-4 h-4" />
@@ -173,13 +173,25 @@ export function AssistantFloatingDrawer() {
       </button>
 
       {hasOpened && (
-        <div className={cn(!open && "hidden")} aria-hidden={!open}>
-          <DrawerScrim label="Tutup Asisten AI" onClick={() => setOpen(false)} />
+        <div aria-hidden={!open} inert={!open}>
+          <button
+            type="button"
+            data-tactile="none"
+            aria-label="Tutup Asisten AI"
+            onClick={() => setOpen(false)}
+            className={cn(
+              "fixed inset-0 z-[70] bg-[rgba(8,36,61,0.38)] border-0 transition-opacity duration-150 ease-out",
+              open ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none",
+            )}
+          />
           <aside
             aria-label="Asisten AI Monitora"
             className={cn(
-              "fixed top-0 right-0 bottom-0 z-[80] h-dvh w-full bg-surface border-l border-line shadow-2xl flex flex-col transition-[max-width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
+              "fixed top-0 right-0 bottom-0 z-[80] h-dvh w-full bg-surface border-l border-line shadow-2xl flex flex-col transition-[transform,opacity,max-width] duration-200 ease-[var(--ease-tactile)]",
               showSidebar ? "max-w-[790px]" : "max-w-[540px]",
+              open
+                ? "translate-x-0 opacity-100 pointer-events-auto"
+                : "translate-x-7 opacity-0 pointer-events-none",
             )}
           >
             <header className="px-4 py-3 border-b border-line bg-surface space-y-2.5">
@@ -220,7 +232,7 @@ export function AssistantFloatingDrawer() {
                     <button
                       type="button"
                       onClick={handleNewChat}
-                      className="h-8 px-2.5 rounded-lg border border-line-strong bg-surface text-[12px] font-medium text-ink-700 hover:bg-surface-subtle cursor-pointer"
+                      className="h-8 px-2.5 rounded-lg border border-line-strong bg-surface text-[12px] font-medium text-ink-700 hover:bg-surface-subtle cursor-pointer t-press"
                     >
                       Sesi Baru
                     </button>
@@ -247,7 +259,7 @@ export function AssistantFloatingDrawer() {
                   aria-selected={tab === "chat"}
                   onClick={() => setTab("chat")}
                   className={cn(
-                    "inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[12px] font-medium transition-all cursor-pointer border-0",
+                    "inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[12px] font-medium transition-[color,background-color,box-shadow] duration-150 ease-[var(--ease-tactile)] t-press cursor-pointer border-0",
                     tab === "chat"
                       ? "bg-surface text-ink-950 shadow-xs"
                       : "bg-transparent text-ink-600 hover:text-ink-900",
@@ -262,7 +274,7 @@ export function AssistantFloatingDrawer() {
                   aria-selected={tab === "documents"}
                   onClick={() => setTab("documents")}
                   className={cn(
-                    "inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[12px] font-medium transition-all cursor-pointer border-0",
+                    "inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[12px] font-medium transition-[color,background-color,box-shadow] duration-150 ease-[var(--ease-tactile)] t-press cursor-pointer border-0",
                     tab === "documents"
                       ? "bg-surface text-ink-950 shadow-xs"
                       : "bg-transparent text-ink-600 hover:text-ink-900",
