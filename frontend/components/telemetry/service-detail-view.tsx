@@ -19,7 +19,6 @@ import {
 } from "@/components/ui";
 import {cn} from "@/lib/cn";
 import {openMonitoraAssistant} from "@/lib/events";
-import {tactileSound} from "@/lib/tactile-audio";
 import {
   FULL_WIDTH_PANELS,
   LOAD_BADGE_MAP,
@@ -123,15 +122,8 @@ export function ServiceDetailView({
 
           <button
             type="button"
-            data-tactile="none"
             className={liveToggleClasses(liveEnabled)}
-            onClick={() =>
-              setLiveEnabled((prev) => {
-                const next = !prev;
-                tactileSound.toggle(next);
-                return next;
-              })
-            }
+            onClick={() => setLiveEnabled((prev) => !prev)}
             aria-pressed={liveEnabled}
             title={liveEnabled ? "Jeda pembaruan otomatis" : "Aktifkan pembaruan otomatis"}
           >

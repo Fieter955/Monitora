@@ -13,7 +13,6 @@ import {
   textareaClasses,
 } from "@/components/ui";
 import {ApiError, api} from "@/lib/api";
-import {tactileSound} from "@/lib/tactile-audio";
 import type {AlertItem, AlertValidationAction} from "@/lib/types";
 
 interface AlertValidationModalProps {
@@ -139,11 +138,9 @@ function AlertValidationDialog({
           reason: reason.trim(),
         }),
       });
-      tactileSound.success();
       onValidated();
       onClose();
     } catch (err) {
-      tactileSound.error();
       setError(err instanceof ApiError ? err.message : "Gagal menyimpan validasi alert.");
     } finally {
       setSaving(false);

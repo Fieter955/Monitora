@@ -123,7 +123,6 @@ export function DrawerScrim({
   return (
     <button
       type="button"
-      data-tactile="none"
       className="fixed inset-0 z-[70] bg-[rgba(8,36,61,0.38)] border-0 t-scrim-in"
       aria-label={label}
       onClick={onClick}

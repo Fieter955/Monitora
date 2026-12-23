@@ -15,7 +15,6 @@ import {
 } from "@/components/ui";
 import {api, ApiError} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import {tactileSound} from "@/lib/tactile-audio";
 import type {
   Device,
   DeviceKind,
@@ -319,7 +318,6 @@ export function ReplaceDeviceModal({
         method: "POST",
         body: JSON.stringify(payload),
       });
-      tactileSound.success();
       await onReplaced(
         res,
         `${device.name} digantikan oleh ${res.replacement.name}.${
@@ -329,7 +327,6 @@ export function ReplaceDeviceModal({
         }`,
       );
     } catch (reason) {
-      tactileSound.error();
       setError(reason instanceof ApiError ? reason.message : "Gagal mengganti perangkat.");
       setSubmitting(false);
     }

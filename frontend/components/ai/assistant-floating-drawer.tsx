@@ -176,7 +176,6 @@ export function AssistantFloatingDrawer() {
         <div aria-hidden={!open} inert={!open}>
           <button
             type="button"
-            data-tactile="none"
             aria-label="Tutup Asisten AI"
             onClick={() => setOpen(false)}
             className={cn(

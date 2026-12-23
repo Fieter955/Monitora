@@ -12,7 +12,6 @@ import {
   inputClasses,
 } from "@/components/ui";
 import {cn} from "@/lib/cn";
-import {tactileSound} from "@/lib/tactile-audio";
 import type {Device, DownstreamPortAssignment} from "@/lib/types";
 
 export type ImpactModalMode = "delete" | "edit" | "stock";
@@ -143,9 +142,7 @@ export function DeviceImpactModal({
             }))
           : undefined;
       await onConfirm(payload);
-      tactileSound.success();
     } catch (reason) {
-      tactileSound.error();
       setError(reason instanceof Error ? reason.message : "Gagal memproses perubahan perangkat.");
       setSubmitting(false);
     }

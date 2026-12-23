@@ -28,7 +28,6 @@ import {
 } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { tactileSound } from "@/lib/tactile-audio";
 import type {
   CredentialSecret,
   Device,
@@ -755,19 +754,16 @@ export function DeviceWizardDrawer({
       setImpactModalMode(null);
 
       if (isStock && (!canMonitor || resolvedJob !== "snmp")) {
-        tactileSound.success();
         await onSaved(`${stored.name} disimpan ke daftar Stok (Tidak ada di peta).`, stored);
         return;
       }
       if (!canMonitor || resolvedJob === "none") {
-        tactileSound.success();
         await onSaved(`${stored.name} tersimpan ke inventaris & peta.`, stored);
         return;
       }
 
       const result = await api<DiscoveryResult>(`/devices/${stored.id}/discover`, { method: "POST" });
       if (resolvedJob !== "snmp") {
-        tactileSound.success();
         await onSaved(`${stored.name} tersimpan dan pemantauan telah diaktifkan.`, stored);
         return;
       }
@@ -783,7 +779,6 @@ export function DeviceWizardDrawer({
       }
       await continueAfterDiscovery(stored, result, isStock);
     } catch (reason) {
-      tactileSound.error();
       setError(reason instanceof ApiError ? reason.message : "Perangkat tidak dapat disimpan");
     } finally {
       setSaving(false);
@@ -792,12 +787,10 @@ export function DeviceWizardDrawer({
 
   async function continueAfterDiscovery(stored: Device, result: DiscoveryResult, isStock: boolean) {
     if (isStock) {
-      tactileSound.success();
       await onSaved(`${stored.name} disimpan ke daftar Stok (Tidak ada di peta).`, stored);
       return;
     }
     if (result.ports.length === 0) {
-      tactileSound.success();
       await onSaved(`${stored.name} tersimpan dan pemantauan telah diaktifkan.`, stored);
       return;
     }
@@ -882,10 +875,8 @@ export function DeviceWizardDrawer({
           }),
         });
       }
-      tactileSound.success();
       await onSaved(`${savedDevice.name} dan konfigurasi port tersimpan.`, savedDevice);
     } catch (reason) {
-      tactileSound.error();
       setError(reason instanceof ApiError ? reason.message : "Aturan port tidak dapat disimpan");
     } finally {
       setSaving(false);

@@ -12,7 +12,6 @@ import {
   inputClasses,
 } from "@/components/ui";
 import {ApiError, api} from "@/lib/api";
-import {tactileSound} from "@/lib/tactile-audio";
 import type {IncidentRecordItem, RootCauseCategory} from "@/lib/types";
 
 export const ROOT_CAUSE_OPTIONS: Array<{value: RootCauseCategory; label: string}> = [
@@ -61,7 +60,6 @@ export function PostmortemModal({target, onClose, onSaved}: PostmortemModalProps
     event.preventDefault();
     if (!target || saving) return;
     if (notes.trim().length < 3) {
-      tactileSound.error();
       setError("Catatan penyebab dan solusi minimal 3 karakter.");
       return;
     }
@@ -78,11 +76,9 @@ export function PostmortemModal({target, onClose, onSaved}: PostmortemModalProps
           }),
         },
       );
-      tactileSound.success();
       onSaved(updated);
       onClose();
     } catch (err) {
-      tactileSound.error();
       setError(
         err instanceof ApiError ? err.message : "Gagal menyimpan catatan Post-Mortem.",
       );

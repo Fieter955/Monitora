@@ -12,7 +12,6 @@ import {
 } from "@/components/ui";
 import {api, ApiError} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import {tactileSound} from "@/lib/tactile-audio";
 import type {User} from "@/lib/types";
 
 export default function LoginPage() {
@@ -38,11 +37,9 @@ export default function LoginPage() {
         method: "POST",
         body: JSON.stringify({username, password}),
       });
-      tactileSound.success();
       router.replace("/");
       router.refresh();
     } catch (reason) {
-      tactileSound.error();
       setShakeKey((k) => k + 1);
       setError(reason instanceof ApiError ? reason.message : "Tidak dapat terhubung ke server");
     } finally {

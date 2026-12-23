@@ -1,7 +1,6 @@
 import type {Metadata, Viewport} from "next";
 import localFont from "next/font/local";
 import {AppShell} from "@/components/app-shell";
-import {TactileProvider} from "@/components/tactile-provider";
 import "./globals.css";
 
 const ibmPlexSans = localFont({
@@ -61,9 +60,7 @@ export default function RootLayout({children}: Readonly<{children: React.ReactNo
   return (
     <html lang="id" className={`${ibmPlexSans.variable} ${ibmPlexMono.variable}`}>
       <body>
-        <TactileProvider>
-          <AppShell>{children}</AppShell>
-        </TactileProvider>
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );

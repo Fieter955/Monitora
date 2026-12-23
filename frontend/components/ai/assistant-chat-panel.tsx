@@ -9,7 +9,6 @@ import {Icon} from "@/components/icons";
 import {CopyFeedbackIcon, panelClasses} from "@/components/ui";
 import {api, ApiError} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import {tactileSound} from "@/lib/tactile-audio";
 import type {
   AiChatAskResponse,
   AiChatMessage,
@@ -356,11 +355,10 @@ export function AssistantChatPanel({
   async function handleCopyAnswer(messageId: number, text: string) {
     try {
       await navigator.clipboard.writeText(text);
-      tactileSound.success();
       setCopiedId(messageId);
       setTimeout(() => setCopiedId((prev) => (prev === messageId ? null : prev)), 1800);
     } catch {
-      tactileSound.error();
+      // Abaikan jika clipboard tidak tersedia
     }
   }
 
@@ -619,7 +617,6 @@ export function AssistantChatPanel({
                       <div className="mt-2.5 pt-2 border-t border-line/60 flex items-center justify-end gap-2">
                         <button
                           type="button"
-                          data-tactile="none"
                           onClick={() => void handleCopyAnswer(msg.id, msg.content)}
                           className={cn(
                             "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-medium border transition-[color,background-color,border-color,opacity] duration-150 cursor-pointer t-press",

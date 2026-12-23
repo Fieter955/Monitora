@@ -5,7 +5,6 @@ import {Icon} from "@/components/icons";
 import {api, ApiError} from "@/lib/api";
 import {cn} from "@/lib/cn";
 import {dispatchMonitoraDataMutated} from "@/lib/events";
-import {tactileSound} from "@/lib/tactile-audio";
 import type {AiActionDecisionResponse, AiPendingAction} from "@/lib/types";
 
 const ACTION_BADGE_MAP = {
@@ -49,7 +48,6 @@ export function AssistantActionCard({
       const response = await api<AiActionDecisionResponse>(`/ai/actions/${action.id}/${mode}`, {
         method: "POST",
       });
-      tactileSound.success();
       onUpdated(response.action);
       if (response.mutated) {
         dispatchMonitoraDataMutated({
@@ -59,7 +57,6 @@ export function AssistantActionCard({
         });
       }
     } catch (err) {
-      tactileSound.error();
       setError(
         err instanceof ApiError
           ? err.message

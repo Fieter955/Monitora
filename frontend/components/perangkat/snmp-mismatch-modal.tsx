@@ -11,7 +11,6 @@ import {
   iconButtonClasses,
   inputClasses,
 } from "@/components/ui";
-import { tactileSound } from "@/lib/tactile-audio";
 
 /** Rincian perbedaan antara data yang dicatat pengguna dan hasil deteksi SNMP. */
 export interface SnmpMismatchDiff {
@@ -61,7 +60,6 @@ export function SnmpMismatchModal({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!phraseMatches) {
-      tactileSound.error();
       setError(`Ketik "${expectedPhrase}" untuk melanjutkan dengan data SNMP.`);
       return;
     }
@@ -69,9 +67,7 @@ export function SnmpMismatchModal({
     setError("");
     try {
       await onConfirmUseSnmp();
-      tactileSound.success();
     } catch (reason) {
-      tactileSound.error();
       setError(reason instanceof Error ? reason.message : "Gagal menerapkan data SNMP.");
       setSubmitting(false);
     }
