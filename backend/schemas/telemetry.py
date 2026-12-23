@@ -7,7 +7,19 @@ TelemetryCategory = Literal["services", "overview", "linux", "windows", "network
 TelemetryRangeKey = Literal["15m", "1h", "6h", "24h", "7d", "30d"]
 MetricUnit = Literal["percent", "Bps", "bps", "seconds", "ms", "count", "state"]
 HypervisorFilter = Literal["all", "esxi", "proxmox", "other"]
-ServiceLoadLevel = Literal["normal", "busy", "full", "down", "unknown"]
+ServiceLoadLevel = Literal["normal", "busy", "full", "down", "maintenance", "unknown"]
+ServiceDiagnosisScope = Literal[
+    "healthy",
+    "vm_down",
+    "web_down_vm_ok",
+    "both_down",
+    "vm_resource",
+    "web_slow",
+    "ssl_expiring",
+    "external_down",
+    "maintenance",
+    "unknown",
+]
 
 
 class TelemetrySeriesRead(BaseModel):
@@ -51,8 +63,15 @@ class TelemetryServiceCardRead(BaseModel):
     storage_used_percent: float | None = None
     storage_used_gb: float | None = None
     storage_total_gb: float | None = None
+    vm_online: bool | None = None
     web_online: bool | None = None
+    web_http_status: int | None = None
     web_latency_ms: float | None = None
+    ssl_expiry_days: float | None = None
+    diagnosis_scope: ServiceDiagnosisScope = "unknown"
+    diagnosis_label: str = ""
+    maintenance_until: datetime | None = None
+    maintenance_reason: str = ""
     vm_name: str | None = None
     os_kind: Literal["linux_server", "windows_server", "website"] | None = None
     hypervisor_host: Literal["", "esxi", "proxmox"] | None = None

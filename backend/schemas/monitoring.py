@@ -13,6 +13,11 @@ class DeviceMetric(BaseModel):
     uptime_seconds: float | None = None
     receive_bytes_per_second: float | None = None
     transmit_bytes_per_second: float | None = None
+    vm_online: bool | None = None
+    web_online: bool | None = None
+    diagnosis_scope: str = ""
+    diagnosis_label: str = ""
+    in_maintenance: bool = False
 
 
 class InternetHealth(BaseModel):

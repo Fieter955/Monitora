@@ -43,7 +43,7 @@ def test_summary_combines_inventory_and_monitoring(admin_client, monkeypatch):
     response = admin_client.get("/api/v1/monitoring/summary")
 
     assert response.status_code == 200
-    assert response.json()["online_devices"] == 2
+    assert response.json()["online_devices"] == 3
     vm_metric = next(
         m for m in response.json()["devices"] if m["device_id"] == created.json()["id"]
     )
@@ -394,7 +394,7 @@ def test_summary_excludes_unmonitorable_devices(admin_client, monkeypatch):
     body = response.json()
     device_ids = [item["device_id"] for item in body["devices"]]
     assert unmanaged_id not in device_ids
-    assert body["total_devices"] == 1
+    assert body["total_devices"] == 2
 
 
 def test_human_validation_hides_and_restores_eligible_alerts(admin_client, monkeypatch):

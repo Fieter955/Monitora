@@ -1,4 +1,5 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from urllib.parse import urlparse
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -20,6 +21,7 @@ from schemas.credential import CredentialSecret
 from schemas.device import (
     BulkPlacementUpdate,
     DeviceCreate,
+    DeviceMaintenanceRequest,
     DeviceRead,
     DeviceReplaceRequest,
     DeviceReplaceResponse,
@@ -66,6 +68,19 @@ NETWORK_PORT_KINDS = frozenset(
 )
 
 
+def is_in_maintenance(device: Device, now: datetime | None = None) -> bool:
+    """Mengecek apakah perangkat sedang berada dalam jendela pemeliharaan aktif."""
+    until = device.maintenance_until
+    if until is None:
+        return False
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=UTC)
+    ref = now if now is not None else datetime.now(UTC)
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=UTC)
+    return until > ref
+
+
 def redact_device_for_viewer(device: Device) -> DeviceRead:
     """Samarkan metadata infrastruktur sensitif (OS, IP, Hypervisor) untuk role viewer."""
     service_name = device.web_name or device.name
@@ -109,14 +124,23 @@ def redact_device_for_viewer(device: Device) -> DeviceRead:
         uplink_device_id=None,
         uplink_port_number=None,
         last_seen_at=device.last_seen_at,
+        maintenance_until=device.maintenance_until,
+        maintenance_reason=device.maintenance_reason,
         archived_at=device.archived_at,
         created_at=device.created_at,
         updated_at=device.updated_at,
     )
 
 
-def list_devices(db: Session, *, is_admin: bool = True) -> list[Device] | list[DeviceRead]:
-    query = select(Device).where(Device.archived_at.is_(None)).order_by(Device.name)
+def list_devices(
+    db: Session,
+    *,
+    is_admin: bool = True,
+    include_archived: bool = False,
+) -> list[Device] | list[DeviceRead]:
+    query = select(Device).order_by(Device.name)
+    if not (is_admin and include_archived):
+        query = query.where(Device.archived_at.is_(None))
     if not is_admin:
         query = query.where(Device.kind.in_(SERVICE_KINDS))
         return [redact_device_for_viewer(device) for device in db.scalars(query)]
@@ -205,11 +229,25 @@ def validate_references(
         raise UnprocessableEntityError("Profil kredensial tidak ditemukan")
 
     kind = values.get("kind", current.kind if current else None)
-    if kind == DeviceKind.WEBSITE.value and (is_create or "kind" in values):
-        raise UnprocessableEntityError(
-            "Layanan website wajib didaftarkan sebagai VM pada Server Fisik "
-            "yang terdaftar di menu Perangkat"
-        )
+    if kind == DeviceKind.WEBSITE.value:
+        web_url = (
+            values["web_url"]
+            if "web_url" in values
+            else (current.web_url if current else "")
+        ).strip()
+        if not web_url:
+            raise UnprocessableEntityError(
+                "URL website (http:// atau https://) wajib diisi untuk website eksternal"
+            )
+        values["web_url"] = web_url
+        if not (values.get("address") or (current.address if current else "")).strip():
+            values["address"] = urlparse(web_url).hostname or web_url
+        values["prometheus_job"] = "blackbox"
+        values["prometheus_target"] = web_url
+        values["parent_device_id"] = None
+        values["hypervisor_host"] = ""
+        values["monitoring_level"] = "basic"
+        return
 
     is_vm = kind in {DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}
     if is_vm or "parent_device_id" in values:
@@ -243,7 +281,12 @@ def validate_device_semantics(values: dict, current: Device | None = None) -> No
     kind = values.get("kind", current.kind if current else None)
     job = values.get("prometheus_job", current.prometheus_job if current else "none")
     address = values.get("address", current.address if current else "")
+    web_url = values.get("web_url", current.web_url if current else "")
     stream_url = values.get("stream_url", current.stream_url if current else "")
+    if kind == DeviceKind.WEBSITE.value:
+        if job != "none" and not web_url.strip():
+            raise UnprocessableEntityError("URL website wajib diisi jika layanan dimonitoring")
+        return
     if job != "none" and len(address.strip()) < 2:
         raise UnprocessableEntityError(
             "Alamat IP atau hostname wajib diisi jika perangkat dimonitoring"
@@ -508,26 +551,35 @@ def normalize_device_exporter_target(target: str, kind: str, job: str) -> str:
     return normalize_exporter_target(target, default_port) or target
 
 
+def _resolve_monitoring_target(values: dict) -> None:
+    """Menyelaraskan target Prometheus dengan jenis perangkat dan job yang dipilih."""
+    kind = values["kind"]
+    job = values["prometheus_job"]
+    if kind == DeviceKind.WEBSITE.value:
+        if job == "none":
+            values["prometheus_target"] = "not-monitored"
+            values["monitoring_level"] = "limited"
+        else:
+            web_url = values.get("web_url", "").strip()
+            values["prometheus_job"] = "blackbox"
+            values["prometheus_target"] = web_url or values.get("prometheus_target", "")
+            values["monitoring_level"] = "basic"
+        return
+
+    if job == "none":
+        values["prometheus_target"] = "not-monitored"
+        values["monitoring_level"] = "limited"
+        return
+
+    raw_target = values.get("prometheus_target", "")
+    if raw_target in {"", "not-monitored"}:
+        raw_target = values.get("address", "")
+    values["prometheus_target"] = normalize_device_exporter_target(raw_target, kind, job)
+
+
 def create_device(payload: DeviceCreate, db: Session) -> Device:
     values = payload.model_dump(mode="json", exclude={"credential"})
-    if values["kind"] == DeviceKind.HYPERVISOR.value:
-        values["hypervisor_host"] = ""
-        values["prometheus_job"] = "none"
-        values["prometheus_target"] = "not-monitored"
-        values["monitoring_level"] = "limited"
-    elif values["prometheus_job"] == "none":
-        values["prometheus_target"] = "not-monitored"
-        values["monitoring_level"] = "limited"
-    else:
-        raw_target = values["prometheus_target"]
-        if (
-            values["kind"] in {DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}
-            and raw_target in {"", "not-monitored"}
-        ):
-            raw_target = values["address"]
-        values["prometheus_target"] = normalize_device_exporter_target(
-            raw_target, values["kind"], values["prometheus_job"]
-        )
+    _resolve_monitoring_target(values)
     if payload.credential is not None and values["prometheus_job"] != "none":
         values["credential_profile_id"] = save_credential_profile(payload.credential, db).id
     validate_references(values, db, is_create=True)
@@ -695,12 +747,6 @@ def update_device(device_id: int, payload: DeviceUpdate, db: Session) -> Device:
 
     validate_references(values, db, device)
     effective_kind = values.get("kind", device.kind)
-    if effective_kind == DeviceKind.HYPERVISOR.value:
-        values["hypervisor_host"] = ""
-        values["prometheus_job"] = "none"
-        values["prometheus_target"] = "not-monitored"
-        values["monitoring_level"] = "limited"
-        values["credential_profile_id"] = None
     validate_device_semantics(values, device)
 
     if payload.downstream_assignments is not None:
@@ -723,12 +769,14 @@ def update_device(device_id: int, payload: DeviceUpdate, db: Session) -> Device:
         values["monitoring_level"] = "limited"
         values["credential_profile_id"] = None
         clear_legacy_observation(db, device.id, source="librenms")
+    elif effective_kind == DeviceKind.WEBSITE.value:
+        next_web_url = values.get("web_url", device.web_url).strip()
+        if next_web_url:
+            values["prometheus_job"] = "blackbox"
+            values["prometheus_target"] = next_web_url
     elif "prometheus_target" in values:
         raw_target = values["prometheus_target"]
-        if (
-            effective_kind in {DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}
-            and raw_target in {"", "not-monitored"}
-        ):
+        if raw_target in {"", "not-monitored"}:
             raw_target = values.get("address", device.address)
         values["prometheus_target"] = normalize_device_exporter_target(
             raw_target,
@@ -736,7 +784,12 @@ def update_device(device_id: int, payload: DeviceUpdate, db: Session) -> Device:
             effective_job,
         )
     elif (
-        effective_kind in {DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}
+        effective_kind
+        in {
+            DeviceKind.LINUX_SERVER.value,
+            DeviceKind.WINDOWS_SERVER.value,
+            DeviceKind.HYPERVISOR.value,
+        }
         and ("address" in values or "kind" in values or "prometheus_job" in values)
     ):
         values["prometheus_target"] = normalize_device_exporter_target(
@@ -772,6 +825,7 @@ def update_device(device_id: int, payload: DeviceUpdate, db: Session) -> Device:
 
 
 def delete_device(device_id: int, db: Session) -> None:
+    """Mengarsipkan perangkat secara lunak (soft-archive) agar histori tetap tersimpan."""
     device = get_device_or_404(device_id, db)
     _ensure_no_active_vms(device, db)
     for child in db.scalars(
@@ -781,6 +835,67 @@ def delete_device(device_id: int, db: Session) -> None:
         child.uplink_device_id = None
         child.uplink_port_number = None
         sync_uplink_network_link(child, db)
+    device.archived_at = utcnow()
+    device.is_active = False
+    device.maintenance_until = None
+    device.maintenance_reason = ""
+    device.uplink_type = ""
+    device.uplink_device_id = None
+    device.uplink_port_number = None
+    sync_uplink_network_link(device, db)
+    db.commit()
+
+
+def restore_device(device_id: int, db: Session) -> Device:
+    """Memulihkan perangkat atau layanan website dari arsip."""
+    device = db.get(Device, device_id)
+    if device is None:
+        raise NotFoundError("Perangkat tidak ditemukan")
+    if device.archived_at is None:
+        raise UnprocessableEntityError("Perangkat ini tidak sedang berada di arsip")
+
+    if device.kind in {DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}:
+        if device.parent_device_id is None:
+            raise UnprocessableEntityError(
+                "VM tidak memiliki Server Fisik induk. Pulihkan atau daftarkan Server Fisik terlebih dahulu."
+            )
+        parent = db.get(Device, device.parent_device_id)
+        if parent is None or parent.archived_at is not None:
+            raise UnprocessableEntityError(
+                "Server Fisik induk masih di arsip atau sudah dihapus. Pulihkan Server Fisik induk terlebih dahulu."
+            )
+        device.archived_at = None
+        device.is_active = True
+    elif device.kind == DeviceKind.WEBSITE.value:
+        device.archived_at = None
+        device.is_active = True
+    else:
+        # Perangkat fisik selalu dipulihkan ke Stok agar tidak menimpa koordinat/port lama yang mungkin sudah terpakai
+        device.archived_at = None
+        device.room_id = None
+        device.floorplan_x = None
+        device.floorplan_y = None
+        device.location = ""
+        device.is_active = False
+        device.uplink_type = ""
+        device.uplink_device_id = None
+        device.uplink_port_number = None
+
+    db.commit()
+    db.refresh(device)
+    return device
+
+
+def permanently_delete_device(device_id: int, db: Session) -> None:
+    """Menghapus perangkat yang sudah diarsipkan secara permanen dari database."""
+    device = db.get(Device, device_id)
+    if device is None:
+        raise NotFoundError("Perangkat tidak ditemukan")
+    if device.archived_at is None:
+        raise UnprocessableEntityError(
+            "Arsipkan perangkat terlebih dahulu sebelum menghapus permanen"
+        )
+    _ensure_no_active_vms(device, db)
     for link in db.scalars(
         select(NetworkLink).where(
             (NetworkLink.local_device_id == device.id) | (NetworkLink.remote_device_id == device.id)
@@ -789,6 +904,24 @@ def delete_device(device_id: int, db: Session) -> None:
         db.delete(link)
     db.delete(device)
     db.commit()
+
+
+def set_device_maintenance(
+    device_id: int,
+    payload: DeviceMaintenanceRequest,
+    db: Session,
+) -> Device:
+    """Mengaktifkan atau mengakhiri jendela pemeliharaan berbatas waktu pada perangkat."""
+    device = get_device_or_404(device_id, db)
+    if payload.duration_minutes is None or payload.duration_minutes == 0:
+        device.maintenance_until = None
+        device.maintenance_reason = ""
+    else:
+        device.maintenance_until = utcnow() + timedelta(minutes=payload.duration_minutes)
+        device.maintenance_reason = payload.reason.strip()
+    db.commit()
+    db.refresh(device)
+    return device
 
 
 def replace_device(
@@ -832,20 +965,7 @@ def replace_device(
         if payload.new_device.kind.value not in PHYSICAL_KINDS:
             raise UnprocessableEntityError("Perangkat pengganti harus berupa perangkat fisik")
         new_values = payload.new_device.model_dump(mode="json", exclude={"credential"})
-        if new_values["kind"] == DeviceKind.HYPERVISOR.value:
-            new_values["hypervisor_host"] = ""
-            new_values["prometheus_job"] = "none"
-            new_values["prometheus_target"] = "not-monitored"
-            new_values["monitoring_level"] = "limited"
-        elif new_values["prometheus_job"] == "none":
-            new_values["prometheus_target"] = "not-monitored"
-            new_values["monitoring_level"] = "limited"
-        else:
-            new_values["prometheus_target"] = normalize_device_exporter_target(
-                new_values["prometheus_target"],
-                new_values["kind"],
-                new_values["prometheus_job"],
-            )
+        _resolve_monitoring_target(new_values)
         if payload.new_device.credential is not None and new_values["prometheus_job"] != "none":
             new_values["credential_profile_id"] = save_credential_profile(
                 payload.new_device.credential, db

@@ -14,8 +14,21 @@ export const LOAD_BADGE_MAP: Record<ServiceLoadLevel, {label: string; classes: s
   busy: {label: "Mulai Padat", classes: "text-warning bg-warning-bg"},
   full: {label: "Penuh", classes: "text-danger bg-danger-bg"},
   down: {label: "Gangguan", classes: "text-danger bg-danger-bg"},
+  maintenance: {label: "Pemeliharaan", classes: "text-blue-800 bg-blue-50 border border-blue-200"},
   unknown: {label: "Menunggu", classes: "text-ink-600 bg-surface-subtle"},
 };
+
+export function formatRemainingMaintenance(until: string | null | undefined): string | null {
+  if (!until) return null;
+  const endMs = new Date(until).getTime();
+  if (!Number.isFinite(endMs)) return null;
+  const diffMin = Math.ceil((endMs - Date.now()) / 60_000);
+  if (diffMin <= 0) return null;
+  if (diffMin < 60) return `sisa ${diffMin} mnt`;
+  const hours = Math.floor(diffMin / 60);
+  const remMin = diffMin % 60;
+  return remMin > 0 ? `sisa ${hours}j ${remMin}m` : `sisa ${hours} jam`;
+}
 
 export const FULL_WIDTH_PANELS = new Set([
   "service-network",

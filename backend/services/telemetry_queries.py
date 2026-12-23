@@ -106,9 +106,12 @@ def _web_targets(devices: list[Device], selected: Device | None) -> list[str]:
     candidates = [selected] if selected is not None else devices
     targets: list[str] = []
     for item in candidates:
-        if item.kind == DeviceKind.WEBSITE.value and item.prometheus_target:
+        web_url = (getattr(item, "web_url", "") or "").strip()
+        if web_url:
+            targets.append(web_url)
+        elif item.kind == DeviceKind.WEBSITE.value and item.prometheus_target:
             targets.append(item.prometheus_target)
-    return targets
+    return list(dict.fromkeys(targets))
 
 
 def build_service_specs(
@@ -118,6 +121,32 @@ def build_service_specs(
     *,
     is_admin: bool = True,
 ) -> list[PanelQuerySpec]:
+    web_targets = _web_targets(devices, device)
+    if device is not None and device.kind == DeviceKind.WEBSITE.value:
+        if not web_targets:
+            return []
+        web_sel = _join_selector(instance_filter(None, "blackbox", targets=web_targets))
+        return [
+            PanelQuerySpec(
+                "service-web-latency",
+                "Waktu Respon Web",
+                "Kecepatan respon HTTP layanan website eksternal dalam milidetik",
+                "ms",
+                0.0,
+                None,
+                (QueryTargetSpec(f"probe_duration_seconds{web_sel} * 1000"),),
+            ),
+            PanelQuerySpec(
+                "service-web-state",
+                "Ketersediaan Website (HTTP)",
+                "1 = Dapat diakses, 0 = Gagal / Mati",
+                "state",
+                0.0,
+                1.0,
+                (QueryTargetSpec(f"probe_success{web_sel}"),),
+            ),
+        ]
+
     host_targets = [
         d.prometheus_target
         for d in devices
@@ -179,7 +208,6 @@ def build_service_specs(
         ),
     ]
 
-    web_targets = _web_targets(devices, device)
     if web_targets:
         web_sel = _join_selector(instance_filter(None, "blackbox", targets=web_targets))
         specs.append(
@@ -193,6 +221,21 @@ def build_service_specs(
                 (QueryTargetSpec(f"probe_duration_seconds{web_sel} * 1000"),),
             )
         )
+        if device is not None:
+            specs.append(
+                PanelQuerySpec(
+                    "service-web-state",
+                    "Ketersediaan Web vs VM",
+                    "Membedakan website mati (HTTP) dari server VM mati (Exporter)",
+                    "state",
+                    0.0,
+                    1.0,
+                    (
+                        QueryTargetSpec(f'up{{{inst}}}', "VM · "),
+                        QueryTargetSpec(f"probe_success{web_sel}", "Web · "),
+                    ),
+                )
+            )
 
     specs.append(
         PanelQuerySpec(

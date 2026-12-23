@@ -10,6 +10,7 @@ from services.alert_validation import (
     list_alert_validations,
     requires_human_validation,
 )
+from services.device import is_in_maintenance
 from services.prometheus import prometheus_client
 
 SERVICE_KINDS = frozenset(
@@ -60,6 +61,7 @@ def get_monitoring_summary(db: Session, *, is_admin: bool = True) -> MonitoringS
         query = query.where(Device.kind.in_(SERVICE_KINDS))
     devices = list(db.scalars(query))
     summary = prometheus_client.summary(devices)
+    maintenance_ids = {d.id for d in devices if is_in_maintenance(d)}
     if not is_admin:
         summary.internet_health = None
     else:
@@ -81,10 +83,17 @@ def get_monitoring_summary(db: Session, *, is_admin: bool = True) -> MonitoringS
         unplugged_count = sum(
             1
             for item in unplugged_devices
-            if _is_unplugged_on_map(item) and item.id not in validated_unplugged_ids
+            if _is_unplugged_on_map(item)
+            and item.id not in validated_unplugged_ids
+            and item.id not in maintenance_ids
         )
-        if unplugged_count > 0:
-            summary.firing_alerts += unplugged_count
+        # Hitung ulang firing_alerts agar selaras dengan daftar alert (mengecualikan maintenance & validasi)
+        try:
+            active_alerts = get_alerts(db, state="firing", is_admin=True)
+            summary.firing_alerts = len(active_alerts)
+        except Exception:
+            if unplugged_count > 0:
+                summary.firing_alerts += unplugged_count
     return summary
 
 
@@ -161,6 +170,8 @@ def get_alerts(
     enriched: list[AlertRead] = []
     for item in filtered:
         device = _resolve_alert_device(item, devices, devices_by_id)
+        if device is not None and is_in_maintenance(device):
+            continue
         if not is_admin:
             if device is not None and device.kind not in SERVICE_KINDS:
                 continue
@@ -194,7 +205,7 @@ def get_alerts(
             if item.alert_code == "PerangkatTidakTerhubung" and item.device_id is not None
         }
         for device in devices:
-            if device.id in seen_unplugged or not _is_unplugged_on_map(device):
+            if device.id in seen_unplugged or is_in_maintenance(device) or not _is_unplugged_on_map(device):
                 continue
             unplugged_alert = AlertRead(
                 name="Perangkat tidak terhubung ke sumber jaringan",
@@ -251,15 +262,52 @@ def get_discovery_targets(
 
 
 def get_node_discovery(db: Session) -> list[dict]:
-    return get_discovery_targets(db, {DeviceKind.LINUX_SERVER.value}, "node")
+    return get_discovery_targets(
+        db,
+        {DeviceKind.LINUX_SERVER.value, DeviceKind.HYPERVISOR.value},
+        "node",
+    )
 
 
 def get_windows_discovery(db: Session) -> list[dict]:
-    return get_discovery_targets(db, {DeviceKind.WINDOWS_SERVER.value}, "windows")
+    return get_discovery_targets(
+        db,
+        {DeviceKind.WINDOWS_SERVER.value, DeviceKind.HYPERVISOR.value},
+        "windows",
+    )
 
 
 def get_blackbox_discovery(db: Session) -> list[dict]:
-    return get_discovery_targets(db, {DeviceKind.WEBSITE.value}, "blackbox")
+    devices = list(
+        db.scalars(
+            select(Device)
+            .where(
+                Device.is_active.is_(True),
+                Device.archived_at.is_(None),
+            )
+            .order_by(Device.name)
+        )
+    )
+    results: list[dict] = []
+    seen_targets: set[str] = set()
+    for device in devices:
+        target = ""
+        if device.kind == DeviceKind.WEBSITE.value and device.prometheus_job == "blackbox":
+            target = (device.web_url or device.prometheus_target).strip()
+        elif device.kind in {DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}:
+            target = (device.web_url or "").strip()
+        if not target or target == "not-monitored" or target in seen_targets:
+            continue
+        seen_targets.add(target)
+        labels = {
+            "device_id": str(device.id),
+            "device_name": device.name,
+            "location": device.location or "-",
+        }
+        if device.web_name:
+            labels["web_name"] = device.web_name
+        results.append({"targets": [target], "labels": labels})
+    return results
 
 
 def get_icmp_discovery(db: Session) -> list[dict]:
@@ -269,6 +317,7 @@ def get_icmp_discovery(db: Session) -> list[dict]:
             DeviceKind.ROUTER.value,
             DeviceKind.SWITCH.value,
             DeviceKind.ACCESS_POINT.value,
+            DeviceKind.HYPERVISOR.value,
             DeviceKind.OTHER.value,
         },
         "icmp",
@@ -282,6 +331,7 @@ def get_snmp_discovery(db: Session) -> list[dict]:
             DeviceKind.ROUTER.value,
             DeviceKind.SWITCH.value,
             DeviceKind.ACCESS_POINT.value,
+            DeviceKind.HYPERVISOR.value,
         },
         "snmp",
         include_network_role=True,

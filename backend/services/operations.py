@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from models.device import Device, DeviceKind
 from models.location import Location
 from schemas.operations import ProblemLocatorRead
+from services.device import is_in_maintenance
 from services.network import combine_reachability
 from services.network_sync import device_health
 from services.prometheus import prometheus_client
@@ -42,6 +43,8 @@ def list_problems(db: Session, *, is_admin: bool = True) -> list[ProblemLocatorR
     metric_status = {item.device_id: item.status for item in summary.devices}
     problems: list[ProblemLocatorRead] = []
     for device in devices:
+        if is_in_maintenance(device):
+            continue
         health = combine_reachability(device_health(device, db), metric_status.get(device.id))
         if health.status not in {"critical", "warning"}:
             continue

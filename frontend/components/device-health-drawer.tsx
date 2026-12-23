@@ -3,6 +3,7 @@
 import Link from "next/link";
 import {useEffect, useState} from "react";
 import {UPlotChart} from "@/components/charts/uplot-chart";
+import {MaintenanceModal} from "@/components/maintenance-modal";
 import {SetupDoctorModal} from "@/components/perangkat/setup-doctor-modal";
 import {
   DrawerScrim,
@@ -21,6 +22,7 @@ import {api, formatBits} from "@/lib/api";
 import {cn} from "@/lib/cn";
 import {openMonitoraAssistant} from "@/lib/events";
 import {hypervisorPlatformLabel} from "@/lib/hypervisor-groups";
+import {formatRemainingMaintenance} from "@/lib/telemetry-ui";
 import type {Device, DeviceHealth, DeviceMetric, MonitoringSummary, NetworkPort} from "@/lib/types";
 import {useLiveTelemetry} from "@/lib/use-live-telemetry";
 import {Icon} from "./icons";
@@ -50,6 +52,12 @@ export function DeviceHealthDrawer({
   const [hostMetric, setHostMetric] = useState<DeviceMetric | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const [doctorOpen, setDoctorOpen] = useState(false);
+  const [maintenanceOpen, setMaintenanceOpen] = useState(false);
+  const [maintOverride, setMaintOverride] = useState<{
+    deviceId: number;
+    until: string | null;
+    reason: string;
+  } | null>(null);
 
   const telemetryEndpoint =
     device && device.prometheus_job !== "none"
@@ -83,6 +91,15 @@ export function DeviceHealthDrawer({
   }, [device]);
 
   if (!device) return null;
+  const activeMaintUntil =
+    maintOverride && maintOverride.deviceId === device.id
+      ? maintOverride.until
+      : (device.maintenance_until ?? null);
+  const activeMaintReason =
+    maintOverride && maintOverride.deviceId === device.id
+      ? maintOverride.reason
+      : (device.maintenance_reason ?? "");
+  const maintLeft = formatRemainingMaintenance(activeMaintUntil);
   const status = health?.status ?? "unknown";
   const hasSetupWarning =
     status === "unknown" ||
@@ -119,9 +136,15 @@ export function DeviceHealthDrawer({
         </header>
         <div className={drawerBodyClasses()}>
           <div className="p-4 bg-blue-50 border border-[#c4dff2] rounded-lg">
+            {maintLeft && (
+              <div className="mb-3 px-3 py-2 rounded-md bg-white border border-blue-200 text-[12.5px] text-blue-900">
+                <strong>Mode Pemeliharaan Aktif ({maintLeft})</strong>
+                {activeMaintReason ? ` — ${activeMaintReason}` : " — Alert & Telegram ditahan sementara."}
+              </div>
+            )}
             <StatusBadge
-              status={status === "healthy" ? "online" : status}
-              label={healthLabels[status]}
+              status={maintLeft ? "warning" : status === "healthy" ? "online" : status}
+              label={maintLeft ? "Pemeliharaan" : healthLabels[status]}
             />
             <p className="mt-3 mb-1 text-[14px]">{health?.reason || summaryFor(status)}</p>
             <small className="text-ink-500 text-[12px] tabular-nums">
@@ -141,6 +164,21 @@ export function DeviceHealthDrawer({
                   type="button"
                   className={buttonClasses(
                     {variant: "default"},
+                    maintLeft
+                      ? "border-blue-300 text-blue-800 bg-blue-100/70 hover:bg-blue-100"
+                      : "border-line-strong text-ink-800 bg-surface hover:bg-surface-subtle",
+                  )}
+                  onClick={() => setMaintenanceOpen(true)}
+                >
+                  <Icon name="wrench" className="w-4 h-4" />
+                  <span>{maintLeft ? `Pemeliharaan (${maintLeft})` : "Mode Pemeliharaan"}</span>
+                </button>
+              )}
+              {isAdmin && (
+                <button
+                  type="button"
+                  className={buttonClasses(
+                    {variant: "default"},
                     hasSetupWarning
                       ? "border-warning/45 text-warning bg-warning-bg/80 hover:bg-warning-bg"
                       : "border-line-strong text-ink-800 bg-surface hover:bg-surface-subtle",
@@ -149,6 +187,21 @@ export function DeviceHealthDrawer({
                 >
                   <Icon name="check" className="w-4 h-4" />
                   <span>Diagnosa Setup &amp; SNMP</span>
+                </button>
+              )}
+              {isAdmin && (
+                <button
+                  type="button"
+                  className={buttonClasses(
+                    {variant: "default"},
+                    maintLeft
+                      ? "border-blue-300 text-blue-800 bg-blue-100/70 hover:bg-blue-100"
+                      : "border-line-strong text-ink-800 bg-surface hover:bg-surface-subtle",
+                  )}
+                  onClick={() => setMaintenanceOpen(true)}
+                >
+                  <Icon name="wrench" className="w-4 h-4" />
+                  <span>{maintLeft ? `Pemeliharaan (${maintLeft})` : "Mode Pemeliharaan"}</span>
                 </button>
               )}
               {isAdmin && (
@@ -246,7 +299,7 @@ export function DeviceHealthDrawer({
                             </button>
                           ) : (
                             <Link
-                              href={`/telemetri?tab=services&device=${vm.id}`}
+                              href={`/website?device=${vm.id}`}
                               onClick={onClose}
                               className={buttonClasses({size: "sm"})}
                             >
@@ -421,6 +474,25 @@ export function DeviceHealthDrawer({
           device={device}
           onClose={() => setDoctorOpen(false)}
           onCloseParentDrawer={onClose}
+        />
+      )}
+      {maintenanceOpen && (
+        <MaintenanceModal
+          device={{
+            id: device.id,
+            name: device.name,
+            maintenance_until: activeMaintUntil,
+            maintenance_reason: activeMaintReason,
+          }}
+          onClose={() => setMaintenanceOpen(false)}
+          onUpdated={(updated) => {
+            setMaintOverride({
+              deviceId: updated.id,
+              until: updated.maintenance_until ?? null,
+              reason: updated.maintenance_reason ?? "",
+            });
+            setMaintenanceOpen(false);
+          }}
         />
       )}
     </>

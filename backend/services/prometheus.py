@@ -5,7 +5,7 @@ from typing import Any
 import httpx
 
 from core.config import settings
-from models.device import Device, NetworkRole
+from models.device import Device, DeviceKind, NetworkRole
 from schemas.monitoring import (
     AlertRead,
     DeviceMetric,
@@ -137,19 +137,93 @@ def _diagnose_internet_state(
     return ("unknown", "unknown", "Data diagnosis internet belum lengkap.")
 
 
+def _is_device_in_maintenance(device: Device) -> bool:
+    until = getattr(device, "maintenance_until", None)
+    if until is None:
+        return False
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=UTC)
+    return until > datetime.now(UTC)
+
+
 def _build_device_metric(device: Device, maps: dict[str, dict[str, float]]) -> DeviceMetric:
     target = device.prometheus_target
+    in_maintenance = _is_device_in_maintenance(device)
+    is_vm = device.kind in {DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}
+    is_external_web = device.kind == DeviceKind.WEBSITE.value
+    web_target = (device.web_url or "").strip() or (target if is_external_web else "")
+
     up_map = maps["probe"] if device.prometheus_job in {"icmp", "blackbox"} else maps["up"]
     up_value = up_map.get(target)
-    status = "online" if up_value == 1 else "offline" if up_value == 0 else "unknown"
+    vm_online: bool | None = (up_value == 1) if (is_vm and up_value is not None) else None
+
+    web_value = maps["probe"].get(web_target) if web_target else None
+    web_online: bool | None = (web_value == 1) if web_value is not None else None
+
+    diagnosis_scope = ""
+    diagnosis_label = ""
+    if in_maintenance:
+        status = "online" if up_value == 1 else "unknown"
+        diagnosis_scope = "maintenance"
+        diagnosis_label = "Pemeliharaan"
+    elif is_vm and web_target:
+        if vm_online is True and web_online is False:
+            status = "offline"
+            diagnosis_scope = "web_down_vm_ok"
+            diagnosis_label = "Web Mati · VM Normal"
+        elif vm_online is False and web_online is False:
+            status = "offline"
+            diagnosis_scope = "both_down"
+            diagnosis_label = "VM & Web Mati"
+        elif vm_online is False and web_online is True:
+            status = "offline"
+            diagnosis_scope = "vm_down"
+            diagnosis_label = "Agent VM Bermasalah"
+        elif vm_online is False:
+            status = "offline"
+            diagnosis_scope = "vm_down"
+            diagnosis_label = "VM Mati"
+        elif vm_online is True or web_online is True:
+            status = "online"
+            diagnosis_scope = "healthy"
+            diagnosis_label = "VM & Web Normal"
+        else:
+            status = "unknown"
+            diagnosis_scope = "unknown"
+            diagnosis_label = "Menunggu Data"
+    elif is_external_web:
+        if web_online is False:
+            status = "offline"
+            diagnosis_scope = "external_down"
+            diagnosis_label = "Web Eksternal Mati"
+        elif web_online is True:
+            status = "online"
+            diagnosis_scope = "healthy"
+            diagnosis_label = "Web Eksternal Normal"
+        else:
+            status = "unknown"
+            diagnosis_scope = "unknown"
+            diagnosis_label = "Menunggu Data"
+    else:
+        status = "online" if up_value == 1 else "offline" if up_value == 0 else "unknown"
+        if is_vm and vm_online is False:
+            diagnosis_scope = "vm_down"
+            diagnosis_label = "VM Mati"
+
     return DeviceMetric(
-        device_id=device.id, status=status,
+        device_id=device.id,
+        status=status,
         cpu_percent=_rounded(maps["cpu"].get(target)),
         memory_percent=_rounded(maps["memory"].get(target)),
         disk_percent=_max_rounded(maps["disk"], target),
         uptime_seconds=_rounded(maps["uptime"].get(target)),
         receive_bytes_per_second=_rounded(maps["receive"].get(target)),
         transmit_bytes_per_second=_rounded(maps["transmit"].get(target)),
+        vm_online=vm_online,
+        web_online=web_online,
+        diagnosis_scope=diagnosis_scope,
+        diagnosis_label=diagnosis_label,
+        in_maintenance=in_maintenance,
     )
 
 

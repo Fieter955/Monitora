@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/app-shell";
 import { DeviceHealthDrawer } from "@/components/device-health-drawer";
 import { DeviceWizardDrawer, kindLabels } from "@/components/device-wizard-drawer";
 import { Icon } from "@/components/icons";
+import { MaintenanceModal } from "@/components/maintenance-modal";
 import { DeviceImpactModal } from "@/components/perangkat/device-impact-modal";
 import { ReplaceDeviceModal } from "@/components/perangkat/replace-device-modal";
 import { EmptyState } from "@/components/status";
@@ -33,11 +34,12 @@ import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useMonitoraDataRefresh } from "@/lib/events";
 import { locationPathForId } from "@/lib/location-map";
+import { formatRemainingMaintenance } from "@/lib/telemetry-ui";
 import type { Device, Location, SystemCapabilities, User } from "@/lib/types";
 
 const NETWORK_PORT_KINDS = new Set(["router", "switch", "access_point", "hub"]);
 
-type InventoryTab = "all" | "mapped" | "stock";
+type InventoryTab = "all" | "mapped" | "stock" | "archived";
 type MonitoringFilter = "all" | "monitored" | "unmonitored";
 
 interface DeviceGroupRow {
@@ -87,6 +89,7 @@ export default function DevicesPage() {
   const [editing, setEditing] = useState<Device | null | undefined>(undefined);
   const [replacingDevice, setReplacingDevice] = useState<Device | null>(null);
   const [deletingImpactDevice, setDeletingImpactDevice] = useState<Device | null>(null);
+  const [maintenanceDevice, setMaintenanceDevice] = useState<Device | null>(null);
   const [message, setMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [selectedDevice, setSelectedDevice] = useState<Device | null>(null);
@@ -96,9 +99,9 @@ export default function DevicesPage() {
   const load = useCallback(async (quiet = false) => {
     if (quiet) setRefreshing(true);
     try {
-      const [deviceData, me, locationData, capabilityData] = await Promise.all([
-        api<Device[]>("/devices"),
-        api<User>("/auth/me"),
+      const me = await api<User>("/auth/me");
+      const [deviceData, locationData, capabilityData] = await Promise.all([
+        api<Device[]>(me.role === "admin" ? "/devices?include_archived=true" : "/devices"),
         api<Location[]>("/locations"),
         api<SystemCapabilities>("/system/capabilities"),
       ]);
@@ -163,6 +166,20 @@ export default function DevicesPage() {
     () =>
       devices.filter(
         (device) =>
+          !device.archived_at &&
+          device.kind !== "website" &&
+          !device.web_name &&
+          !device.web_url &&
+          (device.kind === "hypervisor" || !device.hypervisor_host),
+      ),
+    [devices],
+  );
+
+  const archivedPhysicalDevices = useMemo(
+    () =>
+      devices.filter(
+        (device) =>
+          Boolean(device.archived_at) &&
           device.kind !== "website" &&
           !device.web_name &&
           !device.web_url &&
@@ -269,10 +286,39 @@ export default function DevicesPage() {
     }
     try {
       await api(`/devices/${device.id}`, { method: "DELETE" });
-      setMessage(`${device.name} telah diarsipkan.`);
+      setMessage(`${device.name} telah dipindahkan ke tab Arsip.`);
       await load();
     } catch (reason) {
       setErrorMessage(reason instanceof ApiError ? reason.message : "Gagal mengarsipkan perangkat.");
+    }
+  }
+
+  async function restoreArchived(device: Device) {
+    setErrorMessage("");
+    try {
+      await api(`/devices/${device.id}/restore`, { method: "POST" });
+      setMessage(`${device.name} berhasil dipulihkan ke daftar Stok.`);
+      await load();
+    } catch (reason) {
+      setErrorMessage(reason instanceof ApiError ? reason.message : "Gagal memulihkan perangkat.");
+    }
+  }
+
+  async function deletePermanent(device: Device) {
+    if (
+      !window.confirm(
+        `Hapus PERMANEN ${device.name}? Tindakan ini tidak dapat dibatalkan.`,
+      )
+    ) {
+      return;
+    }
+    setErrorMessage("");
+    try {
+      await api(`/devices/${device.id}/permanent`, { method: "DELETE" });
+      setMessage(`${device.name} telah dihapus permanen.`);
+      await load();
+    } catch (reason) {
+      setErrorMessage(reason instanceof ApiError ? reason.message : "Gagal menghapus permanen.");
     }
   }
 
@@ -407,8 +453,88 @@ export default function DevicesPage() {
         >
           Tidak Ada di Peta / Stok ({stockDevices.length})
         </button>
+        {isAdmin && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "archived"}
+            className={tabItemClasses(activeTab === "archived")}
+            onClick={() => setActiveTab("archived")}
+          >
+            Arsip ({archivedPhysicalDevices.length})
+          </button>
+        )}
       </div>
 
+      {activeTab === "archived" && isAdmin ? (
+        <section className={panelClasses} aria-labelledby="archived-device-table-title">
+          <div className={panelHeaderClasses}>
+            <div>
+              <h2 id="archived-device-table-title" className={panelTitleClasses}>
+                Arsip Perangkat Fisik
+              </h2>
+              <p className={panelSubtitleClasses}>
+                Perangkat yang dipulihkan akan masuk ke daftar Stok agar aman sebelum dipasang kembali
+              </p>
+            </div>
+          </div>
+          {archivedPhysicalDevices.length === 0 ? (
+            <EmptyState
+              title="Arsip perangkat kosong"
+              description="Perangkat yang diarsipkan akan tersimpan di sini beserta historinya"
+            />
+          ) : (
+            <div className={tableWrapClasses}>
+              <table className={dataTableClasses}>
+                <thead>
+                  <tr>
+                    <th className={thClasses}>Perangkat</th>
+                    <th className={thClasses}>Jenis</th>
+                    <th className={thClasses}>Alamat / IP</th>
+                    <th className={thClasses}>Diarsipkan Pada</th>
+                    <th className={cn(thClasses, "text-right")}>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {archivedPhysicalDevices.map((dev) => (
+                    <tr key={dev.id} className={tableRowClasses}>
+                      <td className={tdClasses}>
+                        <strong className={tablePrimaryClasses}>{dev.name}</strong>
+                      </td>
+                      <td className={tdClasses}>{kindLabels[dev.kind] ?? dev.kind}</td>
+                      <td className={cn(tdClasses, "font-mono text-[13px]")}>{dev.address || "—"}</td>
+                      <td className={tdClasses}>
+                        {dev.archived_at
+                          ? new Intl.DateTimeFormat("id-ID", {
+                              dateStyle: "medium",
+                              timeStyle: "short",
+                            }).format(new Date(dev.archived_at))
+                          : "—"}
+                      </td>
+                      <td className={cn(tdClasses, tableActionsClasses)}>
+                        <button
+                          type="button"
+                          className={buttonClasses({ variant: "primary", size: "sm" })}
+                          onClick={() => void restoreArchived(dev)}
+                        >
+                          Pulihkan ke Stok
+                        </button>
+                        <button
+                          type="button"
+                          className={buttonClasses({ variant: "danger", size: "sm" })}
+                          onClick={() => void deletePermanent(dev)}
+                        >
+                          Hapus Permanen
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : (
       <section className={panelClasses} aria-labelledby="device-table-title">
         <div className={cn(panelHeaderClasses, "flex-wrap")}>
           <div>
@@ -658,6 +784,7 @@ export default function DevicesPage() {
           </>
         )}
       </section>
+      )}
 
       <DeviceHealthDrawer
         device={selectedDevice}
@@ -701,8 +828,20 @@ export default function DevicesPage() {
           onCancel={() => setDeletingImpactDevice(null)}
           onConfirm={async () => {
             await api(`/devices/${deletingImpactDevice.id}`, { method: "DELETE" });
-            setMessage(`${deletingImpactDevice.name} telah diarsipkan.`);
+            setMessage(`${deletingImpactDevice.name} telah dipindahkan ke tab Arsip.`);
             setDeletingImpactDevice(null);
+            await load();
+          }}
+        />
+      )}
+
+      {maintenanceDevice && (
+        <MaintenanceModal
+          device={maintenanceDevice}
+          onClose={() => setMaintenanceDevice(null)}
+          onUpdated={async (_updated, text) => {
+            setMaintenanceDevice(null);
+            setMessage(text);
             await load();
           }}
         />
@@ -726,6 +865,7 @@ export default function DevicesPage() {
       ? locationPathForId(device.room_id, locations).join(" · ")
       : "";
     const isNetworkPortDevice = NETWORK_PORT_KINDS.has(device.kind);
+    const maintLeft = formatRemainingMaintenance(device.maintenance_until);
 
     return (
       <tr key={device.id} className={cn(tableRowClasses, indented && "bg-[#fcfdfe]")}>
@@ -743,6 +883,11 @@ export default function DevicesPage() {
               {device.name}
             </span>
           </button>
+          {maintLeft && (
+            <span className="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-medium">
+              Pemeliharaan · {maintLeft}
+            </span>
+          )}
         </td>
         <td className={tdClasses}>
           <span className={tablePrimaryClasses}>{kindLabels[device.kind] ?? device.kind}</span>
@@ -862,6 +1007,16 @@ export default function DevicesPage() {
                 </button>
               )}
               <button
+                className={iconButtonClasses(
+                  maintLeft ? "text-blue-700 bg-blue-50 border border-blue-200" : undefined,
+                )}
+                aria-label={`Mode pemeliharaan ${device.name}`}
+                title="Mode pemeliharaan"
+                onClick={() => setMaintenanceDevice(device)}
+              >
+                <Icon name="wrench" />
+              </button>
+              <button
                 className={iconButtonClasses()}
                 aria-label={`Edit ${device.name}`}
                 onClick={() => setEditing(device)}
@@ -871,9 +1026,10 @@ export default function DevicesPage() {
               <button
                 className={iconButtonClasses()}
                 aria-label={`Arsipkan ${device.name}`}
+                title="Arsipkan"
                 onClick={() => void remove(device)}
               >
-                <Icon name="trash" />
+                <Icon name="archive" />
               </button>
             </div>
           </td>
@@ -916,6 +1072,11 @@ export default function DevicesPage() {
             <strong className="block font-semibold text-[14px] leading-5 text-ink-900 hover:text-blue-700 hover:underline break-words">
               {device.name}
             </strong>
+            {formatRemainingMaintenance(device.maintenance_until) && (
+              <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-medium">
+                Pemeliharaan · {formatRemainingMaintenance(device.maintenance_until)}
+              </span>
+            )}
           </button>
           {isStock ? (
             isAdmin ? (
@@ -1050,6 +1211,18 @@ export default function DevicesPage() {
             )}
             <button
               type="button"
+              className={iconButtonClasses(
+                formatRemainingMaintenance(device.maintenance_until)
+                  ? "border border-blue-200 bg-blue-50 text-blue-700"
+                  : "border border-line-strong bg-surface",
+              )}
+              aria-label={`Mode pemeliharaan ${device.name}`}
+              onClick={() => setMaintenanceDevice(device)}
+            >
+              <Icon name="wrench" />
+            </button>
+            <button
+              type="button"
               className={iconButtonClasses("border border-line-strong bg-surface")}
               aria-label={`Edit ${device.name}`}
               onClick={() => setEditing(device)}
@@ -1062,7 +1235,7 @@ export default function DevicesPage() {
               aria-label={`Arsipkan ${device.name}`}
               onClick={() => void remove(device)}
             >
-              <Icon name="trash" />
+              <Icon name="archive" />
             </button>
           </div>
         )}

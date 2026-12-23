@@ -5,6 +5,7 @@ import Link from "next/link";
 import {usePathname, useRouter} from "next/navigation";
 import {useEffect, useRef, useState} from "react";
 import {AssistantFloatingDrawer} from "@/components/ai/assistant-floating-drawer";
+import {ChangePasswordModal} from "@/components/change-password-modal";
 import {eyebrowClasses, iconButtonClasses} from "@/components/ui";
 import {api} from "@/lib/api";
 import {cn} from "@/lib/cn";
@@ -21,6 +22,7 @@ const navigation = [
   {href: "/perangkat", label: "Perangkat", icon: "devices" as const, adminOnly: true},
   {href: "/alert", label: "Alert", icon: "alerts" as const},
   {href: "/laporan", label: "Laporan", icon: "reports" as const},
+  {href: "/pengguna", label: "Pengguna", icon: "users" as const, adminOnly: true},
 ];
 
 const navLinkClasses =
@@ -33,6 +35,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [desktopOpen, setDesktopOpen] = useState(() => {
     if (typeof window === "undefined") return true;
     try {
@@ -368,6 +371,14 @@ export function AppShell({children}: {children: React.ReactNode}) {
             </div>
             <button
               className={iconButtonClasses()}
+              aria-label="Ubah kata sandi"
+              title="Ubah kata sandi"
+              onClick={() => setPasswordModalOpen(true)}
+            >
+              <Icon name="key" />
+            </button>
+            <button
+              className={iconButtonClasses()}
               aria-label="Keluar dari aplikasi"
               title="Keluar"
               onClick={logout}
@@ -384,6 +395,9 @@ export function AppShell({children}: {children: React.ReactNode}) {
           {children}
         </main>
         {user.role === "admin" && <AssistantFloatingDrawer />}
+        {passwordModalOpen && (
+          <ChangePasswordModal onClose={() => setPasswordModalOpen(false)} />
+        )}
       </div>
     </div>
   );

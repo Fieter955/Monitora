@@ -226,8 +226,8 @@ def test_service_cards_unified_storage_and_hypervisor_filter(admin_client, monke
     assert cards[0]["storage_used_percent"] == 90.0
     assert cards[0]["storage_used_gb"] == 72.0
     assert cards[0]["storage_total_gb"] == 80.0
-    assert cards[0]["web_online"] is None
-    assert cards[0]["web_latency_ms"] is None
+    assert cards[0]["web_online"] is True
+    assert cards[0]["web_latency_ms"] == 85.2
     assert cards[0]["os_kind"] == "linux_server"
     assert cards[0]["parent_device_id"] == infra_esxi["host_id"]
     assert cards[1]["load_level"] == "normal"

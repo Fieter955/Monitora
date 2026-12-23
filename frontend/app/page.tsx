@@ -276,8 +276,20 @@ export default function DashboardPage() {
                     <MetricBar compact label="Memori" value={metric?.memory_percent ?? null} />
                     <MetricBar compact label="Disk" value={metric?.disk_percent ?? null} />
                   </div>
-                  <div className="justify-self-end">
-                    <StatusBadge status={metric?.status ?? "unknown"} />
+                  <div className="justify-self-end text-right">
+                    <StatusBadge
+                      status={metric?.in_maintenance ? "warning" : metric?.status ?? "unknown"}
+                      label={
+                        metric?.in_maintenance
+                          ? "Pemeliharaan"
+                          : metric?.diagnosis_scope === "web_down_vm_ok" ||
+                              metric?.diagnosis_scope === "both_down" ||
+                              metric?.diagnosis_scope === "vm_down" ||
+                              metric?.diagnosis_scope === "external_down"
+                            ? metric.diagnosis_label || undefined
+                            : undefined
+                      }
+                    />
                   </div>
                 </article>
               );

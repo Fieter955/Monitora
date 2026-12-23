@@ -194,21 +194,79 @@ export function ServiceDetailView({
                 {serviceCard.status_summary}
               </span>
             </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {serviceCard.os_kind !== "website" && (
+                <span
+                  className={cn(
+                    "inline-flex items-center px-2 py-0.5 rounded border text-[11.5px] font-medium",
+                    serviceCard.vm_online === true
+                      ? "bg-success-bg/70 text-success border-success/25"
+                      : serviceCard.vm_online === false
+                        ? "bg-danger-bg text-danger border-danger/30"
+                        : "bg-surface-subtle text-ink-600 border-line",
+                  )}
+                >
+                  VM: {serviceCard.vm_online === true ? "Aktif" : serviceCard.vm_online === false ? "Mati" : "—"}
+                </span>
+              )}
+              {(serviceCard.web_url || serviceCard.web_online !== null || serviceCard.os_kind === "website") && (
+                <span
+                  className={cn(
+                    "inline-flex items-center px-2 py-0.5 rounded border text-[11.5px] font-medium tabular-nums",
+                    serviceCard.web_online === true
+                      ? "bg-success-bg/70 text-success border-success/25"
+                      : serviceCard.web_online === false
+                        ? "bg-danger-bg text-danger border-danger/30"
+                        : "bg-surface-subtle text-ink-600 border-line",
+                  )}
+                >
+                  Web:{" "}
+                  {serviceCard.web_online === true
+                    ? `${serviceCard.web_http_status ? `HTTP ${serviceCard.web_http_status}` : "OK"}${
+                        serviceCard.web_latency_ms != null ? ` · ${serviceCard.web_latency_ms} ms` : ""
+                      }`
+                    : serviceCard.web_online === false
+                      ? serviceCard.web_http_status
+                        ? `Gagal (${serviceCard.web_http_status})`
+                        : "Mati"
+                      : "Menunggu"}
+                </span>
+              )}
+              {serviceCard.ssl_expiry_days != null && (
+                <span
+                  className={cn(
+                    "inline-flex items-center px-2 py-0.5 rounded border text-[11.5px] font-medium tabular-nums",
+                    serviceCard.ssl_expiry_days <= 0
+                      ? "bg-danger-bg text-danger border-danger/30"
+                      : serviceCard.ssl_expiry_days < 14
+                        ? "bg-warning-bg text-warning border-warning/30"
+                        : "bg-surface-subtle text-ink-600 border-line",
+                  )}
+                >
+                  SSL:{" "}
+                  {serviceCard.ssl_expiry_days <= 0
+                    ? "Kedaluwarsa"
+                    : `${Math.floor(serviceCard.ssl_expiry_days)} hari`}
+                </span>
+              )}
+            </div>
           </div>
 
-          <div className="grid grid-cols-3 max-[760px]:grid-cols-1 gap-4">
-            <MetricBar compact label="CPU" value={serviceCard.cpu_percent} />
-            <MetricBar compact label="Memori" value={serviceCard.memory_percent} />
-            <MetricBar
-              compact
-              label={
-                serviceCard.storage_total_gb != null
-                  ? `Penyimpanan (${formatGb(serviceCard.storage_used_gb)}/${formatGb(serviceCard.storage_total_gb)} GB)`
-                  : "Penyimpanan"
-              }
-              value={serviceCard.storage_used_percent}
-            />
-          </div>
+          {serviceCard.os_kind !== "website" && (
+            <div className="grid grid-cols-3 max-[760px]:grid-cols-1 gap-4">
+              <MetricBar compact label="CPU" value={serviceCard.cpu_percent} />
+              <MetricBar compact label="Memori" value={serviceCard.memory_percent} />
+              <MetricBar
+                compact
+                label={
+                  serviceCard.storage_total_gb != null
+                    ? `Penyimpanan (${formatGb(serviceCard.storage_used_gb)}/${formatGb(serviceCard.storage_total_gb)} GB)`
+                    : "Penyimpanan"
+                }
+                value={serviceCard.storage_used_percent}
+              />
+            </div>
+          )}
 
           {isAdmin && serviceCard.partitions.length > 0 && (
             <details className="pt-2 border-t border-line">

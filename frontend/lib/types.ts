@@ -15,7 +15,24 @@ export type HypervisorHost = "" | "esxi" | "proxmox";
 export type UplinkType = "" | "isp" | "device";
 export type UplinkMedia = "lan" | "fiber";
 export type HypervisorFilter = "all" | "esxi" | "proxmox" | "other";
-export type ServiceLoadLevel = "normal" | "busy" | "full" | "down" | "unknown";
+export type ServiceLoadLevel =
+  | "normal"
+  | "busy"
+  | "full"
+  | "down"
+  | "maintenance"
+  | "unknown";
+export type ServiceDiagnosisScope =
+  | "healthy"
+  | "vm_down"
+  | "web_down_vm_ok"
+  | "both_down"
+  | "vm_resource"
+  | "web_slow"
+  | "ssl_expiring"
+  | "external_down"
+  | "maintenance"
+  | "unknown";
 
 export interface User {
   id: number;
@@ -23,6 +40,7 @@ export interface User {
   full_name: string;
   role: Role;
   is_active: boolean;
+  created_at?: string | null;
 }
 
 export interface Device {
@@ -61,9 +79,20 @@ export interface Device {
   uplink_device_id: number | null;
   uplink_port_number: number | null;
   last_seen_at: string | null;
+  maintenance_until?: string | null;
+  maintenance_reason?: string;
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface WebProbeResponse {
+  reachable: boolean;
+  status: string;
+  reason: string;
+  latency_ms: number | null;
+  http_status_code: number | null;
+  ssl_expiry_days: number | null;
 }
 
 export interface CredentialSecret {
@@ -359,6 +388,11 @@ export interface DeviceMetric {
   uptime_seconds: number | null;
   receive_bytes_per_second: number | null;
   transmit_bytes_per_second: number | null;
+  vm_online?: boolean | null;
+  web_online?: boolean | null;
+  diagnosis_scope?: string;
+  diagnosis_label?: string;
+  in_maintenance?: boolean;
 }
 
 export interface MonitoringSummary {
@@ -520,8 +554,15 @@ export interface TelemetryServiceCard {
   storage_used_percent: number | null;
   storage_used_gb: number | null;
   storage_total_gb: number | null;
+  vm_online?: boolean | null;
   web_online: boolean | null;
+  web_http_status?: number | null;
   web_latency_ms: number | null;
+  ssl_expiry_days?: number | null;
+  diagnosis_scope?: ServiceDiagnosisScope;
+  diagnosis_label?: string;
+  maintenance_until?: string | null;
+  maintenance_reason?: string;
   vm_name: string | null;
   os_kind: "linux_server" | "windows_server" | "website" | null;
   hypervisor_host: HypervisorHost | null;
@@ -529,6 +570,59 @@ export interface TelemetryServiceCard {
   address: string | null;
   web_url: string | null;
   partitions: DiskPartitionBar[];
+}
+
+export type ReportPeriod = "24h" | "7d" | "30d";
+
+export interface ReportDeviceRow {
+  device_id: number;
+  name: string;
+  kind: string;
+  address: string;
+  location: string;
+  status: string;
+  uptime_percent: number | null;
+  vm_uptime_percent: number | null;
+  web_uptime_percent: number | null;
+  avg_cpu_percent: number | null;
+  max_cpu_percent: number | null;
+  avg_memory_percent: number | null;
+  disk_percent: number | null;
+  avg_web_latency_ms: number | null;
+  incident_count: number;
+  in_maintenance: boolean;
+  is_active: boolean;
+}
+
+export interface ReportIncidentRow {
+  id: number;
+  title: string;
+  severity: string;
+  status: string;
+  root_device_name: string;
+  location_path: string;
+  root_cause_category: string;
+  resolution_notes: string;
+  started_at: string;
+  resolved_at: string | null;
+  duration_seconds: number | null;
+}
+
+export interface ReportSummary {
+  period: ReportPeriod;
+  generated_at: string;
+  period_start: string;
+  prometheus_available: boolean;
+  total_targets: number;
+  healthy_sla_count: number;
+  average_uptime_percent: number | null;
+  total_incidents: number;
+  open_incidents: number;
+  resolved_incidents: number;
+  mttr_seconds: number | null;
+  devices: ReportDeviceRow[];
+  incidents: ReportIncidentRow[];
+  message: string | null;
 }
 
 export interface TelemetryDashboard {

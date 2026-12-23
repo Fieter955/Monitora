@@ -5,8 +5,9 @@ from api.deps import get_current_user, get_db, require_admin
 from core.config import settings
 from core.security import create_access_token
 from models.user import User
-from schemas.auth import ApiMessage, LoginRequest, UserRead
+from schemas.auth import ApiMessage, ChangePasswordRequest, LoginRequest, UserRead
 from services.auth import authenticate_user
+from services.users import change_own_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 internal_router = APIRouter(prefix="/internal/auth", tags=["internal"], include_in_schema=False)
@@ -44,6 +45,16 @@ def logout(response: Response) -> ApiMessage:
 @router.get("/me", response_model=UserRead)
 def me(user: User = Depends(get_current_user)) -> User:
     return user
+
+
+@router.post("/change-password", response_model=ApiMessage, status_code=status.HTTP_200_OK)
+def change_password(
+    payload: ChangePasswordRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> ApiMessage:
+    change_own_password(user, payload.current_password, payload.new_password, db)
+    return ApiMessage(message="Kata sandi berhasil diperbarui")
 
 
 @internal_router.get("/admin")

@@ -20,15 +20,15 @@ Dokumen ini menjelaskan seluruh fitur dan sub-fitur aktif pada aplikasi **Monito
 
 ## 2. Pemantauan Website (`/website`)
 
-### 2.1 Daftar & Status Layanan Web
-- **Apa:** Fitur pemantauan ketersediaan (uptime), kode status HTTP, waktu respons (latency), dan masa berlaku sertifikat SSL/TLS untuk situs web atau API internal/eksternal.
-- **Gimana:** Buka menu **Website** (`/website`). Sistem memeriksa target URL secara berkala menggunakan **Blackbox Exporter** dan **Prometheus/Thanos**, lalu menampilkan status `UP`/`DOWN`, latensi, dan sisa hari SSL.
-- **Kenapa:** Memastikan layanan web publik maupun internal tetap dapat diakses pengguna dan mencegah gangguan akibat sertifikat SSL kedaluwarsa.
+### 2.1 Daftar, Status 2 Lapis (VM vs Web) & Sertifikat SSL
+- **Apa:** Fitur pemantauan **2 lapis** untuk layanan website berbasis VM kantor (kesehatan OS VM via Exporter **dan** ketersediaan HTTP/HTTPS + sisa hari SSL via Blackbox Exporter) serta dukungan **Website Eksternal / Hosting Luar** (cPanel/cloud tanpa Server Fisik lokal).
+- **Gimana:** Buka menu **Website** (`/website`). Setiap kartu layanan memisahkan badge **`VM: Aktif / Mati`**, **`Web: HTTP 200 · XX ms / Gagal (502)`**, dan **`SSL: XX hari`** sehingga operator langsung tahu apakah yang bermasalah adalah OS VM-nya atau aplikasi web-nya saja (`Web Mati · VM Normal`, `VM & Web Mati`, `Agent VM Bermasalah`).
+- **Kenapa:** Mencegah status palsu (*false-green*) saat aplikasi web mati padahal VM masih hidup, sekaligus memantau website eksternal dan mencegah SSL kedaluwarsa.
 
-### 2.2 Tambah & Kelola Target Website (Web Service Drawer)
-- **Apa:** Sub-fitur bagi Admin untuk mendaftarkan, mengubah, menguji, atau menghapus target pemantauan website.
-- **Gimana:** Pada halaman `/website`, klik tombol tambah target untuk membuka **Web Service Drawer**, isi nama layanan, URL target, interval pengecekan, serta lokasi/metadata, lalu simpan.
-- **Kenapa:** Memudahkan penambahan layanan web baru ke dalam sistem pemantauan terpusat tanpa perlu mengedit file konfigurasi Prometheus secara manual.
+### 2.2 Tambah, Uji Live URL/SSL, Pemeliharaan & Arsip Website
+- **Apa:** Sub-fitur bagi Admin untuk mendaftarkan/mengubah layanan Website (mode **VM Kantor** atau **Website Eksternal**), menguji akses URL & SSL langsung sebelum disimpan (**Tes Akses & SSL**), mengaktifkan **Mode Pemeliharaan** berbatas waktu, serta mengarsipkan dan memulihkan layanan melalui tab **Arsip**.
+- **Gimana:** Pada halaman `/website`, klik **Tambah Website** untuk membuka **Web Service Drawer**, pilih mode hosting, isi URL `https://...`, klik **Tes Akses & SSL**, lalu simpan.
+- **Kenapa:** Memastikan konfigurasi tervalidasi langsung dari awal dan memberi perlindungan agar data historis tidak hilang saat layanan diarsipkan.
 
 ---
 
@@ -72,10 +72,10 @@ Dokumen ini menjelaskan seluruh fitur dan sub-fitur aktif pada aplikasi **Monito
 - **Gimana:** Klik tombol **Tambah Perangkat** atau pilih edit pada baris perangkat di `/perangkat`, lengkapi data identitas, jaringan, dan kredensial, jalankan uji konektivitas bila perlu, lalu simpan.
 - **Kenapa:** Memastikan setiap perangkat baru langsung terintegrasi ke pipeline pemantauan (Prometheus, Blackbox, atau LibreNMS) dengan konfigurasi yang tervalidasi.
 
-### 5.3 Detail Kesehatan Perangkat (`Device Health Drawer`)
-- **Apa:** Panel samping yang menampilkan ringkasan kesehatan perangkat tertentu secara mendalam (status ping, metrik CPU/RAM/disk, port, dan riwayat alert terkait).
-- **Gimana:** Klik nama atau tombol detail pada salah satu perangkat di `/perangkat` atau `/peta` untuk membuka drawer kesehatan perangkat.
-- **Kenapa:** Memudahkan troubleshooting spesifik satu perangkat tanpa berpindah halaman.
+### 5.3 Detail Kesehatan Perangkat (`Device Health Drawer`), Mode Pemeliharaan & Arsip
+- **Apa:** Panel samping kesehatan perangkat lengkap (status ping, metrik CPU/RAM/disk, port, dan riwayat alert terkait), tombol **Mode Pemeliharaan** berbatas waktu (`30 mnt` / `1 jam` / `4 jam` / `24 jam`) yang otomatis menahan alert & notifikasi Telegram hingga waktu habis, serta **Soft-Archive & Pulihkan** pada tab **Arsip**.
+- **Gimana:** Klik nama perangkat di `/perangkat` atau `/peta` untuk membuka drawer kesehatan perangkat, atau gunakan ikon kunci pas (*wrench*) untuk mengaktifkan jendela pemeliharaan sementara dan ikon arsip untuk memindahkan/memulihkan perangkat.
+- **Kenapa:** Memudahkan troubleshooting spesifik satu perangkat, mencegah alarm palsu saat jadwal maintenance, dan menjaga keamanan data historis inventaris.
 
 ---
 
@@ -100,10 +100,10 @@ Dokumen ini menjelaskan seluruh fitur dan sub-fitur aktif pada aplikasi **Monito
 
 ## 7. Laporan (`/laporan`)
 
-### 7.1 Rekapitulasi & Ekspor Laporan Infrastruktur
-- **Apa:** Fitur untuk menghasilkan ringkasan laporan performa, tingkat ketersediaan (*uptime*), dan riwayat gangguan infrastruktur dalam rentang waktu tertentu.
-- **Gimana:** Buka menu **Laporan** (`/laporan`), tentukan rentang tanggal atau filter cakupan laporan, lihat pratinjau ringkasan, lalu unduh/ekspor laporan sesuai kebutuhan.
-- **Kenapa:** Mendukung pelaporan berkala kepada manajemen atau pimpinan terkait keandalan infrastruktur TI.
+### 7.1 Pusat Laporan SLA/Uptime, Rekap Insiden, Cetak PDF & Ekspor CSV
+- **Apa:** Halaman laporan operasional dengan pilihan periode **`24 Jam Terakhir`**, **`7 Hari Terakhir`**, dan **`30 Hari Terakhir`** yang menampilkan KPI SLA/Uptime (%), jumlah target SLA ≥ 99%, total insiden & rata-rata waktu pulih (**MTTR**), pemisahan **SLA VM vs SLA Web**, serta rekap riwayat insiden & catatan penanganan.
+- **Gimana:** Buka menu **Laporan** (`/laporan`), pilih periode waktu, tinjau tabel SLA dan insiden di layar, lalu klik **Cetak / Simpan PDF** untuk mencetak laporan resmi A4 atau **Unduh CSV** untuk olah data lanjutan.
+- **Kenapa:** Mendukung evaluasi keandalan infrastruktur dan pelaporan berkala yang terukur kepada pimpinan maupun manajemen.
 
 ---
 
@@ -116,8 +116,13 @@ Dokumen ini menjelaskan seluruh fitur dan sub-fitur aktif pada aplikasi **Monito
 
 ### 8.2 Pemisahan Peran (Admin vs Non-Admin)
 - **Apa:** Kontrol akses berbasis peran (*Role-Based Access Control*) yang membedakan hak akses **Admin** dan pengguna biasa.
-- **Gimana:** Pengguna **Admin** dapat mengakses seluruh menu termasuk `/telemetri`, `/peta`, `/perangkat`, manajemen playbook di `/alert`, serta fitur **Asisten AI**. Pengguna non-Admin difokuskan pada pemantauan **Ringkasan**, **Website**, **Alert**, dan **Laporan**.
+- **Gimana:** Pengguna **Admin** dapat mengakses seluruh menu termasuk `/telemetri`, `/peta`, `/perangkat`, `/pengguna`, manajemen playbook di `/alert`, serta fitur **Asisten AI**. Pengguna non-Admin difokuskan pada pemantauan **Ringkasan**, **Website**, **Alert**, dan **Laporan**.
 - **Kenapa:** Mencegah perubahan konfigurasi sensitif atau pengunggahan dokumen oleh pengguna yang tidak berwenang.
+
+### 8.3 Manajemen Pengguna (`/pengguna`) & Ubah Kata Sandi Mandiri
+- **Apa:** Halaman khusus Admin untuk membuat akun baru (`Administrator` atau `Pengamat`), mengubah profil/peran, menonaktifkan akun, dan mereset kata sandi (dengan proteksi *anti-lockout* agar admin aktif terakhir tidak dapat dinonaktifkan). Semua pengguna juga dapat mengubah kata sandi sendiri melalui ikon kunci di header kanan atas.
+- **Gimana:** Admin membuka menu **Pengguna** (`/pengguna`) di sidebar untuk mengelola akun. Pengguna mana pun mengklik ikon kunci di pojok kanan atas untuk mengganti kata sandinya.
+- **Kenapa:** Memungkinkan pemisahan akun nyata per staf IT dan pimpinan sehingga jejak audit validasi insiden akurat dan akses dapat dikelola tanpa menyentuh database.
 
 ---
 

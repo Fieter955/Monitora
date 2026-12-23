@@ -146,6 +146,10 @@ class DeviceBase(BaseModel):
 
     @model_validator(mode="after")
     def validate_monitoring_fields(self) -> Self:
+        if self.kind == DeviceKind.WEBSITE:
+            if self.prometheus_job != "none" and not self.web_url.strip():
+                raise ValueError("URL website wajib diisi untuk layanan website eksternal")
+            return self
         if self.prometheus_job != "none" and len(self.address.strip()) < 2:
             raise ValueError("Alamat IP atau hostname wajib diisi jika perangkat dimonitoring")
         if (
@@ -293,9 +297,41 @@ class DeviceRead(BaseModel):
     uplink_device_id: int | None = None
     uplink_port_number: int | None = None
     last_seen_at: datetime | None = None
+    maintenance_until: datetime | None = None
+    maintenance_reason: str = ""
     archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class DeviceMaintenanceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    duration_minutes: int | None = Field(default=None, ge=0, le=10080)
+    reason: str = Field(default="", max_length=255)
+
+
+class WebProbeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    web_url: str = Field(min_length=8, max_length=500)
+
+    @field_validator("web_url")
+    @classmethod
+    def check_web_url(cls, value: str) -> str:
+        cleaned = validate_web_url(value)
+        if not cleaned:
+            raise ValueError("URL website wajib diisi")
+        return cleaned
+
+
+class WebProbeResponse(BaseModel):
+    reachable: bool
+    status: str
+    reason: str
+    latency_ms: float | None = None
+    http_status_code: int | None = None
+    ssl_expiry_days: float | None = None
 
 
 class BulkPlacementUpdate(BaseModel):

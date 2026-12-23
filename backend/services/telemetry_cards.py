@@ -4,9 +4,11 @@ from typing import Any
 from models.device import Device, DeviceKind
 from schemas.telemetry import (
     DiskPartitionBarRead,
+    ServiceDiagnosisScope,
     ServiceLoadLevel,
     TelemetryServiceCardRead,
 )
+from services.device import is_in_maintenance
 from services.prometheus import SUMMARY_QUERIES, prometheus_client
 from services.telemetry_queries import (
     LINUX_FS_EXCLUDE,
@@ -20,8 +22,9 @@ _SEVERITY_ORDER: dict[ServiceLoadLevel, int] = {
     "down": 0,
     "full": 1,
     "busy": 2,
-    "normal": 3,
-    "unknown": 4,
+    "maintenance": 3,
+    "normal": 4,
+    "unknown": 5,
 }
 
 
@@ -103,19 +106,77 @@ def fetch_unified_storage(devices: list[Device]) -> dict[str, tuple[float, float
 
 def _classify_service(
     *,
+    is_external_web: bool = False,
+    in_maintenance: bool = False,
+    maintenance_reason: str = "",
     host_up: bool | None,
     web_online: bool | None,
+    web_http_status: int | None = None,
+    ssl_expiry_days: float | None = None,
     cpu: float | None,
     mem: float | None,
     storage_pct: float | None,
     web_latency_ms: float | None,
-) -> tuple[ServiceLoadLevel, str]:
-    if host_up is False and web_online is False:
-        return ("down", "Server VM dan endpoint website tidak merespons")
-    if host_up is False:
-        return ("down", "Server VM / exporter tidak merespons")
-    if web_online is False:
-        return ("down", "Website tidak dapat diakses (probe HTTP gagal)")
+) -> tuple[ServiceLoadLevel, str, ServiceDiagnosisScope, str]:
+    """Mengklasifikasikan kondisi layanan dengan pemisahan diagnosis VM vs Aplikasi Web."""
+    if in_maintenance:
+        note = f"Pemeliharaan terjadwal: {maintenance_reason}" if maintenance_reason else "Sedang dalam jendela pemeliharaan terjadwal"
+        return ("maintenance", note, "maintenance", "Pemeliharaan")
+
+    http_note = f" (HTTP {web_http_status})" if web_http_status else ""
+
+    if is_external_web:
+        if web_online is False:
+            return (
+                "down",
+                f"Website eksternal tidak dapat diakses{http_note}",
+                "external_down",
+                "Web Eksternal Mati",
+            )
+    else:
+        if host_up is False and web_online is False:
+            return (
+                "down",
+                f"Server VM dan endpoint website keduanya tidak merespons{http_note}",
+                "both_down",
+                "VM & Web Mati",
+            )
+        if host_up is True and web_online is False:
+            return (
+                "down",
+                f"VM hidup normal, tetapi aplikasi website tidak merespons{http_note}",
+                "web_down_vm_ok",
+                "Web Mati · VM Normal",
+            )
+        if host_up is False and web_online is True:
+            return (
+                "down",
+                "Website masih merespons, namun agent exporter/VM tidak terjangkau",
+                "vm_down",
+                "Agent VM Bermasalah",
+            )
+        if host_up is False:
+            return (
+                "down",
+                "Server VM / exporter tidak merespons",
+                "vm_down",
+                "VM Mati",
+            )
+        if web_online is False:
+            return (
+                "down",
+                f"Endpoint website tidak dapat diakses{http_note}",
+                "web_down_vm_ok",
+                "Web Tidak Merespons",
+            )
+
+    if ssl_expiry_days is not None and ssl_expiry_days <= 0:
+        return (
+            "down",
+            "Sertifikat SSL/TLS website sudah kedaluwarsa",
+            "ssl_expiring",
+            "SSL Kedaluwarsa",
+        )
 
     if (
         (cpu is not None and cpu >= 90)
@@ -123,12 +184,20 @@ def _classify_service(
         or (storage_pct is not None and storage_pct >= 90)
     ):
         if storage_pct is not None and storage_pct >= 90:
-            return ("full", f"Penyimpanan hampir penuh ({storage_pct:.0f}%)")
+            return ("full", f"Penyimpanan VM hampir penuh ({storage_pct:.0f}%)", "vm_resource", "Beban VM Kritis")
         if cpu is not None and cpu >= 90 and mem is not None and mem >= 90:
-            return ("full", "Beban prosesor & memori sangat tinggi")
+            return ("full", "Beban prosesor & memori VM sangat tinggi", "vm_resource", "Beban VM Kritis")
         if cpu is not None and cpu >= 90:
-            return ("full", f"Beban prosesor sangat tinggi ({cpu:.0f}%)")
-        return ("full", f"Pemakaian memori sangat tinggi ({mem or 0:.0f}%)")
+            return ("full", f"Beban prosesor VM sangat tinggi ({cpu:.0f}%)", "vm_resource", "Beban VM Kritis")
+        return ("full", f"Pemakaian memori VM sangat tinggi ({mem or 0:.0f}%)", "vm_resource", "Beban VM Kritis")
+
+    if ssl_expiry_days is not None and ssl_expiry_days < 14:
+        return (
+            "busy",
+            f"Sertifikat SSL segera berakhir ({ssl_expiry_days:.0f} hari lagi)",
+            "ssl_expiring",
+            "SSL Segera Berakhir",
+        )
 
     if (
         (cpu is not None and cpu >= 75)
@@ -137,15 +206,19 @@ def _classify_service(
         or (web_latency_ms is not None and web_latency_ms >= 1500)
     ):
         if storage_pct is not None and storage_pct >= 80:
-            return ("busy", f"Penyimpanan mulai penuh ({storage_pct:.0f}%)")
+            return ("busy", f"Penyimpanan VM mulai penuh ({storage_pct:.0f}%)", "vm_resource", "Beban VM Padat")
         if web_latency_ms is not None and web_latency_ms >= 1500:
-            return ("busy", f"Respon web melambat ({web_latency_ms:.0f} ms)")
-        return ("busy", "Beban layanan sedang padat")
+            return ("busy", f"Respon web melambat ({web_latency_ms:.0f} ms)", "web_slow", "Respon Web Lambat")
+        return ("busy", "Beban layanan VM sedang padat", "vm_resource", "Beban VM Padat")
 
     if any(val is not None for val in (cpu, mem, storage_pct, host_up, web_online)):
-        return ("normal", "Layanan berjalan normal")
+        if is_external_web:
+            return ("normal", "Website eksternal berjalan normal", "healthy", "Web Eksternal Normal")
+        if web_online is True and host_up is True:
+            return ("normal", "Server VM dan website berjalan normal", "healthy", "VM & Web Normal")
+        return ("normal", "Layanan berjalan normal", "healthy", "Normal")
 
-    return ("unknown", "Menunggu data metrik")
+    return ("unknown", "Menunggu data metrik", "unknown", "Menunggu Data")
 
 
 def _sort_key(card: TelemetryServiceCardRead) -> tuple[int, float, str]:
@@ -182,6 +255,12 @@ def fetch_service_cards(
     web_lat_map = _instance_value_map(
         prometheus_client.query('probe_duration_seconds{job="blackbox"} * 1000')
     )
+    web_http_map = _instance_value_map(
+        prometheus_client.query('probe_http_status_code{job="blackbox"}')
+    )
+    ssl_days_map = _instance_value_map(
+        prometheus_client.query('(probe_ssl_earliest_cert_expiry{job="blackbox"} - time()) / 86400')
+    )
     storage_map = fetch_unified_storage(devices)
 
     partitions_by_id: dict[int, list[DiskPartitionBarRead]] = {}
@@ -192,15 +271,21 @@ def fetch_service_cards(
     for device in devices:
         target = device.prometheus_target
         is_vm = device.kind in {DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}
+        is_external_web = device.kind == DeviceKind.WEBSITE.value
+        in_maint = is_in_maintenance(device)
         host_raw = up_map.get(target) if is_vm else None
         host_up = (host_raw == 1.0) if host_raw is not None else None
 
-        web_target = target if device.kind == DeviceKind.WEBSITE.value else None
+        web_target = (device.web_url or "").strip() or (target if is_external_web else "")
         web_raw = probe_map.get(web_target) if web_target else None
         web_online = (web_raw == 1.0) if web_raw is not None else None
         web_latency = (
             round(web_lat_map[web_target], 1) if web_target and web_target in web_lat_map else None
         )
+        raw_status = web_http_map.get(web_target) if web_target else None
+        web_http_status = int(raw_status) if raw_status is not None and raw_status > 0 else None
+        raw_ssl = ssl_days_map.get(web_target) if web_target else None
+        ssl_expiry_days = round(raw_ssl, 1) if raw_ssl is not None else None
 
         cpu = round(cpu_map[target], 1) if is_vm and target in cpu_map else None
         mem = round(mem_map[target], 1) if is_vm and target in mem_map else None
@@ -209,9 +294,14 @@ def fetch_service_cards(
         stor_used_gb = stor[1] if stor else None
         stor_total_gb = stor[2] if stor else None
 
-        load_level, status_summary = _classify_service(
+        load_level, status_summary, diagnosis_scope, diagnosis_label = _classify_service(
+            is_external_web=is_external_web,
+            in_maintenance=in_maint,
+            maintenance_reason=device.maintenance_reason or "",
             host_up=host_up,
             web_online=web_online,
+            web_http_status=web_http_status,
+            ssl_expiry_days=ssl_expiry_days,
             cpu=cpu,
             mem=mem,
             storage_pct=stor_pct,
@@ -229,8 +319,15 @@ def fetch_service_cards(
                 storage_used_percent=stor_pct,
                 storage_used_gb=stor_used_gb,
                 storage_total_gb=stor_total_gb,
+                vm_online=host_up,
                 web_online=web_online,
+                web_http_status=web_http_status,
                 web_latency_ms=web_latency,
+                ssl_expiry_days=ssl_expiry_days,
+                diagnosis_scope=diagnosis_scope,
+                diagnosis_label=diagnosis_label,
+                maintenance_until=device.maintenance_until if in_maint else None,
+                maintenance_reason=device.maintenance_reason if in_maint else "",
                 vm_name=device.name if is_admin else None,
                 os_kind=device.kind if is_admin else None,  # type: ignore[arg-type]
                 hypervisor_host=(device.hypervisor_host or "") if is_admin else None,  # type: ignore[arg-type]

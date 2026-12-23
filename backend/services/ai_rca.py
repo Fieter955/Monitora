@@ -194,10 +194,30 @@ def analyze_incident_clusters(
         root_loc = _format_loc(root_dev, locations)
         if root_loc not in affected_rooms:
             affected_rooms.insert(0, root_loc)
+        root_codes = {str(a.get("alert_code") or "") for a in root_alert_list}
+        web_vm_diagnosis = ""
+        if root_dev.kind in {"linux_server", "windows_server"} and (root_dev.web_url or "").strip():
+            vm_down_alert = bool(root_codes & {"TargetTidakTerjangkau", "PerangkatLANOffline"})
+            web_down_alert = "WebsiteTidakTersedia" in root_codes
+            if vm_down_alert and web_down_alert:
+                web_vm_diagnosis = (
+                    "VM dan website sama-sama tidak merespons — kemungkinan besar "
+                    "VM mati menyebabkan website ikut tidak tersedia."
+                )
+            elif web_down_alert and not vm_down_alert:
+                web_vm_diagnosis = (
+                    "VM masih hidup normal — gangguan terisolasi pada web server, "
+                    "aplikasi web, atau database di dalam VM."
+                )
+            elif vm_down_alert and not web_down_alert:
+                web_vm_diagnosis = (
+                    "Agent exporter/VM bermasalah — periksa status OS VM atau service exporter."
+                )
         clusters.append(
             {
                 "root_device": _device_brief(root_dev, devices_by_id, locations),
                 "root_alerts": root_alert_list,
+                "web_vm_diagnosis": web_vm_diagnosis,
                 "downstream_count": len(downstream_items),
                 "downstream_impacts": downstream_items,
                 "affected_rooms": affected_rooms,

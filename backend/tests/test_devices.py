@@ -87,11 +87,11 @@ def test_vm_web_metadata_and_blackbox_auto_discovery(admin_client):
     body = created.json()
     assert body["web_name"] == "SIMPEG"
     assert body["web_url"] == "https://simpeg.kantor.go.id"
-    assert body["hypervisor_host"] == ""
+    assert body["hypervisor_host"] == "esxi"
 
     blackbox = admin_client.get("/internal/prometheus/discovery/blackbox")
     assert blackbox.status_code == 200
-    assert blackbox.json() == []
+    assert {item["targets"][0] for item in blackbox.json()} == {"https://simpeg.kantor.go.id"}
 
     for bad_url in (
         "http://localhost:8000",
@@ -308,10 +308,10 @@ def test_physical_hypervisor_hosts_and_parent_vm_linking(admin_client):
         },
     )
     assert proxmox.status_code == 201
-    # Server Fisik tidak dimonitor dan platform dikosongkan
-    assert proxmox.json()["prometheus_job"] == "none"
-    assert proxmox.json()["prometheus_target"] == "not-monitored"
-    assert proxmox.json()["hypervisor_host"] == ""
+    # Konfigurasi monitoring Server Fisik (Hypervisor) kini dipertahankan sesuai pilihan Admin
+    assert proxmox.json()["prometheus_job"] == "node"
+    assert proxmox.json()["prometheus_target"] == "192.168.0.11:9100"
+    assert proxmox.json()["hypervisor_host"] == "proxmox"
     proxmox_id = proxmox.json()["id"]
 
     node_targets = {
@@ -322,7 +322,7 @@ def test_physical_hypervisor_hosts_and_parent_vm_linking(admin_client):
         item["targets"][0]
         for item in admin_client.get("/internal/prometheus/discovery/snmp").json()
     }
-    assert "192.168.0.11:9100" not in node_targets
+    assert "192.168.0.11:9100" in node_targets
     assert "192.168.0.11" not in snmp_targets
 
     vm = admin_client.post(
@@ -336,7 +336,7 @@ def test_physical_hypervisor_hosts_and_parent_vm_linking(admin_client):
     )
     assert vm.status_code == 201
     assert vm.json()["parent_device_id"] == proxmox_id
-    assert vm.json()["hypervisor_host"] == ""
+    assert vm.json()["hypervisor_host"] == "proxmox"
 
     # Non-hypervisor cannot be set as parent_device_id
     bad_parent = admin_client.post(
@@ -559,7 +559,21 @@ def test_server_rules_block_orphan_vm_website_kind_and_host_delete_with_active_v
     no_parent = admin_client.post("/api/v1/devices", json=DEVICE)
     assert no_parent.status_code == 422
 
-    # Website eksternal tanpa VM ditolak
+    # Website eksternal tanpa URL wajib ditolak, sedangkan dengan URL valid diizinkan
+    ext_web_bad = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "Web Eksternal Tanpa URL",
+            "kind": "website",
+            "address": "",
+            "prometheus_job": "blackbox",
+            "prometheus_target": "not-monitored",
+            "web_name": "Web Eksternal Tanpa URL",
+            "web_url": "",
+        },
+    )
+    assert ext_web_bad.status_code == 422
+
     ext_web = admin_client.post(
         "/api/v1/devices",
         json={
@@ -572,7 +586,7 @@ def test_server_rules_block_orphan_vm_website_kind_and_host_delete_with_active_v
             "web_url": "https://contoh.go.id",
         },
     )
-    assert ext_web.status_code == 422
+    assert ext_web.status_code == 201
 
     # Tambah VM valid ke Server Fisik
     vm = admin_client.post(

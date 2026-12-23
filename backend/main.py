@@ -18,6 +18,7 @@ from api.routes import (
     operations,
     reports,
     system,
+    users,
 )
 from core.config import settings
 from core.exceptions import (
@@ -117,6 +118,7 @@ app.include_router(ai_rag.router, prefix=api_prefix)
 app.include_router(ai_ops.router, prefix=api_prefix)
 app.include_router(reports.router, prefix=api_prefix)
 app.include_router(system.router, prefix=api_prefix)
+app.include_router(users.router, prefix=api_prefix)
 
 # Internal reverse-proxy subrequest / discovery endpoints
 app.include_router(auth.internal_router)

@@ -352,7 +352,10 @@ def test_hitl_crud_web_and_device_with_secret_masking(admin_client):
     assert confirm_del.status_code == 200
     assert confirm_del.json()["mutated"] is True
     with SessionLocal() as db:
-        assert db.get(Device, web_id) is None
+        archived_web = db.get(Device, web_id)
+        assert archived_web is not None
+        assert archived_web.archived_at is not None
+        assert archived_web.is_active is False
         assert db.scalar(select(User)) is not None
 
 

@@ -33,12 +33,14 @@ import type {
 import {useLiveTelemetry} from "@/lib/use-live-telemetry";
 
 const NETWORK_KIND_ORDER: Record<string, number> = {
-  router: 0,
-  switch: 1,
-  access_point: 2,
+  hypervisor: 0,
+  router: 1,
+  switch: 2,
+  access_point: 3,
 };
 
 const NETWORK_KIND_LABEL: Record<string, string> = {
+  hypervisor: "Server Fisik / Hypervisor",
   router: "Router / Gateway",
   switch: "Switch",
   access_point: "Access Point",
@@ -106,8 +108,9 @@ function TelemetryContent() {
       devices.filter(
         (d) =>
           d.is_active &&
+          !d.archived_at &&
           d.prometheus_job !== "none" &&
-          ["router", "switch", "access_point"].includes(d.kind),
+          ["router", "switch", "access_point", "hypervisor"].includes(d.kind),
       ),
     [devices],
   );
@@ -117,13 +120,24 @@ function TelemetryContent() {
     return filteredDevices.some((d) => d.id === selectedDeviceId) ? selectedDeviceId : null;
   }, [filteredDevices, selectedDeviceId]);
 
+  const effectiveDevice = useMemo(
+    () => filteredDevices.find((d) => d.id === effectiveDeviceId) ?? null,
+    [filteredDevices, effectiveDeviceId],
+  );
+
   const endpoint = useMemo(() => {
     if (!isAdmin) return null;
-    const params = new URLSearchParams({category: "network", range_key: rangeKey});
+    const category =
+      effectiveDevice?.kind === "hypervisor" && effectiveDevice.prometheus_job === "node"
+        ? "linux"
+        : effectiveDevice?.kind === "hypervisor" && effectiveDevice.prometheus_job === "windows"
+          ? "windows"
+          : "network";
+    const params = new URLSearchParams({category, range_key: rangeKey});
     if (effectiveDeviceId != null) params.set("device_id", String(effectiveDeviceId));
-    if (selectedInterface) params.set("interface", selectedInterface);
+    if (category === "network" && selectedInterface) params.set("interface", selectedInterface);
     return `/monitoring/telemetry?${params.toString()}`;
-  }, [effectiveDeviceId, isAdmin, rangeKey, selectedInterface]);
+  }, [effectiveDevice, effectiveDeviceId, isAdmin, rangeKey, selectedInterface]);
 
   const {data, loading, refreshing, error, refreshNow} = useLiveTelemetry({
     endpoint,
