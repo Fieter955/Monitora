@@ -1,4 +1,4 @@
-"""Layanan penyusunan laporan operasional SLA/uptime, rekap insiden, dan ekspor CSV berkala."""
+"""Layanan laporan SLA/uptime, statistik Upload/Download (maks/min), & riwayat putus ISP vs perangkat."""
 
 import csv
 import io
@@ -9,9 +9,12 @@ import httpx
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from core.exceptions import InvalidArgumentError
 from models.device import Device, DeviceKind
 from models.incident import IncidentRecord
+from models.ip_discovery import ConnectivityOutageEvent
 from schemas.reports import (
+    OutageReportRow,
     ReportDeviceRow,
     ReportIncidentRow,
     ReportPeriod,
@@ -19,6 +22,7 @@ from schemas.reports import (
 )
 from services.device import is_in_maintenance
 from services.prometheus import SUMMARY_QUERIES, prometheus_client
+from services.report_exports import sanitize_csv_cell
 
 SERVICE_KINDS = frozenset(
     {
@@ -27,24 +31,31 @@ SERVICE_KINDS = frozenset(
         DeviceKind.WEBSITE.value,
     }
 )
-
-PERIOD_DELTAS: dict[ReportPeriod, timedelta] = {
+PERIOD_DELTAS: dict[str, timedelta] = {
     "24h": timedelta(hours=24),
     "7d": timedelta(days=7),
     "30d": timedelta(days=30),
+    "90d": timedelta(days=90),
 }
 
 
-def _sanitize_csv_cell(value: object) -> object:
-    if isinstance(value, str) and value:
-        if value[0] in ("=", "+", "-", "@", "\t", "\r"):
-            return f"'{value}"
-    return value
-
-
-def _safe_query_map(expression: str, *, use_max: bool = False) -> dict[str, float]:
+def _safe_query_map(
+    expression: str,
+    *,
+    use_max: bool = False,
+    time_unix: int | None = None,
+    max_source_resolution: str | None = None,
+) -> dict[str, float]:
     values: dict[str, float] = {}
-    for item in prometheus_client.query(expression):
+    if time_unix is not None or max_source_resolution is not None:
+        raw_items = prometheus_client.query(
+            expression,
+            time_unix=time_unix,
+            max_source_resolution=max_source_resolution,
+        )
+    else:
+        raw_items = prometheus_client.query(expression)
+    for item in raw_items:
         instance = item.get("metric", {}).get("instance")
         raw_val = item.get("value", [None, None])[1]
         if not instance or raw_val is None:
@@ -67,34 +78,68 @@ def _round_opt(value: float | None) -> float | None:
 def _aware_utc(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=UTC)
-    return dt.astimezone(UTC)
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
 
 
-def _fetch_period_metrics(period: ReportPeriod) -> tuple[bool, dict[str, dict[str, float]], str | None]:
+def _resolve_window(
+    period: ReportPeriod,
+    start_unix: int | None,
+    end_unix: int | None,
+) -> tuple[datetime, datetime, str, str | None]:
+    now = datetime.now(UTC)
+    if period == "custom":
+        if start_unix is None or end_unix is None or start_unix >= end_unix:
+            raise InvalidArgumentError("Rentang tanggal kustom memerlukan start_unix dan end_unix valid.")
+        p_start = datetime.fromtimestamp(start_unix, tz=UTC)
+        p_end = datetime.fromtimestamp(end_unix, tz=UTC)
+    else:
+        p_end = now
+        p_start = now - PERIOD_DELTAS[period]
+
+    days = max(1, int(math.ceil((p_end - p_start).total_seconds() / 86_400)))
+    prom_dur = f"{days}d" if period != "24h" else "24h"
+    if days > 180:
+        res_label, max_res = "1h", "1h"
+    elif days > 30:
+        res_label, max_res = "5m", "5m"
+    else:
+        res_label, max_res = "raw", None
+    return p_start, p_end, prom_dur, max_res if max_res else None
+
+
+def _fetch_period_metrics(
+    prom_dur: str,
+    *,
+    time_unix: int | None,
+    max_source_resolution: str | None,
+) -> tuple[bool, dict[str, dict[str, float]], str | None]:
+    rx_rate = f'(sum by(instance) (rate(ifHCInOctets[{prom_dur}])) * 8)'
+    tx_rate = f'(sum by(instance) (rate(ifHCOutOctets[{prom_dur}])) * 8)'
+    rx_sub = f'sum by(instance) (rate(ifHCInOctets[5m])) * 8'
+    tx_sub = f'sum by(instance) (rate(ifHCOutOctets[5m])) * 8'
+    kw = {"time_unix": time_unix, "max_source_resolution": max_source_resolution}
     try:
         maps: dict[str, dict[str, float]] = {
-            "up_sla": _safe_query_map(f"avg_over_time(up[{period}]) * 100"),
-            "probe_sla": _safe_query_map(f"avg_over_time(probe_success[{period}]) * 100"),
-            "cpu_avg": _safe_query_map(
-                f"avg_over_time(monitora:cpu_usage_percent[{period}])"
-            ),
-            "cpu_max": _safe_query_map(
-                f"max_over_time(monitora:cpu_usage_percent[{period}])"
-            ),
-            "mem_avg": _safe_query_map(
-                f"avg_over_time(monitora:memory_usage_percent[{period}])"
-            ),
-            "disk": _safe_query_map(SUMMARY_QUERIES["disk"][0], use_max=True),
+            "up_sla": _safe_query_map(f"avg_over_time(up[{prom_dur}]) * 100", **kw),
+            "probe_sla": _safe_query_map(f"avg_over_time(probe_success[{prom_dur}]) * 100", **kw),
+            "cpu_avg": _safe_query_map(f"avg_over_time(monitora:cpu_usage_percent[{prom_dur}])", **kw),
+            "cpu_max": _safe_query_map(f"max_over_time(monitora:cpu_usage_percent[{prom_dur}])", **kw),
+            "mem_avg": _safe_query_map(f"avg_over_time(monitora:memory_usage_percent[{prom_dur}])", **kw),
+            "disk": _safe_query_map(SUMMARY_QUERIES["disk"][0], use_max=True, **kw),
             "web_lat": _safe_query_map(
-                f'avg_over_time(probe_duration_seconds{{job="blackbox"}}[{period}]) * 1000'
+                f'avg_over_time(probe_duration_seconds{{job="blackbox"}}[{prom_dur}]) * 1000', **kw
             ),
+            "rx_avg": _safe_query_map(rx_rate, **kw),
+            "tx_avg": _safe_query_map(tx_rate, **kw),
+            "rx_max": _safe_query_map(f"max_over_time(({rx_sub})[{prom_dur}:5m])", **kw),
+            "rx_min": _safe_query_map(f"min_over_time(({rx_sub})[{prom_dur}:5m])", **kw),
+            "tx_max": _safe_query_map(f"max_over_time(({tx_sub})[{prom_dur}:5m])", **kw),
+            "tx_min": _safe_query_map(f"min_over_time(({tx_sub})[{prom_dur}:5m])", **kw),
         }
         if not maps["cpu_avg"]:
-            maps["cpu_avg"] = _safe_query_map(SUMMARY_QUERIES["cpu"][0])
+            maps["cpu_avg"] = _safe_query_map(SUMMARY_QUERIES["cpu"][0], **kw)
         if not maps["mem_avg"]:
-            maps["mem_avg"] = _safe_query_map(SUMMARY_QUERIES["memory"][0])
+            maps["mem_avg"] = _safe_query_map(SUMMARY_QUERIES["memory"][0], **kw)
         return True, maps, None
     except (httpx.HTTPError, RuntimeError, ValueError) as exc:
         return False, {}, f"Data historis Prometheus sementara tidak tersedia: {exc}"
@@ -111,82 +156,122 @@ def _resolve_device_sla_row(
 ) -> ReportDeviceRow:
     target = device.prometheus_target
     is_vm = device.kind in {DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}
-    is_external_web = device.kind == DeviceKind.WEBSITE.value
-    web_target = (device.web_url or "").strip() or (target if is_external_web else "")
+    is_ext = device.kind == DeviceKind.WEBSITE.value
+    web_target = (device.web_url or "").strip() or (target if is_ext else "")
     in_maint = is_in_maintenance(device, now=now)
 
-    up_sla = maps.get("up_sla", {})
-    probe_sla = maps.get("probe_sla", {})
-    cpu_avg_map = maps.get("cpu_avg", {})
-    cpu_max_map = maps.get("cpu_max", {})
-    mem_avg_map = maps.get("mem_avg", {})
-    disk_map = maps.get("disk", {})
-    web_lat_map = maps.get("web_lat", {})
-
-    vm_uptime = _round_opt(up_sla.get(target)) if (prom_available and is_vm) else None
-    web_uptime = (
-        _round_opt(probe_sla.get(web_target)) if (prom_available and web_target) else None
-    )
+    vm_uptime = _round_opt(maps.get("up_sla", {}).get(target)) if (prom_available and is_vm) else None
+    web_uptime = _round_opt(maps.get("probe_sla", {}).get(web_target)) if (prom_available and web_target) else None
     if device.prometheus_job in {"icmp", "blackbox"}:
-        primary_uptime = _round_opt(probe_sla.get(web_target or target)) if prom_available else None
+        primary_uptime = _round_opt(maps.get("probe_sla", {}).get(web_target or target)) if prom_available else None
     elif is_vm and vm_uptime is not None and web_uptime is not None:
         primary_uptime = min(vm_uptime, web_uptime)
     elif is_vm:
         primary_uptime = vm_uptime if vm_uptime is not None else web_uptime
     else:
-        primary_uptime = _round_opt(up_sla.get(target)) if prom_available else None
+        primary_uptime = _round_opt(maps.get("up_sla", {}).get(target)) if prom_available else None
 
-    if in_maint:
-        status = "maintenance"
-    elif not device.is_active:
-        status = "inactive"
-    elif primary_uptime is None:
-        status = "unknown"
-    elif primary_uptime >= 99.0:
-        status = "online"
-    elif primary_uptime >= 95.0:
-        status = "warning"
-    else:
-        status = "offline"
-
+    status = (
+        "maintenance"
+        if in_maint
+        else "inactive"
+        if not device.is_active
+        else "unknown"
+        if primary_uptime is None
+        else "online"
+        if primary_uptime >= 99.0
+        else "warning"
+        if primary_uptime >= 95.0
+        else "offline"
+    )
     raw_kind = device.kind.value if hasattr(device.kind, "value") else device.kind
-    display_name = device.name if is_admin else (device.web_name or device.name)
-    display_kind = raw_kind if is_admin else DeviceKind.WEBSITE.value
-    display_addr = device.address if is_admin else "-"
-    display_loc = device.location if is_admin else "-"
-
     return ReportDeviceRow(
         device_id=device.id,
-        name=display_name,
-        kind=display_kind,
-        address=display_addr,
-        location=display_loc,
+        name=device.name if is_admin else (device.web_name or device.name),
+        kind=raw_kind if is_admin else DeviceKind.WEBSITE.value,
+        address=device.address if is_admin else "-",
+        location=device.location if is_admin else "-",
         status=status,
         uptime_percent=primary_uptime,
         vm_uptime_percent=vm_uptime,
         web_uptime_percent=web_uptime,
-        avg_cpu_percent=_round_opt(cpu_avg_map.get(target)) if prom_available else None,
-        max_cpu_percent=_round_opt(cpu_max_map.get(target)) if prom_available else None,
-        avg_memory_percent=_round_opt(mem_avg_map.get(target)) if prom_available else None,
-        disk_percent=_round_opt(disk_map.get(target)) if prom_available else None,
+        avg_cpu_percent=_round_opt(maps.get("cpu_avg", {}).get(target)) if prom_available else None,
+        max_cpu_percent=_round_opt(maps.get("cpu_max", {}).get(target)) if prom_available else None,
+        avg_memory_percent=_round_opt(maps.get("mem_avg", {}).get(target)) if prom_available else None,
+        disk_percent=_round_opt(maps.get("disk", {}).get(target)) if prom_available else None,
         avg_web_latency_ms=(
-            _round_opt(web_lat_map.get(web_target)) if (prom_available and web_target) else None
+            _round_opt(maps.get("web_lat", {}).get(web_target)) if (prom_available and web_target) else None
         ),
+        max_download_bps=_round_opt(maps.get("rx_max", {}).get(target)) if (prom_available and is_admin) else None,
+        min_download_bps=_round_opt(maps.get("rx_min", {}).get(target)) if (prom_available and is_admin) else None,
+        avg_download_bps=_round_opt(maps.get("rx_avg", {}).get(target)) if (prom_available and is_admin) else None,
+        max_upload_bps=_round_opt(maps.get("tx_max", {}).get(target)) if (prom_available and is_admin) else None,
+        min_upload_bps=_round_opt(maps.get("tx_min", {}).get(target)) if (prom_available and is_admin) else None,
+        avg_upload_bps=_round_opt(maps.get("tx_avg", {}).get(target)) if (prom_available and is_admin) else None,
         incident_count=incident_counts.get(device.id, 0),
         in_maintenance=in_maint,
         is_active=device.is_active,
     )
 
 
+def _fetch_outages(
+    db: Session,
+    period_start: datetime,
+    period_end: datetime,
+    *,
+    is_admin: bool,
+    visible_ids: set[int],
+) -> tuple[list[OutageReportRow], list[OutageReportRow]]:
+    rows = list(
+        db.scalars(
+            select(ConnectivityOutageEvent)
+            .where(
+                or_(
+                    ConnectivityOutageEvent.started_at >= period_start,
+                    ConnectivityOutageEvent.status == "open",
+                ),
+                ConnectivityOutageEvent.started_at <= period_end,
+            )
+            .order_by(ConnectivityOutageEvent.started_at.desc())
+        )
+    )
+    isp_outages: list[OutageReportRow] = []
+    device_outages: list[OutageReportRow] = []
+    for ev in rows:
+        if not is_admin and ev.scope == "device" and ev.device_id not in visible_ids:
+            continue
+        item = OutageReportRow(
+            id=ev.id,
+            scope="isp" if ev.scope == "isp" else "device",
+            device_id=ev.device_id if is_admin else None,
+            device_name=ev.device_name if (is_admin or ev.scope == "isp") else "Layanan",
+            interface_name=ev.interface_name if is_admin else "",
+            cause_code=ev.cause_code,
+            summary=ev.summary if (is_admin or ev.scope == "isp") else "Gangguan konektivitas layanan",
+            status="open" if ev.status == "open" else "resolved",
+            started_at=_aware_utc(ev.started_at) or period_start,
+            resolved_at=_aware_utc(ev.resolved_at),
+            duration_seconds=ev.duration_seconds,
+        )
+        if ev.scope == "isp":
+            isp_outages.append(item)
+        else:
+            device_outages.append(item)
+    return isp_outages, device_outages
+
+
 def generate_report_summary(
     db: Session,
     *,
     period: ReportPeriod = "7d",
+    start_unix: int | None = None,
+    end_unix: int | None = None,
     is_admin: bool = True,
 ) -> ReportSummaryRead:
-    """Menyusun ringkasan SLA/uptime dan rekap insiden dalam rentang waktu yang dipilih."""
+    """Menyusun ringkasan SLA, Upload/Download tertinggi/terendah, & outage ISP vs perangkat."""
     now = datetime.now(UTC)
-    period_start = now - PERIOD_DELTAS[period]
+    period_start, period_end, prom_dur, max_res = _resolve_window(period, start_unix, end_unix)
+    res_label = max_res or "raw"
 
     query = select(Device).where(Device.archived_at.is_(None)).order_by(Device.name)
     if not is_admin:
@@ -194,102 +279,88 @@ def generate_report_summary(
     devices = list(db.scalars(query))
     visible_ids = {d.id for d in devices}
 
-    incident_query = (
-        select(IncidentRecord)
-        .where(
-            or_(
-                IncidentRecord.started_at >= period_start,
-                IncidentRecord.status == "open",
+    raw_incidents = list(
+        db.scalars(
+            select(IncidentRecord)
+            .where(
+                or_(IncidentRecord.started_at >= period_start, IncidentRecord.status == "open"),
+                IncidentRecord.started_at <= period_end,
             )
+            .order_by(IncidentRecord.started_at.desc())
         )
-        .order_by(IncidentRecord.started_at.desc())
     )
-    raw_incidents = list(db.scalars(incident_query))
     incidents: list[IncidentRecord] = []
     incident_counts: dict[int, int] = {}
     for inc in raw_incidents:
-        if not is_admin:
-            if inc.root_device_id is None or inc.root_device_id not in visible_ids:
-                continue
+        if not is_admin and (inc.root_device_id is None or inc.root_device_id not in visible_ids):
+            continue
         incidents.append(inc)
         if inc.root_device_id is not None:
             incident_counts[inc.root_device_id] = incident_counts.get(inc.root_device_id, 0) + 1
 
-    prom_available, maps, message = _fetch_period_metrics(period)
+    time_unix = int(period_end.timestamp()) if period == "custom" else None
+    prom_available, maps, message = _fetch_period_metrics(
+        prom_dur, time_unix=time_unix, max_source_resolution=max_res
+    )
     rows = [
         _resolve_device_sla_row(
-            device,
-            maps,
-            incident_counts,
-            is_admin=is_admin,
-            prom_available=prom_available,
-            now=now,
+            device, maps, incident_counts, is_admin=is_admin, prom_available=prom_available, now=now
         )
         for device in devices
     ]
-
-    sla_values = [r.uptime_percent for r in rows if r.uptime_percent is not None]
-    average_uptime = round(sum(sla_values) / len(sla_values), 2) if sla_values else None
-    healthy_sla_count = sum(
-        1 for r in rows if r.uptime_percent is not None and r.uptime_percent >= 99.0
+    isp_outages, device_outages = _fetch_outages(
+        db, period_start, period_end, is_admin=is_admin, visible_ids=visible_ids
     )
 
-    open_count = sum(1 for i in incidents if i.status == "open")
-    resolved_count = sum(1 for i in incidents if i.status == "resolved")
-    resolved_durations = [
-        i.duration_seconds
-        for i in incidents
-        if i.status == "resolved" and i.duration_seconds is not None and i.duration_seconds >= 0
+    sla_vals = [r.uptime_percent for r in rows if r.uptime_percent is not None]
+    rx_max_vals = [r.max_download_bps for r in rows if r.max_download_bps is not None]
+    rx_min_vals = [r.min_download_bps for r in rows if r.min_download_bps is not None]
+    tx_max_vals = [r.max_upload_bps for r in rows if r.max_upload_bps is not None]
+    tx_min_vals = [r.min_upload_bps for r in rows if r.min_upload_bps is not None]
+
+    resolved_durs = [
+        i.duration_seconds for i in incidents if i.status == "resolved" and i.duration_seconds is not None and i.duration_seconds >= 0
     ]
-    mttr_seconds = (
-        round(sum(resolved_durations) / len(resolved_durations))
-        if resolved_durations
-        else None
-    )
-
-    device_by_id = {d.id: d for d in devices}
-    incident_rows: list[ReportIncidentRow] = []
-    for inc in incidents:
-        dev = device_by_id.get(inc.root_device_id) if inc.root_device_id is not None else None
-        if is_admin:
-            title = inc.title
-            root_name = inc.root_device_name
-            loc = inc.location_path
-        else:
-            safe_name = (dev.web_name or dev.name) if dev is not None else "Layanan"
-            title = f"Gangguan pada {safe_name}"
-            root_name = safe_name
-            loc = "-"
-        incident_rows.append(
-            ReportIncidentRow(
-                id=inc.id,
-                title=title,
-                severity=inc.severity,
-                status=inc.status,
-                root_device_name=root_name,
-                location_path=loc,
-                root_cause_category=inc.root_cause_category,
-                resolution_notes=inc.resolution_notes,
-                started_at=_aware_utc(inc.started_at) or now,
-                resolved_at=_aware_utc(inc.resolved_at),
-                duration_seconds=inc.duration_seconds,
-            )
+    dev_by_id = {d.id: d for d in devices}
+    incident_rows = [
+        ReportIncidentRow(
+            id=inc.id,
+            title=inc.title if is_admin else f"Gangguan pada {(dev_by_id[inc.root_device_id].web_name or dev_by_id[inc.root_device_id].name) if inc.root_device_id in dev_by_id else 'Layanan'}",
+            severity=inc.severity,
+            status=inc.status,
+            root_device_name=inc.root_device_name if is_admin else ((dev_by_id[inc.root_device_id].web_name or dev_by_id[inc.root_device_id].name) if inc.root_device_id in dev_by_id else "Layanan"),
+            location_path=inc.location_path if is_admin else "-",
+            root_cause_category=inc.root_cause_category,
+            resolution_notes=inc.resolution_notes,
+            started_at=_aware_utc(inc.started_at) or now,
+            resolved_at=_aware_utc(inc.resolved_at),
+            duration_seconds=inc.duration_seconds,
         )
+        for inc in incidents
+    ]
 
     return ReportSummaryRead(
         period=period,
         generated_at=now,
         period_start=period_start,
+        period_end=period_end,
+        resolution_used=res_label,
         prometheus_available=prom_available,
         total_targets=len(rows),
-        healthy_sla_count=healthy_sla_count,
-        average_uptime_percent=average_uptime,
+        healthy_sla_count=sum(1 for r in rows if r.uptime_percent is not None and r.uptime_percent >= 99.0),
+        average_uptime_percent=round(sum(sla_vals) / len(sla_vals), 2) if sla_vals else None,
+        wan_download_max_bps=max(rx_max_vals) if rx_max_vals else None,
+        wan_download_min_bps=min(rx_min_vals) if rx_min_vals else None,
+        wan_upload_max_bps=max(tx_max_vals) if tx_max_vals else None,
+        wan_upload_min_bps=min(tx_min_vals) if tx_min_vals else None,
         total_incidents=len(incident_rows),
-        open_incidents=open_count,
-        resolved_incidents=resolved_count,
-        mttr_seconds=mttr_seconds,
+        open_incidents=sum(1 for i in incidents if i.status == "open"),
+        resolved_incidents=sum(1 for i in incidents if i.status == "resolved"),
+        mttr_seconds=round(sum(resolved_durs) / len(resolved_durs)) if resolved_durs else None,
         devices=rows,
         incidents=incident_rows,
+        isp_outages=isp_outages,
+        device_outages=device_outages,
         message=message,
     )
 
@@ -298,41 +369,34 @@ def generate_status_csv(
     db: Session,
     *,
     period: ReportPeriod = "24h",
+    start_unix: int | None = None,
+    end_unix: int | None = None,
     is_admin: bool = True,
 ) -> tuple[str, str]:
-    """Menghasilkan berkas CSV UTF-8 dengan ringkasan SLA, resource, dan jumlah insiden per periode."""
-    report = generate_report_summary(db, period=period, is_admin=is_admin)
-
+    """Menghasilkan berkas CSV UTF-8 dengan SLA, Upload/Download maks/min, & outage count."""
+    report = generate_report_summary(
+        db, period=period, start_unix=start_unix, end_unix=end_unix, is_admin=is_admin
+    )
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(
         [
-            "Nama",
-            "Jenis",
-            "Alamat",
-            "Lokasi",
-            "Status",
-            f"Uptime SLA {period} (%)",
-            f"SLA VM {period} (%)",
-            f"SLA Web {period} (%)",
-            f"CPU Rata-rata {period} (%)",
-            f"CPU Puncak {period} (%)",
-            f"Memori Rata-rata {period} (%)",
-            "Disk (%)",
+            "Nama", "Jenis", "Alamat", "Lokasi", "Status",
+            f"Uptime SLA {period} (%)", f"SLA VM {period} (%)", f"SLA Web {period} (%)",
+            f"CPU Rata-rata {period} (%)", f"CPU Puncak {period} (%)",
+            f"Memori Rata-rata {period} (%)", "Disk (%)",
             f"Latensi Web Rata-rata {period} (ms)",
-            f"Insiden ({period})",
-            "Pemeliharaan",
-            "Aktif",
+            "Download Maks (bps)", "Download Min (bps)", "Download Rata-rata (bps)",
+            "Upload Maks (bps)", "Upload Min (bps)", "Upload Rata-rata (bps)",
+            f"Insiden ({period})", "Pemeliharaan", "Aktif",
         ]
     )
     for row in report.devices:
         writer.writerow(
             [
-                _sanitize_csv_cell(row.name),
-                _sanitize_csv_cell(row.kind),
-                _sanitize_csv_cell(row.address),
-                _sanitize_csv_cell(row.location),
-                _sanitize_csv_cell(row.status),
+                sanitize_csv_cell(row.name), sanitize_csv_cell(row.kind),
+                sanitize_csv_cell(row.address), sanitize_csv_cell(row.location),
+                sanitize_csv_cell(row.status),
                 row.uptime_percent if row.uptime_percent is not None else "",
                 row.vm_uptime_percent if row.vm_uptime_percent is not None else "",
                 row.web_uptime_percent if row.web_uptime_percent is not None else "",
@@ -341,11 +405,15 @@ def generate_status_csv(
                 row.avg_memory_percent if row.avg_memory_percent is not None else "",
                 row.disk_percent if row.disk_percent is not None else "",
                 row.avg_web_latency_ms if row.avg_web_latency_ms is not None else "",
-                row.incident_count,
-                "Ya" if row.in_maintenance else "Tidak",
+                row.max_download_bps if row.max_download_bps is not None else "",
+                row.min_download_bps if row.min_download_bps is not None else "",
+                row.avg_download_bps if row.avg_download_bps is not None else "",
+                row.max_upload_bps if row.max_upload_bps is not None else "",
+                row.min_upload_bps if row.min_upload_bps is not None else "",
+                row.avg_upload_bps if row.avg_upload_bps is not None else "",
+                row.incident_count, "Ya" if row.in_maintenance else "Tidak",
                 "Ya" if row.is_active else "Tidak",
             ]
         )
-
     filename = f"laporan-sla-monitora-{period}-{datetime.now(UTC):%Y-%m-%d}.csv"
     return "\ufeff" + output.getvalue(), filename

@@ -1735,6 +1735,61 @@ export default function ProblemLocatorPage() {
                       </p>
                     )}
 
+                    {selectedDevice.port_occupancy && selectedDevice.port_occupancy.length > 0 && (
+                      <div className="grid gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="m-0 font-bold text-[12.5px] text-ink-900">
+                            Status Port Fisik (Sinkron SNMP &amp; Peta)
+                          </h3>
+                          <span className="text-[11px] font-mono text-ink-600">
+                            {selectedDevice.active_port_count ?? 0}/
+                            {selectedDevice.port_occupancy.length} aktif
+                          </span>
+                        </div>
+                        <div className="grid gap-1 max-h-52 overflow-y-auto pr-0.5">
+                          {selectedDevice.port_occupancy.map((slot) => {
+                            const badgeCls =
+                              slot.state === "isp"
+                                ? "bg-blue-50 text-blue-700 border-blue-200"
+                                : slot.state === "mapped"
+                                  ? "bg-success-bg text-success border-success/25"
+                                  : slot.state === "snmp_active"
+                                    ? "bg-warning-bg text-warning border-warning/30"
+                                    : "bg-surface-subtle text-ink-500 border-line";
+                            const badgeText =
+                              slot.state === "isp"
+                                ? "WAN / ISP"
+                                : slot.state === "mapped"
+                                  ? slot.occupant_device_name || "Terpakai"
+                                  : slot.state === "snmp_active"
+                                    ? "Aktif (SNMP)"
+                                    : "Kosong";
+                            return (
+                              <div
+                                key={slot.port_number}
+                                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border border-line bg-surface text-[11.5px]"
+                              >
+                                <span className="min-w-0 truncate font-medium text-ink-800">
+                                  P{slot.port_number}
+                                  {slot.if_name && slot.if_name !== `Port ${slot.port_number}`
+                                    ? ` · ${slot.if_name}`
+                                    : ""}
+                                </span>
+                                <span
+                                  className={cn(
+                                    "shrink-0 max-w-[140px] truncate px-1.5 py-0.5 rounded border text-[10px] font-semibold",
+                                    badgeCls,
+                                  )}
+                                >
+                                  {badgeText}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     {selectedDeviceNeighbors.length > 0 && (
                       <div className="grid gap-2">
                         <h3 className="m-0 font-bold text-[12.5px] text-ink-900">

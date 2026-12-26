@@ -10,13 +10,16 @@ from sqlalchemy.orm import Session
 
 from core.config import settings
 from core.exceptions import InvalidArgumentError
+from core.security import decrypt_credentials
 from models.incident import IncidentRecord
+from models.system_setting import SystemSetting
 from schemas.ai_ops import (
     AutoTriageSnapshotResponse,
     TelegramDispatchResponse,
     TelegramNotifyRequest,
     TriageIncidentCardRead,
 )
+from schemas.system import TelegramTestRequest
 from services.ai_incident_memory import ROOT_CAUSE_LABELS, as_aware_utc, utcnow
 from services.monitoring import get_monitoring_summary
 from services.telemetry import get_telemetry_dashboard
@@ -24,6 +27,34 @@ from services.telemetry import get_telemetry_dashboard
 logger = logging.getLogger(__name__)
 _WITA_TZ = timezone(timedelta(hours=8))
 _telegram_client = httpx.Client(timeout=10.0)
+
+
+def _get_db_setting(db: Session | None) -> SystemSetting | None:
+    if db is None:
+        return None
+    return db.get(SystemSetting, 1)
+
+
+def resolve_telegram_config(db: Session | None = None) -> tuple[str, str, bool, int]:
+    """Membaca (token, chat_id, enabled, cooldown_minutes) dari DB lalu fallback ke .env."""
+    row = _get_db_setting(db)
+    token = ""
+    if row is not None and row.telegram_bot_token_encrypted:
+        try:
+            token = str(decrypt_credentials(row.telegram_bot_token_encrypted).get("token", "")).strip()
+        except Exception:
+            token = ""
+    if not token:
+        token = resolve_telegram_token()
+
+    chat_id = (row.telegram_chat_id.strip() if row is not None and row.telegram_chat_id.strip() else "") or settings.telegram_chat_id.strip()
+    enabled = bool(row.telegram_enabled) if row is not None else settings.ai_telegram_enabled
+    cooldown = (
+        max(1, row.telegram_cooldown_minutes)
+        if row is not None
+        else max(1, settings.ai_telegram_cooldown_minutes)
+    )
+    return token, chat_id, enabled, cooldown
 
 
 def resolve_telegram_token() -> str:
@@ -40,8 +71,9 @@ def resolve_telegram_token() -> str:
     return ""
 
 
-def is_telegram_configured() -> bool:
-    return bool(resolve_telegram_token() and settings.telegram_chat_id.strip())
+def is_telegram_configured(db: Session | None = None) -> bool:
+    token, chat_id, _enabled, _cooldown = resolve_telegram_config(db)
+    return bool(token and chat_id)
 
 
 def format_duration_id(seconds: int | None) -> str:
@@ -59,10 +91,17 @@ def format_duration_id(seconds: int | None) -> str:
     return f"{days} hari {rem_h} jam" if rem_h else f"{days} hari"
 
 
-def send_telegram_html(text: str) -> tuple[bool, str]:
+def send_telegram_html(
+    text: str,
+    *,
+    db: Session | None = None,
+    override_token: str | None = None,
+    override_chat_id: str | None = None,
+) -> tuple[bool, str]:
     """Mengirim satu pesan HTML ke chat/grup Telegram Admin dengan proteksi redaksi token."""
-    token = resolve_telegram_token()
-    chat_id = settings.telegram_chat_id.strip()
+    db_token, db_chat_id, _enabled, _cooldown = resolve_telegram_config(db)
+    token = (override_token or "").strip() or db_token
+    chat_id = (override_chat_id or "").strip() or db_chat_id
     if not token or not chat_id:
         return False, "Bot token atau Chat ID Telegram belum dikonfigurasi."
 
@@ -136,11 +175,15 @@ def dispatch_incident_notifications(
     newly_resolved: list[IncidentRecord],
 ) -> int:
     """Mengirim notifikasi Telegram otomatis dengan cooldown anti-spam per insiden."""
-    if not settings.ai_telegram_enabled or not is_telegram_configured():
+    row = _get_db_setting(db)
+    token, chat_id, enabled, cooldown_mins = resolve_telegram_config(db)
+    if not enabled or not token or not chat_id:
+        return 0
+    if row is not None and not row.telegram_notify_incidents:
         return 0
 
     now = utcnow()
-    cooldown = timedelta(minutes=max(1, settings.ai_telegram_cooldown_minutes))
+    cooldown = timedelta(minutes=cooldown_mins)
     sent_count = 0
 
     for card in cards:
@@ -152,7 +195,7 @@ def dispatch_incident_notifications(
             and (now - as_aware_utc(record.telegram_notified_at)) < cooldown
         ):
             continue
-        ok, _ = send_telegram_html(format_incident_firing_html(card))
+        ok, _ = send_telegram_html(format_incident_firing_html(card), db=db)
         if ok:
             record.telegram_notified_at = now
             sent_count += 1
@@ -160,7 +203,7 @@ def dispatch_incident_notifications(
     for record in newly_resolved:
         if record.telegram_notified_at is None or record.telegram_resolved_notified_at is not None:
             continue
-        ok, _ = send_telegram_html(format_incident_resolved_html(record))
+        ok, _ = send_telegram_html(format_incident_resolved_html(record), db=db)
         if ok:
             record.telegram_resolved_notified_at = now
             sent_count += 1
@@ -168,6 +211,59 @@ def dispatch_incident_notifications(
     if sent_count > 0:
         db.commit()
     return sent_count
+
+
+def send_test_telegram(db: Session, payload: TelegramTestRequest) -> TelegramDispatchResponse:
+    """Mengirim pesan uji coba Telegram menggunakan input sementara atau konfigurasi tersimpan."""
+    now_wita = datetime.now(UTC).astimezone(_WITA_TZ).strftime("%d %b %Y %H:%M WITA")
+    text = (
+        f"<b>✅ TES NOTIFIKASI MONITORA</b>\n"
+        f"{html.escape(payload.message)}\n"
+        f"<i>Waktu server: {now_wita}</i>"
+    )
+    ok, detail = send_telegram_html(
+        text,
+        db=db,
+        override_token=payload.override_bot_token,
+        override_chat_id=payload.override_chat_id,
+    )
+    return TelegramDispatchResponse(sent=ok, detail=detail, mode="test")
+
+
+def notify_isp_transition_telegram(db: Session, *, is_down: bool, summary: str) -> bool:
+    """Mengirim notifikasi cepat saat koneksi ISP utama terputus atau kembali pulih."""
+    row = _get_db_setting(db)
+    token, chat_id, enabled, _cooldown = resolve_telegram_config(db)
+    if not enabled or not token or not chat_id:
+        return False
+    if row is not None and not row.telegram_notify_isp:
+        return False
+    now_wita = datetime.now(UTC).astimezone(_WITA_TZ).strftime("%d %b %H:%M WITA")
+    heading = "🔴 <b>ISP / INTERNET TERPUTUS</b>" if is_down else "✅ <b>ISP / INTERNET PULIH</b>"
+    ok, _ = send_telegram_html(
+        f"{heading}\n{html.escape(summary)}\n<i>{now_wita}</i>",
+        db=db,
+    )
+    return ok
+
+
+def notify_ip_events_telegram(db: Session, lines: list[str]) -> bool:
+    """Mengirim ringkasan batch event IP baru / hilang di balik Hub agar tidak spam."""
+    if not lines:
+        return False
+    row = _get_db_setting(db)
+    token, chat_id, enabled, _cooldown = resolve_telegram_config(db)
+    if not enabled or not token or not chat_id:
+        return False
+    if row is not None and not row.telegram_notify_ip_changes:
+        return False
+    body = "\n".join(f"• {html.escape(item)}" for item in lines[:10])
+    extra = f"\n<i>(+{len(lines) - 10} perubahan lainnya)</i>" if len(lines) > 10 else ""
+    ok, _ = send_telegram_html(
+        f"<b>🔄 PERUBAHAN IP DI BALIK HUB</b>\n{body}{extra}",
+        db=db,
+    )
+    return ok
 
 
 def _build_shift_report_html(db: Session, snapshot: AutoTriageSnapshotResponse) -> str:
@@ -223,26 +319,27 @@ def send_manual_telegram_brief(
     snapshot: AutoTriageSnapshotResponse,
 ) -> TelegramDispatchResponse:
     """Mengirim ringkasan Auto-Triage atau Laporan Piket 24 jam atas permintaan manual Admin."""
-    if not is_telegram_configured():
+    if not is_telegram_configured(db):
         raise InvalidArgumentError(
-            "Telegram belum dikonfigurasi. Isi TELEGRAM_BOT_TOKEN dan TELEGRAM_CHAT_ID di .env terlebih dahulu."
+            "Telegram belum dikonfigurasi. Isi Bot Token dan Chat ID di menu Pengaturan terlebih dahulu."
         )
 
     if payload.mode == "shift_24h":
         text = _build_shift_report_html(db, snapshot)
-        ok, detail = send_telegram_html(text)
+        ok, detail = send_telegram_html(text, db=db)
         return TelegramDispatchResponse(sent=ok, detail=detail, mode="shift_24h")
 
     if payload.incident_id is not None:
         card = next((c for c in snapshot.incidents if c.incident_id == payload.incident_id), None)
         if card is None:
             raise InvalidArgumentError("Insiden aktif dengan ID tersebut tidak ditemukan.")
-        ok, detail = send_telegram_html(format_incident_firing_html(card))
+        ok, detail = send_telegram_html(format_incident_firing_html(card), db=db)
         return TelegramDispatchResponse(sent=ok, detail=detail, mode="triage")
 
     if not snapshot.incidents:
         ok, detail = send_telegram_html(
-            "✅ <b>MONITORA AUTO-TRIAGE</b>\nSaat ini tidak ada insiden atau alert aktif."
+            "✅ <b>MONITORA AUTO-TRIAGE</b>\nSaat ini tidak ada insiden atau alert aktif.",
+            db=db,
         )
         return TelegramDispatchResponse(sent=ok, detail=detail, mode="triage")
 
@@ -257,5 +354,5 @@ def send_manual_telegram_brief(
         body = "\n\n---\n\n".join(format_incident_firing_html(c) for c in snapshot.incidents[:3])
         text = header + body
 
-    ok, detail = send_telegram_html(text)
+    ok, detail = send_telegram_html(text, db=db)
     return TelegramDispatchResponse(sent=ok, detail=detail, mode="triage")

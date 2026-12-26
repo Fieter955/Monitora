@@ -7,6 +7,7 @@ export const RANGE_OPTIONS: Array<{key: TelemetryRangeKey; label: string}> = [
   {key: "24h", label: "24 Jam"},
   {key: "7d", label: "7 Hari"},
   {key: "30d", label: "30 Hari"},
+  {key: "90d", label: "3 Bulan"},
 ];
 
 export const LOAD_BADGE_MAP: Record<ServiceLoadLevel, {label: string; classes: string}> = {
@@ -48,7 +49,9 @@ export function parseRange(raw: string | null): TelemetryRangeKey {
     raw === "6h" ||
     raw === "24h" ||
     raw === "7d" ||
-    raw === "30d"
+    raw === "30d" ||
+    raw === "90d" ||
+    raw === "custom"
   ) {
     return raw;
   }

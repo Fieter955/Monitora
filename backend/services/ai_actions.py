@@ -33,6 +33,7 @@ from schemas.device import (
 )
 from services.ai_incident_memory import execute_incident_postmortem_pending_action
 from services.ai_playbook_tools import execute_playbook_pending_action
+from services.ai_system_tools import execute_system_settings_pending_action
 from services.ai_telemetry_tools import AgentTurnCollector
 from services.device import (
     PHYSICAL_KINDS,
@@ -876,6 +877,8 @@ def confirm_pending_action(
             detail = execute_playbook_pending_action(db, payload)
         elif entity == "incident":
             detail = execute_incident_postmortem_pending_action(db, user, payload)
+        elif entity == "system_settings":
+            detail = execute_system_settings_pending_action(db, user, payload)
         elif operation == "create":
             dev_payload = dict(payload.get("device") or {})
             if cred_secret is not None:
@@ -914,7 +917,7 @@ def confirm_pending_action(
             device_id=result_device_id,
         )
 
-    if entity not in {"playbook", "incident"}:
+    if entity not in {"playbook", "incident", "system_settings"}:
         clear_telemetry_cache()
     action = _get_owned_action(db, user, action_id)
     action.status = "approved"

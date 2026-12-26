@@ -1,0 +1,26 @@
+# Modul tambahan snmp-exporter untuk membaca tabel ARP IPv4 (MIB-II ipNetToMediaTable)
+# Digunakan oleh Monitora untuk mendeteksi IP baru dan kehilangan IP lama di balik Hub/LAN.
+modules:
+  ip_arp:
+    walk:
+      - 1.3.6.1.2.1.4.22.1.2 # ipNetToMediaPhysAddress
+      - 1.3.6.1.2.1.4.22.1.4 # ipNetToMediaType
+    metrics:
+      - name: ipNetToMediaPhysAddress
+        oid: 1.3.6.1.2.1.4.22.1.2
+        type: PhysAddress48
+        help: The media-dependent physical address mapped to an IPv4 address.
+        indexes:
+          - labelname: ipNetToMediaIfIndex
+            type: gauge
+          - labelname: ipNetToMediaNetAddress
+            type: IpAddr
+      - name: ipNetToMediaType
+        oid: 1.3.6.1.2.1.4.22.1.4
+        type: gauge
+        help: The type of mapping (2=invalid, 3=dynamic, 4=static).
+        indexes:
+          - labelname: ipNetToMediaIfIndex
+            type: gauge
+          - labelname: ipNetToMediaNetAddress
+            type: IpAddr

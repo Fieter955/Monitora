@@ -123,6 +123,13 @@ export function EditUplinkModal({
   const occupiedPorts = selectedTarget
     ? (occupiedPortsByDevice.get(selectedTarget.id) ?? new Map<number, Device>())
     : new Map<number, Device>();
+  const targetSlotMap = useMemo(() => {
+    const map = new Map<number, NonNullable<Device["port_occupancy"]>[number]>();
+    for (const slot of selectedTarget?.port_occupancy ?? []) {
+      map.set(slot.port_number, slot);
+    }
+    return map;
+  }, [selectedTarget]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -326,17 +333,36 @@ export function EditUplinkModal({
                     }
                   >
                     <option value="">Pilih port kosong…</option>
-                    {Array.from({length: selectedTarget.port_count}, (_, idx) => idx + 1).map(
-                      (portNum) => {
-                        const occupant = occupiedPorts.get(portNum);
-                        return (
-                          <option key={portNum} value={portNum} disabled={Boolean(occupant)}>
-                            Port {portNum}
-                            {occupant ? ` — Terpakai (${occupant.name})` : " — Kosong"}
-                          </option>
-                        );
-                      },
-                    )}
+                    {Array.from(
+                      {length: Math.max(selectedTarget.port_count, selectedTarget.port_occupancy?.length ?? 0)},
+                      (_, idx) => idx + 1,
+                    ).map((portNum) => {
+                      const occupant = occupiedPorts.get(portNum);
+                      const slot = targetSlotMap.get(portNum);
+                      const isIspPort = slot?.state === "isp";
+                      const isSnmpActiveUnmapped = slot?.state === "snmp_active" && !occupant;
+                      const snmpLabel =
+                        slot && slot.if_name && slot.if_name !== `Port ${portNum}`
+                          ? ` (${slot.if_name})`
+                          : "";
+                      return (
+                        <option
+                          key={portNum}
+                          value={portNum}
+                          disabled={Boolean(occupant) || isIspPort}
+                        >
+                          Port {portNum}
+                          {snmpLabel}
+                          {isIspPort
+                            ? " — Jalur WAN / ISP Utama"
+                            : occupant
+                              ? ` — Terpakai (${occupant.name})`
+                              : isSnmpActiveUnmapped
+                                ? " — Aktif di SNMP (belum ditautkan di peta)"
+                                : " — Kosong"}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               )}

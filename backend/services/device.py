@@ -29,6 +29,7 @@ from schemas.device import (
     DownstreamPortAssignment,
 )
 from services.network_sync import clear_legacy_observation
+from services.port_occupancy import build_port_occupancy_map, count_active_slots
 from services.probes import normalize_exporter_target
 
 EXPORTER_DEFAULT_PORTS = {
@@ -123,6 +124,8 @@ def redact_device_for_viewer(device: Device) -> DeviceRead:
         uplink_type="",
         uplink_device_id=None,
         uplink_port_number=None,
+        port_occupancy=[],
+        active_port_count=0,
         last_seen_at=device.last_seen_at,
         maintenance_until=device.maintenance_until,
         maintenance_reason=device.maintenance_reason,
@@ -144,7 +147,13 @@ def list_devices(
     if not is_admin:
         query = query.where(Device.kind.in_(SERVICE_KINDS))
         return [redact_device_for_viewer(device) for device in db.scalars(query)]
-    return list(db.scalars(query))
+    devices = list(db.scalars(query))
+    occupancy_map = build_port_occupancy_map(db, devices)
+    for device in devices:
+        slots = occupancy_map.get(device.id, [])
+        device.port_occupancy = slots  # type: ignore[attr-defined]
+        device.active_port_count = count_active_slots(slots)  # type: ignore[attr-defined]
+    return devices
 
 
 def bulk_place_devices(payload: BulkPlacementUpdate, db: Session) -> list[Device]:
@@ -614,6 +623,9 @@ def get_device_for_user(
 ) -> Device | DeviceRead:
     device = get_device_or_404(device_id, db)
     if is_admin:
+        slots = build_port_occupancy_map(db, [device]).get(device.id, [])
+        device.port_occupancy = slots  # type: ignore[attr-defined]
+        device.active_port_count = count_active_slots(slots)  # type: ignore[attr-defined]
         return device
     if device.kind not in SERVICE_KINDS:
         raise ForbiddenError("Detail perangkat infrastruktur hanya untuk administrator")

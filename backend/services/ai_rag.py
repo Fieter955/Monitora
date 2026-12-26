@@ -37,6 +37,7 @@ from services.ai_playbook_tools import build_playbook_proposal_tools
 from services.ai_rca import build_rca_tools
 from services.ai_reporting import build_reporting_tools
 from services.ai_setup_doctor import build_setup_doctor_tools
+from services.ai_system_tools import build_system_settings_tools
 from services.ai_telemetry_tools import AgentTurnCollector, build_telemetry_tools
 
 _ALLOWED_EXTENSIONS = {"pdf", "docx", "txt", "md"}
@@ -254,6 +255,7 @@ async def ask_assistant(
         *build_reporting_tools(db, collector),
         *build_action_proposal_tools(db, user, session.id, collector),
         *build_playbook_proposal_tools(db, user, session.id, collector),
+        *build_system_settings_tools(db, user, session.id, collector),
     ]
 
     answer, initial_sources = await run_monitora_agent(

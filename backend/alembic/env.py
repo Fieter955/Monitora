@@ -20,6 +20,11 @@ from models.alert_validation import AlertValidation  # noqa: F401
 from models.credential import CredentialProfile  # noqa: F401
 from models.device import Device  # noqa: F401
 from models.incident import IncidentRecord  # noqa: F401
+from models.ip_discovery import (  # noqa: F401
+    ConnectivityOutageEvent,
+    DiscoveredIpEndpoint,
+    IpActivityEvent,
+)
 from models.location import Location, MapLayout  # noqa: F401
 from models.network import (  # noqa: F401
     DeviceObservation,
@@ -27,6 +32,7 @@ from models.network import (  # noqa: F401
     NetworkPort,
     PortExpectation,
 )
+from models.system_setting import SystemSetting  # noqa: F401
 from models.user import User  # noqa: F401
 
 config = context.config

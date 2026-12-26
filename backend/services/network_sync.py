@@ -283,6 +283,21 @@ def sync_all(db: Session, client: LibreNMSClient = librenms_client) -> None:
             pass
     db.commit()
 
+    # Pelacakan IP baru/hilang di balik Hub, pencatatan outage ISP vs perangkat, & pruning log DB
+    try:
+        from services.ip_discovery import (
+            prune_old_db_events,
+            sync_all_gateway_ip_discovery,
+            sync_connectivity_outages,
+        )
+
+        sync_all_gateway_ip_discovery(db, notify_telegram=True)
+        sync_connectivity_outages(db)
+        prune_old_db_events(db)
+        db.commit()
+    except Exception:
+        db.rollback()
+
 
 def port_to_read(port: NetworkPort, expectation: PortExpectation | None) -> NetworkPortRead:
     mode = PortExpectationMode(expectation.mode) if expectation else PortExpectationMode.SPARE

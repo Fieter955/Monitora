@@ -7,7 +7,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.exceptions import ForbiddenError, NotFoundError
+from core.exceptions import ForbiddenError, InvalidArgumentError, NotFoundError
 from models.device import Device, DeviceKind
 from schemas.telemetry import (
     HypervisorFilter,
@@ -48,8 +48,10 @@ RANGE_SECONDS: dict[TelemetryRangeKey, int] = {
     "24h": 86_400,
     "7d": 604_800,
     "30d": 2_592_000,
+    "90d": 7_776_000,
+    "custom": 604_800,
 }
-CLEAN_STEPS = (15, 30, 60, 120, 300, 900, 1800, 3600, 7200)
+CLEAN_STEPS = (15, 30, 60, 120, 300, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400)
 CACHE_TTL_SECONDS = 5.0
 _TELEMETRY_CACHE: dict[tuple[Any, ...], tuple[float, TelemetryDashboardRead]] = {}
 
@@ -70,11 +72,31 @@ def resolve_time_window(
     range_key: TelemetryRangeKey,
     since_unix: int | None = None,
     now_unix: int | None = None,
+    *,
+    start_unix: int | None = None,
+    end_unix: int | None = None,
 ) -> tuple[int, int, int, str]:
     """Hitung (start_unix, end_unix, step_seconds, rate_window) selaras resolusi layar."""
+    if range_key == "custom":
+        if start_unix is None or end_unix is None or start_unix >= end_unix:
+            raise InvalidArgumentError(
+                "Rentang tanggal kustom memerlukan start_unix dan end_unix yang valid."
+            )
+        duration = end_unix - start_unix
+        if duration < 300 or duration > 10 * 365 * 86_400:
+            raise InvalidArgumentError("Rentang tanggal kustom harus antara 5 menit hingga 10 tahun.")
+        raw_step = max(15, math.ceil(duration / 320))
+        step = next((candidate for candidate in CLEAN_STEPS if candidate >= raw_step), 86400)
+        start = (start_unix // step) * step
+        end = (end_unix // step) * step
+        if end <= start:
+            end = start + step
+        rate_seconds = max(60, step * 2)
+        return (start, end, step, _format_promql_duration(rate_seconds))
+
     duration = RANGE_SECONDS[range_key]
     raw_step = max(15, math.ceil(duration / 320))
-    step = next((candidate for candidate in CLEAN_STEPS if candidate >= raw_step), 7200)
+    step = next((candidate for candidate in CLEAN_STEPS if candidate >= raw_step), 86400)
     now = now_unix if now_unix is not None else int(time.time())
     end = (now // step) * step
     full_start = end - duration
@@ -169,6 +191,7 @@ def build_aligned_panel(
                 unit=spec.unit,
                 last=finite[-1],
                 mean=round(sum(finite) / len(finite), 2),
+                min=min(finite),
                 max=max(finite),
                 values=aligned_vals,
             )
@@ -277,6 +300,8 @@ def get_telemetry_dashboard(
     hypervisor: HypervisorFilter = "all",
     parent_device_id: int | None = None,
     since_unix: int | None = None,
+    start_unix: int | None = None,
+    end_unix: int | None = None,
     is_admin: bool = True,
 ) -> TelemetryDashboardRead:
     if not is_admin:
@@ -294,9 +319,11 @@ def get_telemetry_dashboard(
         interface,
         hypervisor,
         parent_device_id,
+        start_unix,
+        end_unix,
     )
     now_mono = time.monotonic()
-    if since_unix is None and cache_key in _TELEMETRY_CACHE:
+    if since_unix is None and range_key != "custom" and cache_key in _TELEMETRY_CACHE:
         cached_at, cached_payload = _TELEMETRY_CACHE[cache_key]
         if now_mono - cached_at < CACHE_TTL_SECONDS:
             return cached_payload
@@ -314,7 +341,12 @@ def get_telemetry_dashboard(
             raise ForbiddenError("Akses telemetri perangkat ini hanya untuk administrator")
 
     service_mode = category in {"services", "overview"}
-    start, end, step, rate_window = resolve_time_window(range_key, since_unix=since_unix)
+    start, end, step, rate_window = resolve_time_window(
+        range_key,
+        since_unix=since_unix,
+        start_unix=start_unix,
+        end_unix=end_unix,
+    )
     checked_at = datetime.now(UTC)
     specs = build_category_specs(
         category,
@@ -387,6 +419,8 @@ def get_device_telemetry(
     *,
     range_key: TelemetryRangeKey = "1h",
     since_unix: int | None = None,
+    start_unix: int | None = None,
+    end_unix: int | None = None,
     is_admin: bool = True,
 ) -> TelemetryDashboardRead:
     devices = _active_devices(db)
@@ -396,9 +430,9 @@ def get_device_telemetry(
     if not is_admin and device.kind not in SERVICE_KINDS:
         raise ForbiddenError("Akses telemetri perangkat ini hanya untuk administrator")
 
-    cache_key = ("device", is_admin, device_id, range_key)
+    cache_key = ("device", is_admin, device_id, range_key, start_unix, end_unix)
     now_mono = time.monotonic()
-    if since_unix is None and cache_key in _TELEMETRY_CACHE:
+    if since_unix is None and range_key != "custom" and cache_key in _TELEMETRY_CACHE:
         cached_at, cached_payload = _TELEMETRY_CACHE[cache_key]
         if now_mono - cached_at < CACHE_TTL_SECONDS:
             return cached_payload
@@ -423,7 +457,12 @@ def get_device_telemetry(
         )
         else "services"
     )
-    start, end, step, rate_window = resolve_time_window(range_key, since_unix=since_unix)
+    start, end, step, rate_window = resolve_time_window(
+        range_key,
+        since_unix=since_unix,
+        start_unix=start_unix,
+        end_unix=end_unix,
+    )
     checked_at = datetime.now(UTC)
     specs = build_device_specs(device, rate_window, is_admin=is_admin)
     device_map = _build_device_map([device])

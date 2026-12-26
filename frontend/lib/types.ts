@@ -43,6 +43,19 @@ export interface User {
   created_at?: string | null;
 }
 
+export interface PortOccupancySlot {
+  port_number: number;
+  snmp_port_id: number | null;
+  if_index: number | null;
+  if_name: string;
+  if_alias: string;
+  oper_status: string;
+  state: "isp" | "mapped" | "snmp_active" | "empty";
+  occupant_device_id: number | null;
+  occupant_device_name: string;
+  track_ip_changes: boolean;
+}
+
 export interface Device {
   id: number;
   name: string;
@@ -78,6 +91,8 @@ export interface Device {
   uplink_media?: UplinkMedia;
   uplink_device_id: number | null;
   uplink_port_number: number | null;
+  port_occupancy?: PortOccupancySlot[];
+  active_port_count?: number;
   last_seen_at: string | null;
   maintenance_until?: string | null;
   maintenance_reason?: string;
@@ -510,7 +525,7 @@ export interface AlertProblemTypeInput {
 }
 
 export type TelemetryCategory = "services" | "overview" | "linux" | "windows" | "network";
-export type TelemetryRangeKey = "15m" | "1h" | "6h" | "24h" | "7d" | "30d";
+export type TelemetryRangeKey = "15m" | "1h" | "6h" | "24h" | "7d" | "30d" | "90d" | "custom";
 export type MetricUnit = "percent" | "Bps" | "bps" | "seconds" | "ms" | "count" | "state";
 
 export interface TelemetrySeries {
@@ -520,6 +535,7 @@ export interface TelemetrySeries {
   unit: MetricUnit;
   last: number | null;
   mean: number | null;
+  min?: number | null;
   max: number | null;
   values: Array<number | null>;
 }
@@ -572,7 +588,21 @@ export interface TelemetryServiceCard {
   partitions: DiskPartitionBar[];
 }
 
-export type ReportPeriod = "24h" | "7d" | "30d";
+export type ReportPeriod = "24h" | "7d" | "30d" | "90d" | "custom";
+
+export interface OutageReportRow {
+  id: number;
+  scope: "isp" | "device";
+  device_id: number | null;
+  device_name: string;
+  interface_name: string;
+  cause_code: string;
+  summary: string;
+  status: "open" | "resolved";
+  started_at: string;
+  resolved_at: string | null;
+  duration_seconds: number | null;
+}
 
 export interface ReportDeviceRow {
   device_id: number;
@@ -589,6 +619,12 @@ export interface ReportDeviceRow {
   avg_memory_percent: number | null;
   disk_percent: number | null;
   avg_web_latency_ms: number | null;
+  max_download_bps?: number | null;
+  min_download_bps?: number | null;
+  avg_download_bps?: number | null;
+  max_upload_bps?: number | null;
+  min_upload_bps?: number | null;
+  avg_upload_bps?: number | null;
   incident_count: number;
   in_maintenance: boolean;
   is_active: boolean;
@@ -612,17 +648,190 @@ export interface ReportSummary {
   period: ReportPeriod;
   generated_at: string;
   period_start: string;
+  period_end?: string;
+  resolution_used?: string;
   prometheus_available: boolean;
   total_targets: number;
   healthy_sla_count: number;
   average_uptime_percent: number | null;
+  wan_download_max_bps?: number | null;
+  wan_download_min_bps?: number | null;
+  wan_upload_max_bps?: number | null;
+  wan_upload_min_bps?: number | null;
   total_incidents: number;
   open_incidents: number;
   resolved_incidents: number;
   mttr_seconds: number | null;
   devices: ReportDeviceRow[];
   incidents: ReportIncidentRow[];
+  isp_outages?: OutageReportRow[];
+  device_outages?: OutageReportRow[];
   message: string | null;
+}
+
+export interface ConnectionReportRow {
+  device_id: number;
+  device_name: string;
+  kind: string;
+  model_name: string;
+  address: string;
+  location_path: string;
+  connection_type: string;
+  parent_device_name: string;
+  port_number: number | null;
+  snmp_port_name: string;
+  media: string;
+  link_status: string;
+  is_active: boolean;
+}
+
+export interface ConnectionReportResponse {
+  generated_at: string;
+  total_devices: number;
+  connected_count: number;
+  unplugged_count: number;
+  rows: ConnectionReportRow[];
+}
+
+export interface DiscoveredIpEndpoint {
+  id: number;
+  gateway_device_id: number;
+  gateway_device_name: string;
+  port_id: number | null;
+  if_name: string;
+  downstream_device_name: string;
+  matched_device_name: string;
+  ip_address: string;
+  mac_address: string;
+  mac_vendor: string;
+  status: string;
+  first_seen_at: string;
+  last_seen_at: string;
+  last_disconnected_at: string | null;
+}
+
+export interface IpActivityEvent {
+  id: number;
+  gateway_device_id: number;
+  gateway_device_name: string;
+  port_name: string;
+  downstream_device_name: string;
+  ip_address: string;
+  mac_address: string;
+  mac_vendor: string;
+  matched_device_name: string;
+  event_type: string;
+  occurred_at: string;
+  offline_duration_seconds: number | null;
+  detail: string;
+}
+
+export interface IpActivityReportResponse {
+  period: ReportPeriod;
+  generated_at: string;
+  period_start: string;
+  period_end: string;
+  total_endpoints: number;
+  online_endpoints: number;
+  disconnected_endpoints: number;
+  appeared_count: number;
+  disappeared_count: number;
+  reconnected_count: number;
+  endpoints: DiscoveredIpEndpoint[];
+  events: IpActivityEvent[];
+}
+
+export interface IpScanTriggerResponse {
+  appeared: number;
+  disappeared: number;
+  reconnected: number;
+  message: string;
+}
+
+export interface DiskUsageInfo {
+  total_gb: number;
+  used_gb: number;
+  free_gb: number;
+  used_percent: number;
+}
+
+export interface RetentionEstimateInfo {
+  active_series: number;
+  estimated_raw_mb: number | null;
+  estimated_5m_mb: number | null;
+  estimated_1h_mb_per_year: number;
+  estimated_total_3y_mb: number;
+}
+
+export interface RetentionImpactNotice {
+  level: "info" | "warning" | "danger";
+  title: string;
+  detail: string;
+  requires_destructive_confirm: boolean;
+}
+
+export interface RuntimeFlagCheck {
+  component: string;
+  setting_label: string;
+  expected: string;
+  actual: string;
+  matched: boolean;
+  reachable: boolean;
+  detail: string;
+}
+
+export interface RuntimeVerification {
+  verified: boolean;
+  checked_at: string;
+  summary: string;
+  checks: RuntimeFlagCheck[];
+  manual_validation_steps: string[];
+}
+
+export interface SystemSettings {
+  scrape_interval_seconds: 15 | 30 | 60 | 120 | 300;
+  retention_raw: string;
+  retention_5m: string;
+  retention_1h: string;
+  db_event_retention_days: number;
+  telegram_enabled: boolean;
+  telegram_token_configured: boolean;
+  telegram_token_source: "database" | "env" | "none";
+  telegram_chat_id: string;
+  telegram_cooldown_minutes: number;
+  telegram_notify_isp: boolean;
+  telegram_notify_incidents: boolean;
+  telegram_notify_ip_changes: boolean;
+  updated_by_username: string;
+  updated_at: string | null;
+  disk: DiskUsageInfo;
+  estimate: RetentionEstimateInfo;
+  verification: RuntimeVerification | null;
+  reload_message: string;
+}
+
+export interface RetentionPreviewResponse {
+  direction: "unchanged" | "extended" | "shortened" | "mixed";
+  requires_destructive_confirm: boolean;
+  estimate: RetentionEstimateInfo;
+  disk: DiskUsageInfo;
+  notices: RetentionImpactNotice[];
+  recommendation: string;
+}
+
+export interface IpTrackingPortItem {
+  port_id: number;
+  device_id: number;
+  device_name: string;
+  if_index: number | null;
+  port_name: string;
+  alias: string;
+  oper_status: string;
+  is_wan_isp: boolean;
+  downstream_device_name: string;
+  track_ip_changes: boolean;
+  recommended_track: boolean;
+  recommendation_reason: string;
 }
 
 export interface TelemetryDashboard {
@@ -651,7 +860,7 @@ export interface AiSourceChunk {
 
 export type AiToolStepStatus = "completed" | "proposed" | "failed";
 export type AiActionKind = "create" | "update" | "delete";
-export type AiTargetCategory = "web" | "device" | "playbook" | "incident";
+export type AiTargetCategory = "web" | "device" | "playbook" | "incident" | "system_settings";
 export type AiPendingActionStatus = "pending" | "approved" | "cancelled" | "failed" | "expired";
 
 export interface AiPageContext {

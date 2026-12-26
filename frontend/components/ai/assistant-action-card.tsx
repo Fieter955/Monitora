@@ -92,7 +92,9 @@ export function AssistantActionCard({
                   ? "Panduan Alert"
                   : action.target_category === "incident"
                     ? "Post-Mortem Insiden"
-                    : "Perangkat"}
+                    : action.target_category === "system_settings"
+                      ? "Pengaturan Sistem"
+                      : "Perangkat"}
             </span>
           </div>
           <div className="text-[13px] font-semibold text-ink-950 leading-snug">{action.title}</div>

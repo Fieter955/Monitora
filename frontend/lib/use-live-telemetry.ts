@@ -17,6 +17,8 @@ const RANGE_SECONDS: Record<TelemetryRangeKey, number> = {
   "24h": 86_400,
   "7d": 604_800,
   "30d": 2_592_000,
+  "90d": 7_776_000,
+  custom: 604_800,
 };
 
 function mergePanelDelta(
@@ -82,6 +84,7 @@ function mergePanelDelta(
         finite.length > 0
           ? Number((finite.reduce((acc, v) => acc + v, 0) / finite.length).toFixed(2))
           : base.mean,
+      min: finite.length > 0 ? Math.min(...finite) : base.min,
       max: finite.length > 0 ? Math.max(...finite) : base.max,
     };
   });
@@ -212,7 +215,7 @@ export function useLiveTelemetry({
   }, [enabled, endpoint, fetchSnapshot]);
 
   useEffect(() => {
-    if (!endpoint || !enabled || !liveEnabled) return;
+    if (!endpoint || !enabled || !liveEnabled || rangeKey === "custom") return;
     const intervalMs =
       rangeKey === "15m" || rangeKey === "1h"
         ? 15_000

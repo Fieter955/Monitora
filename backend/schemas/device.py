@@ -259,6 +259,19 @@ class DeviceUpdate(BaseModel):
         return value.strip().upper() or None if value is not None else None
 
 
+class PortOccupancySlot(BaseModel):
+    port_number: int
+    snmp_port_id: int | None = None
+    if_index: int | None = None
+    if_name: str = ""
+    if_alias: str = ""
+    oper_status: str = "unknown"
+    state: Literal["isp", "mapped", "snmp_active", "empty"] = "empty"
+    occupant_device_id: int | None = None
+    occupant_device_name: str = ""
+    track_ip_changes: bool = False
+
+
 class DeviceRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -296,6 +309,8 @@ class DeviceRead(BaseModel):
     uplink_media: str = "lan"
     uplink_device_id: int | None = None
     uplink_port_number: int | None = None
+    port_occupancy: list[PortOccupancySlot] = Field(default_factory=list)
+    active_port_count: int = 0
     last_seen_at: datetime | None = None
     maintenance_until: datetime | None = None
     maintenance_reason: str = ""

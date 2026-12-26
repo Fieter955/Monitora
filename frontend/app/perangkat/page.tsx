@@ -854,7 +854,10 @@ export default function DevicesPage() {
       device.uplink_type === "device" && device.uplink_device_id != null
         ? deviceById.get(device.uplink_device_id)
         : undefined;
-    const usedPorts = usedPortsByDevice.get(device.id) ?? 0;
+    const usedPorts = Math.max(
+      usedPortsByDevice.get(device.id) ?? 0,
+      device.active_port_count ?? 0,
+    );
     const hostedVms = vmCountByHost.get(device.id) ?? 0;
     const isStock = device.room_id == null;
     const isUnplugged =
@@ -1043,7 +1046,10 @@ export default function DevicesPage() {
       device.uplink_type === "device" && device.uplink_device_id != null
         ? deviceById.get(device.uplink_device_id)
         : undefined;
-    const usedPorts = usedPortsByDevice.get(device.id) ?? 0;
+    const usedPorts = Math.max(
+      usedPortsByDevice.get(device.id) ?? 0,
+      device.active_port_count ?? 0,
+    );
     const hostedVms = vmCountByHost.get(device.id) ?? 0;
     const isStock = device.room_id == null;
     const isUnplugged =

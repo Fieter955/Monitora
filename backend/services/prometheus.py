@@ -240,8 +240,19 @@ class PrometheusClient:
             raise RuntimeError(payload.get("error", "Respons Prometheus tidak valid"))
         return payload.get("data")
 
-    def query(self, expression: str) -> list[dict[str, Any]]:
-        data = self._get("/api/v1/query", {"query": expression})
+    def query(
+        self,
+        expression: str,
+        *,
+        time_unix: int | None = None,
+        max_source_resolution: str | None = None,
+    ) -> list[dict[str, Any]]:
+        params: dict[str, str] = {"query": expression}
+        if time_unix is not None:
+            params["time"] = str(time_unix)
+        if max_source_resolution:
+            params["max_source_resolution"] = max_source_resolution
+        data = self._get("/api/v1/query", params)
         return data.get("result", []) if isinstance(data, dict) else []
 
     def query_range(

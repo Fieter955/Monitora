@@ -23,6 +23,7 @@ const navigation = [
   {href: "/alert", label: "Alert", icon: "alerts" as const},
   {href: "/laporan", label: "Laporan", icon: "reports" as const},
   {href: "/pengguna", label: "Pengguna", icon: "users" as const, adminOnly: true},
+  {href: "/pengaturan", label: "Pengaturan", icon: "wrench" as const, adminOnly: true},
 ];
 
 const navLinkClasses =

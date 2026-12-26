@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 TelemetryCategory = Literal["services", "overview", "linux", "windows", "network"]
-TelemetryRangeKey = Literal["15m", "1h", "6h", "24h", "7d", "30d"]
+TelemetryRangeKey = Literal["15m", "1h", "6h", "24h", "7d", "30d", "90d", "custom"]
 MetricUnit = Literal["percent", "Bps", "bps", "seconds", "ms", "count", "state"]
 HypervisorFilter = Literal["all", "esxi", "proxmox", "other"]
 ServiceLoadLevel = Literal["normal", "busy", "full", "down", "maintenance", "unknown"]
@@ -29,6 +29,7 @@ class TelemetrySeriesRead(BaseModel):
     unit: MetricUnit
     last: float | None = None
     mean: float | None = None
+    min: float | None = None
     max: float | None = None
     values: list[float | None]
 

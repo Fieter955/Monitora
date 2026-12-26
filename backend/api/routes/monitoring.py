@@ -102,6 +102,8 @@ def telemetry_dashboard(
     hypervisor: HypervisorFilter = Query(default="all"),
     parent_device_id: int | None = Query(default=None, ge=1),
     since_unix: int | None = Query(default=None, ge=0),
+    start_unix: int | None = Query(default=None, ge=0),
+    end_unix: int | None = Query(default=None, ge=0),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> TelemetryDashboardRead:
@@ -114,6 +116,8 @@ def telemetry_dashboard(
         hypervisor=hypervisor,
         parent_device_id=parent_device_id,
         since_unix=since_unix,
+        start_unix=start_unix,
+        end_unix=end_unix,
         is_admin=current_user.role == UserRole.ADMIN.value,
     )
 
@@ -123,6 +127,8 @@ def device_telemetry(
     device_id: int,
     range_key: TelemetryRangeKey = Query(default="1h"),
     since_unix: int | None = Query(default=None, ge=0),
+    start_unix: int | None = Query(default=None, ge=0),
+    end_unix: int | None = Query(default=None, ge=0),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> TelemetryDashboardRead:
@@ -131,6 +137,8 @@ def device_telemetry(
         device_id,
         range_key=range_key,
         since_unix=since_unix,
+        start_unix=start_unix,
+        end_unix=end_unix,
         is_admin=current_user.role == UserRole.ADMIN.value,
     )
 

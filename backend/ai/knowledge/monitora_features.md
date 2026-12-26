@@ -147,3 +147,36 @@ Dokumen ini menjelaskan seluruh fitur dan sub-fitur aktif pada aplikasi **Monito
 - **Apa:** Peningkatan operasional Asisten AI yang mencakup: (1) **Root-Cause Analysis (RCA)** otomatis untuk membedakan akar masalah di hulu vs dampak hilir lintas `Router -> Switch -> AP/CCTV` dan `Server Fisik -> VM`, (2) **Live Diagnostic Probe** aktif (ICMP ping, Exporter `9100`/`9182`, HTTP/SSL Blackbox, RTSP CCTV, serta cek error/utilisasi port SNMP) khusus ke perangkat terdaftar, (3) tombol 1-klik **Diagnosa AI** kontekstual di `/alert`, `/peta`, `/website`, dan detail kesehatan perangkat, (4) **Laporan Piket Harian (24 Jam) & Mingguan (7 Hari)** siap salin ke WhatsApp/Telegram di `/laporan`, dan (5) proposal HITL untuk menyimpan langkah solusi baru langsung ke katalog panduan `/alert`.
 - **Gimana:** Klik tombol **Diagnosa AI** atau **Analisis Akar Masalah (AI)** langsung pada baris alert, inspektor denah, detail website, atau drawer perangkat. Di halaman `/laporan`, Admin dapat menekan **Laporan Harian (24 Jam)** atau **Laporan Mingguan (7 Hari)**. Untuk membakukan solusi baru, minta AI menambahkannya ke kode alert terkait lalu tekan **Setujui & Simpan**.
 - **Kenapa:** Menghindari kelelahan membaca banyak alert duplikat, mempercepat isolasi masalah di lapangan dengan uji koneksi *real-time*, serta menyederhanakan pelaporan piket dan dokumentasi SOP tim IT.
+
+---
+
+## 10. Pengaturan Sistem, Retensi Thanos & Telegram (`/pengaturan`)
+
+### 10.1 Pengaturan Interval Rekam & Masa Simpan Data 3 Lapis (Thanos)
+- **Apa:** Halaman khusus Admin untuk melihat sisa ruang disk server, jumlah seri metrik aktif, dan mengubah **Interval Rekam Prometheus** (`15s`, `30s`, `60s`, `120s`, `300s`), **Masa Simpan Data Mentah (`RAW`)**, **Ringkasan `5 Menit`**, **Ringkasan `1 Jam`** (termasuk opsi **`0d` = Simpan Selamanya**), serta **Masa Simpan Log PostgreSQL** (riwayat putus ISP/perangkat & IP baru/hilang).
+- **Gimana:** Buka menu **Pengaturan** (`/pengaturan`), ubah angka yang diinginkan, lalu perhatikan **Banner Konsekuensi Real-Time** yang muncul otomatis (menjelaskan dampak saat diperpanjang maupun peringatan penghapusan permanen saat diperpendek). Admin juga bisa menekan **Tanya & Minta Rekomendasi AI** agar Asisten AI memberi saran berbasis kapasitas disk dan menyiapkan kartu konfirmasi perubahan.
+- **Kenapa:** Memberikan kendali transparan atas kapasitas penyimpanan jangka panjang (hingga laporan 3 bulan, tahunan, atau selamanya) tanpa harus mengedit file server secara manual. Catatan: di Thanos, interval peringkasan baku pada 2 tahap (`5m` dan `1h`); yang bebas diubah adalah frekuensi data mentah dan umur simpan tiap lapisnya.
+
+### 10.2 Validasi Mandiri Pasca-Eksekusi (Prometheus & Thanos Compact)
+- **Apa:** Panel **Status Validasi Live & Langkah Cek Mandiri** yang membandingkan pengaturan tersimpan di database terhadap nilai aktual yang sedang berjalan di proses Prometheus (`/api/v1/status/config`) dan Thanos Compact (`/api/v1/status/flags`).
+- **Gimana:** Setelah menyimpan perubahan (atau menyetujui kartu aksi dari AI), klik **Uji Validasi Ulang** atau jalankan checklist perintah CLI yang disediakan.
+- **Kenapa:** Memastikan perubahan benar-benar aktif di mesin monitoring dan tidak mengandalkan asumsi otomatis semata karena AI atau proses reload dapat mengalami kesalahan.
+
+### 10.3 Konfigurasi Notifikasi Telegram
+- **Apa:** Pengaturan Bot Token (disimpan terenkripsi di database dengan fallback `.env`), Chat ID, cooldown anti-spam, serta pilihan jenis notifikasi (**ISP Putus/Pulih**, **Insiden Perangkat**, dan **Perubahan IP di Balik Hub**).
+- **Gimana:** Buka bagian Telegram di `/pengaturan`, masukkan token & chat ID, centang jenis notifikasi yang diinginkan, klik **Simpan**, lalu klik **Kirim Pesan Tes**.
+- **Kenapa:** Memudahkan tim IT menerima peringatan kritis langsung di grup Telegram tanpa perlu menyentuh server.
+
+---
+
+## 11. Deteksi IP Baru & Kehilangan IP Lama di Balik Hub
+
+### 11.1 Pelacakan ARP SNMP & Verifikasi Ping
+- **Apa:** Fitur pemantauan perangkat di balik Hub unmanaged / port LAN MikroTik untuk mendeteksi **IP Baru Muncul**, **IP Lama Hilang/Dicabut**, dan **IP Nyambung Kembali** lengkap dengan MAC Address, Vendor, jalur port MikroTik/Hub, dan laporan **CSV & PDF** di tab ketiga halaman `/laporan`.
+- **Gimana:** Monitora membaca tabel ARP SNMP (`ipNetToMediaTable`) dari MikroTik secara berkala dan memverifikasi kehilangan IP dengan ping ICMP sebanyak 2 siklus agar tidak menimbulkan alarm palsu.
+- **Kenapa:** Meskipun Hub unmanaged tidak memiliki SNMP per-lubang port, seluruh perangkat di baliknya tetap tercatat di tabel ARP MikroTik sehingga aktivitas cabut-colok perangkat tetap terpantau.
+
+### 11.2 Filter Centang Per-Port MikroTik (`track_ip_changes`)
+- **Apa:** Pengaturan centang per-port pada halaman `/pengaturan` yang menentukan port MikroTik/Switch mana saja yang dipantau perubahan IP-nya.
+- **Gimana:** Centang port LAN yang mengarah ke **Hub kerja / Ruang Server / CCTV**. Jangan centang **port WAN/ISP** (agar tidak merekam IP publik operator) dan matikan **port Wi-Fi tamu** bila tidak ingin laporan kebanjiran keluar-masuknya HP tamu.
+- **Kenapa:** Menjaga laporan deteksi IP tetap bersih, fokus pada aset kerja penting, dan mudah diaudit oleh pimpinan maupun tim IT.

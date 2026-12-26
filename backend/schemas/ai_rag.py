@@ -7,7 +7,7 @@ from schemas.telemetry import TelemetryCategory, TelemetryPanelRead, TelemetryRa
 
 AiToolStepStatus = Literal["completed", "proposed", "failed"]
 AiActionKind = Literal["create", "update", "delete"]
-AiTargetCategory = Literal["web", "device", "playbook", "incident"]
+AiTargetCategory = Literal["web", "device", "playbook", "incident", "system_settings"]
 AiPendingActionStatus = Literal["pending", "approved", "cancelled", "failed", "expired"]
 
 

@@ -16,6 +16,13 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///./monitoring.db"
     prometheus_url: str = "http://localhost:9090"
+    prometheus_admin_url: str = "http://prometheus:9090"
+    thanos_compact_url: str = "http://thanos-compact:10902"
+    runtime_config_dir: str = "/var/lib/monitora/runtime"
+    prometheus_template_path: str = "/etc/monitora-templates/prometheus.yml"
+    thanos_retention_raw: str = "30d"
+    thanos_retention_5m: str = "180d"
+    thanos_retention_1h: str = "3y"
     blackbox_exporter_url: str = "http://blackbox-exporter:9115"
     librenms_url: str = "http://localhost:8001"
     librenms_api_token: str = ""

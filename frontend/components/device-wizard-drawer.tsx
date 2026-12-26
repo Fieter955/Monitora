@@ -1633,17 +1633,43 @@ function IdentityStep({
                       }
                     >
                       <option value="">Pilih nomor port kosong…</option>
-                      {Array.from({ length: selectedTarget.port_count }, (_, idx) => idx + 1).map(
-                        (portNum) => {
-                          const occupant = targetOccupiedPorts.get(portNum);
-                          return (
-                            <option key={portNum} value={portNum} disabled={Boolean(occupant)}>
-                              Port {portNum}
-                              {occupant ? ` — Terpakai oleh ${occupant.name}` : " — Kosong"}
-                            </option>
-                          );
+                      {Array.from(
+                        {
+                          length: Math.max(
+                            selectedTarget.port_count,
+                            selectedTarget.port_occupancy?.length ?? 0,
+                          ),
                         },
-                      )}
+                        (_, idx) => idx + 1,
+                      ).map((portNum) => {
+                        const occupant = targetOccupiedPorts.get(portNum);
+                        const slot = selectedTarget.port_occupancy?.find(
+                          (s) => s.port_number === portNum,
+                        );
+                        const isIspPort = slot?.state === "isp";
+                        const isSnmpActive = slot?.state === "snmp_active" && !occupant;
+                        const snmpLabel =
+                          slot?.if_name && slot.if_name !== `Port ${portNum}`
+                            ? ` (${slot.if_name})`
+                            : "";
+                        return (
+                          <option
+                            key={portNum}
+                            value={portNum}
+                            disabled={Boolean(occupant) || isIspPort}
+                          >
+                            Port {portNum}
+                            {snmpLabel}
+                            {isIspPort
+                              ? " — Jalur WAN / ISP Utama"
+                              : occupant
+                                ? ` — Terpakai oleh ${occupant.name}`
+                                : isSnmpActive
+                                  ? " — Aktif di SNMP (belum ditautkan di peta)"
+                                  : " — Kosong"}
+                          </option>
+                        );
+                      })}
                     </select>
                     <small className={fieldHintClasses}>
                       {formatUplinkCandidateOption(

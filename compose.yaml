@@ -52,6 +52,13 @@ services:
       ADMIN_FULL_NAME: ${ADMIN_FULL_NAME:-Administrator Infrastruktur}
       DATABASE_URL: ${DATABASE_URL}
       PROMETHEUS_URL: ${PROMETHEUS_URL:-http://thanos-query:9090}
+      PROMETHEUS_ADMIN_URL: ${PROMETHEUS_ADMIN_URL:-http://prometheus:9090}
+      THANOS_COMPACT_URL: ${THANOS_COMPACT_URL:-http://thanos-compact:10902}
+      RUNTIME_CONFIG_DIR: /var/lib/monitora/runtime
+      PROMETHEUS_TEMPLATE_PATH: /etc/monitora-templates/prometheus.yml
+      THANOS_RETENTION_RAW: ${THANOS_RETENTION_RAW:-30d}
+      THANOS_RETENTION_5M: ${THANOS_RETENTION_5M:-180d}
+      THANOS_RETENTION_1H: ${THANOS_RETENTION_1H:-3y}
       BLACKBOX_EXPORTER_URL: ${BLACKBOX_EXPORTER_URL:-http://blackbox-exporter:9115}
       SNMP_EXPORTER_URL: ${SNMP_EXPORTER_URL:-http://snmp-exporter:9116}
       MONITORA_SERVER_IP: ${MONITORA_SERVER_IP:-}
@@ -72,6 +79,9 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       AI_TELEGRAM_COOLDOWN_MINUTES: ${AI_TELEGRAM_COOLDOWN_MINUTES:-15}
+    volumes:
+      - monitora_runtime_config:/var/lib/monitora/runtime
+      - ./infra/prometheus/prometheus.yml:/etc/monitora-templates/prometheus.yml:ro
     expose: ["8000"]
     depends_on:
       db:
@@ -96,6 +106,13 @@ services:
       APP_SECRET_KEY: ${APP_SECRET_KEY}
       DATABASE_URL: ${DATABASE_URL}
       PROMETHEUS_URL: ${PROMETHEUS_URL:-http://thanos-query:9090}
+      PROMETHEUS_ADMIN_URL: ${PROMETHEUS_ADMIN_URL:-http://prometheus:9090}
+      THANOS_COMPACT_URL: ${THANOS_COMPACT_URL:-http://thanos-compact:10902}
+      RUNTIME_CONFIG_DIR: /var/lib/monitora/runtime
+      PROMETHEUS_TEMPLATE_PATH: /etc/monitora-templates/prometheus.yml
+      THANOS_RETENTION_RAW: ${THANOS_RETENTION_RAW:-30d}
+      THANOS_RETENTION_5M: ${THANOS_RETENTION_5M:-180d}
+      THANOS_RETENTION_1H: ${THANOS_RETENTION_1H:-3y}
       BLACKBOX_EXPORTER_URL: ${BLACKBOX_EXPORTER_URL:-http://blackbox-exporter:9115}
       SNMP_EXPORTER_URL: ${SNMP_EXPORTER_URL:-http://snmp-exporter:9116}
       MONITORA_SERVER_IP: ${MONITORA_SERVER_IP:-}
@@ -116,6 +133,8 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       AI_TELEGRAM_COOLDOWN_MINUTES: ${AI_TELEGRAM_COOLDOWN_MINUTES:-15}
+    volumes:
+      - monitora_runtime_config:/var/lib/monitora/runtime:ro
     depends_on:
       backend:
         condition: service_healthy
@@ -139,11 +158,38 @@ services:
       retries: 5
     networks: [internal]
 
+  runtime-init:
+    image: alpine:3.22
+    restart: "no"
+    environment:
+      THANOS_RETENTION_RAW: ${THANOS_RETENTION_RAW:-30d}
+      THANOS_RETENTION_5M: ${THANOS_RETENTION_5M:-180d}
+      THANOS_RETENTION_1H: ${THANOS_RETENTION_1H:-3y}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        mkdir -p /runtime
+        if [ ! -f /runtime/prometheus.yml ]; then
+          cp /template/prometheus.yml /runtime/prometheus.yml
+        fi
+        if [ ! -f /runtime/thanos-retention.env ]; then
+          printf "THANOS_RETENTION_RAW=%s\nTHANOS_RETENTION_5M=%s\nTHANOS_RETENTION_1H=%s\n" \
+            "$$THANOS_RETENTION_RAW" "$$THANOS_RETENTION_5M" "$$THANOS_RETENTION_1H" \
+            > /runtime/thanos-retention.env
+        fi
+        chmod 644 /runtime/prometheus.yml /runtime/thanos-retention.env
+        chmod 777 /runtime
+    volumes:
+      - monitora_runtime_config:/runtime
+      - ./infra/prometheus/prometheus.yml:/template/prometheus.yml:ro
+    network_mode: none
+
   prometheus:
     image: quay.io/prometheus/prometheus:v3.11.3
     restart: unless-stopped
     command:
-      - --config.file=/etc/prometheus/prometheus.yml
+      - --config.file=/etc/monitora-runtime/prometheus.yml
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-24h}
       - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-2GB}
@@ -154,7 +200,11 @@ services:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./infra/prometheus/rules.yml:/etc/prometheus/rules.yml:ro
       - ./infra/prometheus/file_sd:/etc/prometheus/file_sd:ro
+      - monitora_runtime_config:/etc/monitora-runtime:ro
       - prometheus_data:/prometheus
+    depends_on:
+      runtime-init:
+        condition: service_completed_successfully
     expose: ["9090"]
     networks: [internal, monitoring, egress]
 
@@ -293,25 +343,74 @@ services:
   thanos-compact:
     image: quay.io/thanos/thanos:v0.37.2
     restart: unless-stopped
-    command:
-      - compact
-      - --data-dir=/var/thanos/compact
-      - --objstore.config-file=/etc/thanos/thanos.yaml
-      - --http-address=0.0.0.0:10902
-      - --retention.resolution-raw=${THANOS_RETENTION_RAW:-30d}
-      - --retention.resolution-5m=${THANOS_RETENTION_5M:-180d}
-      - --retention.resolution-1h=${THANOS_RETENTION_1H:-3y}
-      - --wait
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        RUNTIME_ENV=/etc/monitora-runtime/thanos-retention.env
+        read_hash() {
+          if [ -f "$$RUNTIME_ENV" ]; then
+            sha256sum "$$RUNTIME_ENV" | awk '{print $$1}'
+          else
+            printf "env:%s:%s:%s" "$$THANOS_RETENTION_RAW" "$$THANOS_RETENTION_5M" "$$THANOS_RETENTION_1H"
+          fi
+        }
+        load_retention() {
+          RET_RAW="$$THANOS_RETENTION_RAW"
+          RET_5M="$$THANOS_RETENTION_5M"
+          RET_1H="$$THANOS_RETENTION_1H"
+          if [ -f "$$RUNTIME_ENV" ]; then
+            . "$$RUNTIME_ENV"
+            RET_RAW="$${THANOS_RETENTION_RAW:-$$RET_RAW}"
+            RET_5M="$${THANOS_RETENTION_5M:-$$RET_5M}"
+            RET_1H="$${THANOS_RETENTION_1H:-$$RET_1H}"
+          fi
+        }
+        PID=""
+        trap 'if [ -n "$$PID" ]; then kill -TERM "$$PID" 2>/dev/null || true; wait "$$PID" 2>/dev/null || true; fi; exit 0' TERM INT
+        while :; do
+          load_retention
+          CUR_HASH="$$(read_hash)"
+          /bin/thanos compact \
+            --data-dir=/var/thanos/compact \
+            --objstore.config-file=/etc/thanos/thanos.yaml \
+            --http-address=0.0.0.0:10902 \
+            --retention.resolution-raw="$$RET_RAW" \
+            --retention.resolution-5m="$$RET_5M" \
+            --retention.resolution-1h="$$RET_1H" \
+            --wait &
+          PID=$$!
+          while kill -0 "$$PID" 2>/dev/null; do
+            sleep 5
+            NEXT_HASH="$$(read_hash)"
+            if [ "$$NEXT_HASH" != "$$CUR_HASH" ]; then
+              kill -TERM "$$PID" 2>/dev/null || true
+              wait "$$PID" 2>/dev/null || true
+              PID=""
+              break
+            fi
+          done
+          if [ -n "$$PID" ]; then
+            wait "$$PID"
+            exit $$?
+          fi
+        done
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-thanos}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-thanos}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      THANOS_RETENTION_RAW: ${THANOS_RETENTION_RAW:-30d}
+      THANOS_RETENTION_5M: ${THANOS_RETENTION_5M:-180d}
+      THANOS_RETENTION_1H: ${THANOS_RETENTION_1H:-3y}
     volumes:
       - thanos_compact_data:/var/thanos/compact
       - ./infra/thanos/thanos.yaml:/etc/thanos/thanos.yaml:ro
+      - monitora_runtime_config:/etc/monitora-runtime:ro
     expose: ["10902"]
     depends_on:
+      runtime-init:
+        condition: service_completed_successfully
       thanos-init:
         condition: service_completed_successfully
       minio-init:
@@ -376,10 +475,13 @@ services:
         printf "auths:\n  office_v2:\n    version: 2\n    community: '%s'\n" "$$escaped" > /tmp/auth.yml
         exec /bin/snmp_exporter \
           --config.file=/etc/snmp_exporter/snmp.yml \
+          --config.file=/etc/snmp_exporter/monitora_arp.yml \
           --config.file=/tmp/auth.yml \
           --config.expand-environment-variables
     environment:
       SNMP_COMMUNITY: ${SNMP_COMMUNITY}
+    volumes:
+      - ./infra/snmp/monitora_arp.yml:/etc/snmp_exporter/monitora_arp.yml:ro
     expose: ["9116"]
     networks: [internal, monitoring, egress]
 
@@ -523,6 +625,7 @@ networks:
 
 volumes:
   postgres_data:
+  monitora_runtime_config:
   prometheus_data:
   alertmanager_data:
   minio_data:

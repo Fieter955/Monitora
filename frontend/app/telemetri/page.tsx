@@ -20,7 +20,7 @@ import {
   segmentedItemClasses,
   segmentedTrackClasses,
 } from "@/components/ui";
-import {api} from "@/lib/api";
+import {api, formatBytes} from "@/lib/api";
 import {cn} from "@/lib/cn";
 import {useMonitoraDataRefresh} from "@/lib/events";
 import {FULL_WIDTH_PANELS, RANGE_OPTIONS, parseRange} from "@/lib/telemetry-ui";
@@ -84,6 +84,13 @@ function TelemetryContent() {
   const [user, setUser] = useState<User | null>(null);
   const [liveEnabled, setLiveEnabled] = useState(true);
   const [selectedInterface, setSelectedInterface] = useState<string>("");
+  const [customStartDate, setCustomStartDate] = useState<string>(() => {
+    const d = new Date(Date.now() - 30 * 86_400_000);
+    return d.toISOString().slice(0, 10);
+  });
+  const [customEndDate, setCustomEndDate] = useState<string>(() =>
+    new Date().toISOString().slice(0, 10),
+  );
 
   useEffect(() => {
     void Promise.all([api<Device[]>("/devices"), api<User>("/auth/me")]).then(
@@ -136,8 +143,18 @@ function TelemetryContent() {
     const params = new URLSearchParams({category, range_key: rangeKey});
     if (effectiveDeviceId != null) params.set("device_id", String(effectiveDeviceId));
     if (category === "network" && selectedInterface) params.set("interface", selectedInterface);
+    if (rangeKey === "custom") {
+      const startSec = Math.floor(new Date(`${customStartDate}T00:00:00`).getTime() / 1000);
+      const endSec = Math.floor(new Date(`${customEndDate}T23:59:59`).getTime() / 1000);
+      if (Number.isFinite(startSec) && Number.isFinite(endSec) && startSec < endSec) {
+        params.set("start_unix", String(startSec));
+        params.set("end_unix", String(endSec));
+      } else {
+        return null;
+      }
+    }
     return `/monitoring/telemetry?${params.toString()}`;
-  }, [effectiveDevice, effectiveDeviceId, isAdmin, rangeKey, selectedInterface]);
+  }, [customEndDate, customStartDate, effectiveDevice, effectiveDeviceId, isAdmin, rangeKey, selectedInterface]);
 
   const {data, loading, refreshing, error, refreshNow} = useLiveTelemetry({
     endpoint,
@@ -145,6 +162,27 @@ function TelemetryContent() {
     liveEnabled,
     enabled: Boolean(endpoint),
   });
+
+  const trafficExtremes = useMemo(() => {
+    const trafficPanels = (data?.panels ?? []).filter((p) => p.id.includes("snmp-traffic"));
+    let dlMax: number | null = null;
+    let dlMin: number | null = null;
+    let ulMax: number | null = null;
+    let ulMin: number | null = null;
+    for (const panel of trafficPanels) {
+      for (const s of panel.series) {
+        if (s.label.startsWith("Masuk · ")) {
+          if (s.max != null) dlMax = dlMax == null ? s.max : Math.max(dlMax, s.max);
+          if (s.min != null) dlMin = dlMin == null ? s.min : Math.min(dlMin, s.min);
+        } else if (s.label.startsWith("Keluar · ")) {
+          if (s.max != null) ulMax = ulMax == null ? s.max : Math.max(ulMax, s.max);
+          if (s.min != null) ulMin = ulMin == null ? s.min : Math.min(ulMin, s.min);
+        }
+      }
+    }
+    if (dlMax == null && ulMax == null) return null;
+    return {dlMax, dlMin, ulMax, ulMin};
+  }, [data?.panels]);
 
   function updateQuery(next: {range?: TelemetryRangeKey; device?: number | null}) {
     const params = new URLSearchParams(searchParams.toString());
@@ -318,7 +356,39 @@ function TelemetryContent() {
                 {opt.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                setLiveEnabled(false);
+                updateQuery({range: "custom"});
+              }}
+              className={segmentedItemClasses(rangeKey === "custom")}
+            >
+              Pilih Tanggal
+            </button>
           </div>
+
+          {rangeKey === "custom" && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+              <input
+                type="date"
+                aria-label="Tanggal mulai"
+                className={cn(inputClasses, "w-auto py-1 px-2 text-[12px] bg-surface")}
+                value={customStartDate}
+                max={customEndDate}
+                onChange={(e) => setCustomStartDate(e.target.value)}
+              />
+              <span className="text-ink-500">s.d.</span>
+              <input
+                type="date"
+                aria-label="Tanggal selesai"
+                className={cn(inputClasses, "w-auto py-1 px-2 text-[12px] bg-surface")}
+                value={customEndDate}
+                min={customStartDate}
+                onChange={(e) => setCustomEndDate(e.target.value)}
+              />
+            </div>
+          )}
 
           {data && (
             <span className="text-[12px] leading-4 text-ink-500 font-mono tabular-nums whitespace-nowrap">
@@ -342,6 +412,38 @@ function TelemetryContent() {
           title="Prometheus belum dapat dihubungi"
           description={data.message ?? "Periksa layanan Prometheus pada server monitoring"}
         />
+      )}
+
+      {trafficExtremes && (
+        <section
+          className={cn(panelClasses, "mb-5 grid grid-cols-4 max-[820px]:grid-cols-2 divide-x divide-line max-[820px]:divide-x-0 max-[820px]:gap-px max-[820px]:bg-line")}
+          aria-label="Ringkasan Upload dan Download Tertinggi Terendah"
+        >
+          <div className="p-3.5 bg-surface">
+            <span className="block text-[11.5px] text-ink-500">Download (Masuk) Tertinggi</span>
+            <strong className="mt-1 block text-[18px] font-semibold font-mono tabular-nums text-emerald-700">
+              {trafficExtremes.dlMax != null ? formatBytes(trafficExtremes.dlMax) : "—"}
+            </strong>
+          </div>
+          <div className="p-3.5 bg-surface">
+            <span className="block text-[11.5px] text-ink-500">Download (Masuk) Terendah</span>
+            <strong className="mt-1 block text-[18px] font-semibold font-mono tabular-nums text-ink-800">
+              {trafficExtremes.dlMin != null ? formatBytes(trafficExtremes.dlMin) : "—"}
+            </strong>
+          </div>
+          <div className="p-3.5 bg-surface">
+            <span className="block text-[11.5px] text-ink-500">Upload (Keluar) Tertinggi</span>
+            <strong className="mt-1 block text-[18px] font-semibold font-mono tabular-nums text-orange-700">
+              {trafficExtremes.ulMax != null ? formatBytes(trafficExtremes.ulMax) : "—"}
+            </strong>
+          </div>
+          <div className="p-3.5 bg-surface">
+            <span className="block text-[11.5px] text-ink-500">Upload (Keluar) Terendah</span>
+            <strong className="mt-1 block text-[18px] font-semibold font-mono tabular-nums text-ink-800">
+              {trafficExtremes.ulMin != null ? formatBytes(trafficExtremes.ulMin) : "—"}
+            </strong>
+          </div>
+        </section>
       )}
 
       {loading && !data ? (
