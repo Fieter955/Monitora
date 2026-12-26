@@ -1,4 +1,4 @@
-"""Skema Pydantic untuk laporan SLA/bandwidth/outage, pemetaan kabel, dan deteksi IP di balik Hub."""
+"""Skema Pydantic untuk laporan SLA/bandwidth/outage, pemetaan kabel, & deteksi IP di balik Hub."""
 
 from datetime import datetime
 from typing import Literal

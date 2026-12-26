@@ -1,8 +1,8 @@
 """Layanan deteksi IP baru/hilang di balik Hub via tabel ARP SNMP MikroTik & pencatatan outage."""
 
-from datetime import datetime, timedelta
 import logging
 import re
+from datetime import datetime, timedelta
 
 import httpx
 from sqlalchemy import delete, select
@@ -270,7 +270,9 @@ def process_gateway_arp_entries(
             if was_disconnected and ep.last_disconnected_at is not None:
                 offline_dur = max(
                     0,
-                    int((ref_now - _resolve_aware(ep.last_disconnected_at, ref_now)).total_seconds()),
+                    int(
+                        (ref_now - _resolve_aware(ep.last_disconnected_at, ref_now)).total_seconds()
+                    ),
                 )
             ep.port_id = port.id
             ep.if_index = if_idx

@@ -84,7 +84,9 @@ def resolve_time_window(
             )
         duration = end_unix - start_unix
         if duration < 300 or duration > 10 * 365 * 86_400:
-            raise InvalidArgumentError("Rentang tanggal kustom harus antara 5 menit hingga 10 tahun.")
+            raise InvalidArgumentError(
+                "Rentang tanggal kustom harus antara 5 menit hingga 10 tahun."
+            )
         raw_step = max(15, math.ceil(duration / 320))
         step = next((candidate for candidate in CLEAN_STEPS if candidate >= raw_step), 86400)
         start = (start_unix // step) * step

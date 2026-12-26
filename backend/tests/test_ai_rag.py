@@ -29,6 +29,14 @@ def test_builtin_knowledge_chunks_are_natural_and_concise():
 
 def test_system_prompt_piter_identity_and_concise_natural_rules():
     assert "Piter" in SYSTEM_PROMPT
+    assert "Nama saya Piter" in SYSTEM_PROMPT
+    assert "Saya adalah Piter" in SYSTEM_PROMPT
+    assert "DILARANG" in SYSTEM_PROMPT
+    assert "Pit" in SYSTEM_PROMPT
+    assert "Ter" in SYSTEM_PROMPT
+    assert "DILARANG KERAS** menyebut, memberi tahu, atau menawarkan panggilan" in SYSTEM_PROMPT
+    assert "Aturan Rekomendasi Konsultatif" in SYSTEM_PROMPT
+    assert "rencana perubahan/upgrade server" in SYSTEM_PROMPT
     assert "aplikasi Monitora" in SYSTEM_PROMPT
     assert "mencakup **Apa**, **Gimana**, dan **Kenapa**" not in SYSTEM_PROMPT
     assert "HANYA ketika pengguna bertanya" in SYSTEM_PROMPT

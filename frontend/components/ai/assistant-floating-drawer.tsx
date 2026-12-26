@@ -50,6 +50,7 @@ export function AssistantFloatingDrawer() {
   const [sessions, setSessions] = useState<AiChatSession[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [sessionId, setSessionId] = useState<number | null>(() => readStoredSessionId());
+  const [chatResetKey, setChatResetKey] = useState(0);
   const [customContext, setCustomContext] = useState<AiPageContext | null>(null);
   const [pendingTrigger, setPendingTrigger] = useState<AssistantPendingTrigger | null>(null);
   const [urlDeviceId, setUrlDeviceId] = useState<number | null>(null);
@@ -81,6 +82,7 @@ export function AssistantFloatingDrawer() {
     setCustomContext(detail.context ?? null);
     if (detail.newSession) {
       updateActiveSession(null);
+      setChatResetKey((prev) => prev + 1);
     }
     const promptText = detail.prompt?.trim();
     if (promptText) {
@@ -122,6 +124,7 @@ export function AssistantFloatingDrawer() {
         setSessionId((prev) => {
           if (prev != null && !data.some((item) => item.id === prev)) {
             writeStoredSessionId(null);
+            setChatResetKey((k) => k + 1);
             return null;
           }
           return prev;
@@ -144,6 +147,7 @@ export function AssistantFloatingDrawer() {
       setSessions((prev) => prev.filter((item) => item.id !== id));
       if (sessionId === id) {
         updateActiveSession(null);
+        setChatResetKey((prev) => prev + 1);
       }
     } catch {
       // Abaikan error hapus sesi
@@ -152,6 +156,7 @@ export function AssistantFloatingDrawer() {
 
   function handleNewChat() {
     updateActiveSession(null);
+    setChatResetKey((prev) => prev + 1);
     setCustomContext(null);
     setTab("chat");
   }
@@ -331,7 +336,10 @@ export function AssistantFloatingDrawer() {
                             activeSessionId={sessionId}
                             loading={loadingSessions}
                             onSelectSession={(id) => {
-                              updateActiveSession(id);
+                              if (id !== sessionId) {
+                                updateActiveSession(id);
+                                setChatResetKey((prev) => prev + 1);
+                              }
                               if (window.innerWidth < 760) setHistoryOpen(false);
                             }}
                             onDeleteSession={(id) => void handleDeleteSession(id)}
@@ -343,7 +351,7 @@ export function AssistantFloatingDrawer() {
 
                   <div className="flex-1 min-w-0 min-h-0">
                     <AssistantChatPanel
-                      key={sessionId ?? "new"}
+                      key={chatResetKey}
                       compact
                       sessionId={sessionId}
                       pageContext={ambientPageContext}

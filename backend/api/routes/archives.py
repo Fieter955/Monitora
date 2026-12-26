@@ -150,7 +150,11 @@ def archive_download(
     )
 
 
-@router.post("/{archive_id}/mount", response_model=DataArchiveRead, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/{archive_id}/mount",
+    response_model=DataArchiveRead,
+    status_code=status.HTTP_202_ACCEPTED,
+)
 def archive_mount(
     archive_id: int,
     db: Session = Depends(get_db),
@@ -159,7 +163,11 @@ def archive_mount(
     return mount_archive(db, archive_id, current_user)
 
 
-@router.post("/{archive_id}/unmount", response_model=DataArchiveRead, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/{archive_id}/unmount",
+    response_model=DataArchiveRead,
+    status_code=status.HTTP_202_ACCEPTED,
+)
 def archive_unmount(
     archive_id: int,
     db: Session = Depends(get_db),

@@ -81,7 +81,7 @@ const SETTINGS_QUICK_PROMPTS = [
     title: "Rekomendasi paket penyimpanan",
     subtitle: "Sesuaikan masa simpan riwayat dengan sisa disk",
     prompt:
-      "Periksa sisa ruang disk server dan pengaturan penyimpanan saat ini, lalu sarankan paket penyimpanan paling pas untuk kebutuhan laporan 3 bulan dan arsip tahunan.",
+      "Bantu saya memilih paket penyimpanan yang pas. Cek kondisi disk dan pengaturan sekarang, lalu tanyakan dulu kebutuhan dan rencana server saya sebelum memberi saran.",
   },
   {
     icon: "topology" as const,
@@ -89,7 +89,7 @@ const SETTINGS_QUICK_PROMPTS = [
     title: "Saran port pantauan IP Hub",
     subtitle: "Pilih port MikroTik yang perlu dicentang",
     prompt:
-      "Periksa daftar port MikroTik saya saat ini dan beri saran port mana saja yang sebaiknya diaktifkan pantauan IP-nya agar laporan bersih dari Wi-Fi tamu dan jalur ISP.",
+      "Cek daftar port MikroTik saya saat ini dan bantu saya memilih port mana saja yang sebaiknya dipantau IP-nya sesuai kebutuhan.",
   },
   {
     icon: "check" as const,
@@ -166,18 +166,37 @@ function TypewriterMarkdown({
   content,
   animate,
   onProgress,
+  onComplete,
 }: {
   content: string;
   animate: boolean;
   onProgress?: () => void;
+  onComplete?: () => void;
 }) {
   const [visibleChars, setVisibleChars] = useState(() => (animate ? 0 : content.length));
+  const [completed, setCompleted] = useState(() => !animate);
+  const onProgressRef = useRef(onProgress);
+  const onCompleteRef = useRef(onComplete);
 
   useEffect(() => {
-    if (!animate) return;
+    onProgressRef.current = onProgress;
+  }, [onProgress]);
+
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+
+  useEffect(() => {
+    if (!animate || completed) return;
 
     const total = content.length;
-    if (total === 0) return;
+    if (total === 0) {
+      const doneTimer = window.setTimeout(() => {
+        setCompleted(true);
+        onCompleteRef.current?.();
+      }, 0);
+      return () => window.clearTimeout(doneTimer);
+    }
 
     // Target ~1.2–1.6 detik total durasi agar terasa hidup tapi tidak lambat
     const ticks = 48;
@@ -187,16 +206,18 @@ function TypewriterMarkdown({
     const timer = window.setInterval(() => {
       current = Math.min(total, current + step);
       setVisibleChars(current);
-      onProgress?.();
+      onProgressRef.current?.();
       if (current >= total) {
         window.clearInterval(timer);
+        setCompleted(true);
+        onCompleteRef.current?.();
       }
     }, 28);
 
     return () => window.clearInterval(timer);
-  }, [content, animate, onProgress]);
+  }, [content, animate, completed]);
 
-  const isTyping = animate && visibleChars < content.length;
+  const isTyping = animate && !completed && visibleChars < content.length;
   const shown = isTyping ? content.slice(0, visibleChars) : content;
 
   return (
@@ -205,7 +226,11 @@ function TypewriterMarkdown({
       {isTyping && (
         <button
           type="button"
-          onClick={() => setVisibleChars(content.length)}
+          onClick={() => {
+            setVisibleChars(content.length);
+            setCompleted(true);
+            onCompleteRef.current?.();
+          }}
           className="mt-2 inline-flex items-center gap-1 text-[11.5px] font-medium text-blue-700 hover:text-navy-900 bg-blue-50 hover:bg-blue-100/70 border border-blue-600/20 rounded-full px-2.5 py-0.5 cursor-pointer transition-colors"
         >
           Tampilkan semua
@@ -241,6 +266,8 @@ export function AssistantChatPanel({
   const tempIdRef = useRef(-1);
   const consumedTriggerIdsRef = useRef<Set<number>>(new Set());
   const sendingRef = useRef(false);
+  const completedAnimationIdsRef = useRef<Set<number>>(new Set());
+  const justCreatedSessionIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     sendingRef.current = sending;
@@ -248,6 +275,10 @@ export function AssistantChatPanel({
 
   useEffect(() => {
     if (sessionId == null) return;
+    if (justCreatedSessionIdRef.current === sessionId) {
+      justCreatedSessionIdRef.current = null;
+      return;
+    }
     let cancelled = false;
     api<AiChatSessionDetail>(`/ai/chat/sessions/${sessionId}`)
       .then((detail) => {
@@ -288,12 +319,17 @@ export function AssistantChatPanel({
     }
   }, [messages, sending]);
 
-  function scrollToBottom() {
+  const scrollToBottom = useCallback(() => {
     const el = scrollRef.current;
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
-  }
+  }, []);
+
+  const handleAnimationComplete = useCallback((messageId: number) => {
+    completedAnimationIdsRef.current.add(messageId);
+    setAnimatedMessageId((prev) => (prev === messageId ? null : prev));
+  }, []);
 
   function resizeTextarea(el: HTMLTextAreaElement | null) {
     if (!el) return;
@@ -305,6 +341,11 @@ export function AssistantChatPanel({
     async (rawQuestion: string, overrideContext?: AiPageContext | null) => {
       const question = rawQuestion.trim();
       if (!question || sendingRef.current) return;
+
+      setAnimatedMessageId((prev) => {
+        if (prev != null) completedAnimationIdsRef.current.add(prev);
+        return null;
+      });
 
       const tempId = tempIdRef.current;
       tempIdRef.current -= 1;
@@ -347,9 +388,12 @@ export function AssistantChatPanel({
           pending_actions: response.pending_actions ?? [],
           created_at: new Date().toISOString(),
         };
-        setAnimatedMessageId(response.message_id);
+        if (!completedAnimationIdsRef.current.has(response.message_id)) {
+          setAnimatedMessageId(response.message_id);
+        }
         setMessages((prev) => [...prev, assistantMsg]);
         if (sessionId == null && onSessionCreated) {
+          justCreatedSessionIdRef.current = response.session_id;
           onSessionCreated(response.session_id, response.session_title);
         }
       } catch (err) {
@@ -669,6 +713,7 @@ export function AssistantChatPanel({
                         content={msg.content}
                         animate={msg.id === animatedMessageId}
                         onProgress={scrollToBottom}
+                        onComplete={() => handleAnimationComplete(msg.id)}
                       />
                       <div className="mt-2.5 pt-2 border-t border-line/60 flex items-center justify-end gap-2">
                         <button

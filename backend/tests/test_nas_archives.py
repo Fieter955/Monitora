@@ -85,7 +85,9 @@ class _FakeMinio:
     def remove_object(self, bucket: str, object_name: str) -> None:
         self.buckets.get(bucket, {}).pop(object_name, None)
 
-    def seed_block(self, bucket: str, ulid: str, min_dt: datetime, max_dt: datetime, res_ms: int = 0) -> None:
+    def seed_block(
+        self, bucket: str, ulid: str, min_dt: datetime, max_dt: datetime, res_ms: int = 0
+    ) -> None:
         meta = {
             "ulid": ulid,
             "minTime": int(min_dt.timestamp() * 1000),
@@ -128,7 +130,9 @@ def test_nas_validation_and_secret_masking(admin_client):
 
     # LAN RFC1918 diizinkan
     clean = validate_nas_target(
-        NasConnectionParams("smb", "192.168.0.50", 445, "backup-ti", "monitora/2026", "admin", "secret")
+        NasConnectionParams(
+            "smb", "192.168.0.50", 445, "backup-ti", "monitora/2026", "admin", "secret"
+        )
     )
     assert clean.host == "192.168.0.50"
     assert clean.base_path == "monitora/2026"
@@ -158,10 +162,38 @@ def test_thanos_block_selection_guards():
     start = datetime(2026, 1, 1, 0, 0, tzinfo=UTC)
     end = datetime(2026, 3, 31, 23, 59, 59, tzinfo=UTC)
 
-    b_inside = ThanosBlockInfo("01AAAAAAAAAAAAAAAAAAAAAAAA", int(datetime(2026, 2, 1, tzinfo=UTC).timestamp() * 1000), int(datetime(2026, 2, 2, tzinfo=UTC).timestamp() * 1000), "raw", 1000)
-    b_straddle = ThanosBlockInfo("01BBBBBBBBBBBBBBBBBBBBBBBB", int(datetime(2026, 3, 30, tzinfo=UTC).timestamp() * 1000), int(datetime(2026, 4, 5, tzinfo=UTC).timestamp() * 1000), "5m", 2000)
-    b_marked = ThanosBlockInfo("01CCCCCCCCCCCCCCCCCCCCCCCC", int(datetime(2026, 2, 5, tzinfo=UTC).timestamp() * 1000), int(datetime(2026, 2, 6, tzinfo=UTC).timestamp() * 1000), "raw", 500, has_deletion_mark=True)
-    b_recent = ThanosBlockInfo("01DDDDDDDDDDDDDDDDDDDDDDDD", int((now - timedelta(hours=10)).timestamp() * 1000), int((now - timedelta(hours=8)).timestamp() * 1000), "raw", 300)
+    def _ms(dt: datetime) -> int:
+        return int(dt.timestamp() * 1000)
+
+    b_inside = ThanosBlockInfo(
+        "01AAAAAAAAAAAAAAAAAAAAAAAA",
+        _ms(datetime(2026, 2, 1, tzinfo=UTC)),
+        _ms(datetime(2026, 2, 2, tzinfo=UTC)),
+        "raw",
+        1000,
+    )
+    b_straddle = ThanosBlockInfo(
+        "01BBBBBBBBBBBBBBBBBBBBBBBB",
+        _ms(datetime(2026, 3, 30, tzinfo=UTC)),
+        _ms(datetime(2026, 4, 5, tzinfo=UTC)),
+        "5m",
+        2000,
+    )
+    b_marked = ThanosBlockInfo(
+        "01CCCCCCCCCCCCCCCCCCCCCCCC",
+        _ms(datetime(2026, 2, 5, tzinfo=UTC)),
+        _ms(datetime(2026, 2, 6, tzinfo=UTC)),
+        "raw",
+        500,
+        has_deletion_mark=True,
+    )
+    b_recent = ThanosBlockInfo(
+        "01DDDDDDDDDDDDDDDDDDDDDDDD",
+        _ms(now - timedelta(hours=10)),
+        _ms(now - timedelta(hours=8)),
+        "raw",
+        300,
+    )
 
     plan = plan_thanos_blocks([b_inside, b_straddle, b_marked, b_recent], start, end, now_dt=now)
     assert [b.ulid for b in plan.export_blocks] == [b_inside.ulid, b_straddle.ulid]
@@ -199,8 +231,20 @@ def test_full_archive_prune_mount_idempotency_unmount_and_scan(admin_client, tmp
 
     ulid_inside = "01J00000000000000000000001"
     ulid_straddle = "01J00000000000000000000002"
-    fake_minio.seed_block("thanos", ulid_inside, datetime(2026, 2, 1, tzinfo=UTC), datetime(2026, 2, 2, tzinfo=UTC), res_ms=300000)
-    fake_minio.seed_block("thanos", ulid_straddle, datetime(2026, 3, 30, tzinfo=UTC), datetime(2026, 4, 3, tzinfo=UTC), res_ms=3600000)
+    fake_minio.seed_block(
+        "thanos",
+        ulid_inside,
+        datetime(2026, 2, 1, tzinfo=UTC),
+        datetime(2026, 2, 2, tzinfo=UTC),
+        res_ms=300000,
+    )
+    fake_minio.seed_block(
+        "thanos",
+        ulid_straddle,
+        datetime(2026, 3, 30, tzinfo=UTC),
+        datetime(2026, 4, 3, tzinfo=UTC),
+        res_ms=3600000,
+    )
 
     # Seed device + resolved & open events
     with SessionLocal() as db:
@@ -403,7 +447,8 @@ def test_full_archive_prune_mount_idempotency_unmount_and_scan(admin_client, tmp
         assert len(bundle_bytes) > 0
 
         # 8. Hapus metadata saja (biarkan berkas di NAS), lalu Scan Ulang NAS
-        assert admin_client.delete(f"/api/v1/archives/{arc_id}?delete_remote=false").status_code == 204
+        del_keep = admin_client.delete(f"/api/v1/archives/{arc_id}?delete_remote=false")
+        assert del_keep.status_code == 204
         assert admin_client.get("/api/v1/archives").json() == []
         scanned = admin_client.post("/api/v1/archives/scan-nas")
         assert scanned.status_code == 200
@@ -411,7 +456,8 @@ def test_full_archive_prune_mount_idempotency_unmount_and_scan(admin_client, tmp
 
         # 9. Hapus termasuk berkas di NAS, lalu Upload ulang via browser
         new_id = admin_client.get("/api/v1/archives").json()[0]["id"]
-        assert admin_client.delete(f"/api/v1/archives/{new_id}?delete_remote=true").status_code == 204
+        del_remote = admin_client.delete(f"/api/v1/archives/{new_id}?delete_remote=true")
+        assert del_remote.status_code == 204
         uploaded = admin_client.post(
             "/api/v1/archives/upload",
             files={"file": ("reupload.tar.gz", bundle_bytes, "application/gzip")},

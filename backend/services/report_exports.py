@@ -65,7 +65,11 @@ def generate_connection_report(db: Session) -> ConnectionReportResponse:
     unplugged_count = 0
 
     for dev in devices:
-        loc_text = loc_paths.get(dev.room_id, dev.location) if dev.room_id else dev.location or "Stok (Belum di Peta)"
+        loc_text = (
+            loc_paths.get(dev.room_id, dev.location)
+            if dev.room_id
+            else dev.location or "Stok (Belum di Peta)"
+        )
         is_vm_or_web = dev.kind in {
             DeviceKind.LINUX_SERVER.value,
             DeviceKind.WINDOWS_SERVER.value,
@@ -85,7 +89,11 @@ def generate_connection_report(db: Session) -> ConnectionReportResponse:
                 media = "Virtual"
                 connected_count += 1
             else:
-                conn_type = "Website Eksternal" if dev.kind == DeviceKind.WEBSITE.value else "Belum Tertaut Induk"
+                conn_type = (
+                    "Website Eksternal"
+                    if dev.kind == DeviceKind.WEBSITE.value
+                    else "Belum Tertaut Induk"
+                )
                 parent_name = "Internet Publik" if dev.kind == DeviceKind.WEBSITE.value else "-"
                 media = "HTTPS" if dev.kind == DeviceKind.WEBSITE.value else "-"
                 if dev.kind == DeviceKind.WEBSITE.value:
@@ -97,7 +105,11 @@ def generate_connection_report(db: Session) -> ConnectionReportResponse:
             parent_name = dev.isp_name or "ISP (Internet Utama)"
             snmp_name = dev.wan_if_name or "WAN"
             connected_count += 1
-        elif dev.uplink_type == "device" and dev.uplink_device_id and dev.uplink_device_id in dev_by_id:
+        elif (
+            dev.uplink_type == "device"
+            and dev.uplink_device_id
+            and dev.uplink_device_id in dev_by_id
+        ):
             parent = dev_by_id[dev.uplink_device_id]
             parent_name = parent.name
             conn_type = "Kabel ke Perangkat Induk"
@@ -194,7 +206,12 @@ def _resolve_report_bounds(
     end_unix: int | None,
 ) -> tuple[datetime, datetime]:
     now = datetime.now(UTC)
-    if period == "custom" and start_unix is not None and end_unix is not None and start_unix < end_unix:
+    if (
+        period == "custom"
+        and start_unix is not None
+        and end_unix is not None
+        and start_unix < end_unix
+    ):
         return datetime.fromtimestamp(start_unix, tz=UTC), datetime.fromtimestamp(end_unix, tz=UTC)
     delta = PERIOD_DELTAS.get(period, timedelta(days=7))
     return now - delta, now
@@ -243,7 +260,9 @@ def generate_ip_activity_report(
             port_id=ep.port_id,
             if_name=ep.if_name,
             downstream_device_name=ep.downstream_device_name,
-            matched_device_name=dev_names.get(ep.matched_device_id, "") if ep.matched_device_id else "",
+            matched_device_name=(
+                dev_names.get(ep.matched_device_id, "") if ep.matched_device_id else ""
+            ),
             ip_address=ep.ip_address,
             mac_address=ep.mac_address,
             mac_vendor=ep.mac_vendor,

@@ -341,7 +341,9 @@ def merge_postgres_archive(db: Session, src_dir: Path, archive_uid: str) -> dict
     for row in db.scalars(
         select(ConnectivityOutageEvent).where(ConnectivityOutageEvent.archive_dedup_hash.is_(None))
     ):
-        existing_outage_hashes.add(compute_row_dedup_hash("connectivity_outage_events", _outage_to_dict(row)))
+        existing_outage_hashes.add(
+            compute_row_dedup_hash("connectivity_outage_events", _outage_to_dict(row))
+        )
 
     for payload in _read_jsonl_gz(pg_dir / "connectivity_outage_events.jsonl.gz"):
         dedup = payload.get("archive_dedup_hash") or compute_row_dedup_hash(
@@ -524,21 +526,30 @@ def _archive_directory_safely(
                     continue
                 full_path = root_path / filename
                 rel_posix = full_path.relative_to(src_dir).as_posix()
-                if any(rel_posix.endswith(skip) or f"/{skip}/" in f"/{rel_posix}" for skip in skip_names):
+                if any(
+                    rel_posix.endswith(skip) or f"/{skip}/" in f"/{rel_posix}"
+                    for skip in skip_names
+                ):
                     continue
                 try:
                     st = os.lstat(full_path)
                 except OSError:
                     skipped_errors += 1
                     continue
-                if stat.S_ISSOCK(st.st_mode) or stat.S_ISFIFO(st.st_mode) or stat.S_ISLNK(st.st_mode):
+                if (
+                    stat.S_ISSOCK(st.st_mode)
+                    or stat.S_ISFIFO(st.st_mode)
+                    or stat.S_ISLNK(st.st_mode)
+                ):
                     continue
                 try:
                     tf.add(full_path, arcname=rel_posix, recursive=False)
                 except (PermissionError, OSError):
                     skipped_errors += 1
     if skipped_errors > 0:
-        warnings.append(f"{label}: {skipped_errors} berkas dilewati karena izin baca atau berubah saat backup.")
+        warnings.append(
+            f"{label}: {skipped_errors} berkas dilewati karena izin baca atau berubah saat backup."
+        )
     return True
 
 
@@ -588,7 +599,9 @@ def _run_pg_dump(dest_gz: Path, warnings: list[str]) -> None:
 
 def _run_mariadb_dump(dest_gz: Path, warnings: list[str]) -> None:
     if not settings.enable_librenms or not settings.librenms_db_password:
-        warnings.append("Snapshot database LibreNMS dilewati (LibreNMS nonaktif atau password belum diatur).")
+        warnings.append(
+            "Snapshot database LibreNMS dilewati (LibreNMS nonaktif atau password belum diatur)."
+        )
         return
     dump_bin = shutil.which("mariadb-dump") or shutil.which("mysqldump")
     if dump_bin is None:
@@ -712,7 +725,9 @@ def read_manifest_from_tar(tar_path: Path) -> dict[str, Any]:
             raw = fh.read().decode("utf-8")
             data = json.loads(raw)
     except (tarfile.TarError, KeyError, json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise InvalidArgumentError(f"Paket arsip tidak memiliki manifest.json valid: {exc}") from exc
+        raise InvalidArgumentError(
+            f"Paket arsip tidak memiliki manifest.json valid: {exc}"
+        ) from exc
     if not isinstance(data, dict) or not data.get("archive_uid"):
         raise InvalidArgumentError("Struktur manifest.json paket arsip tidak lengkap.")
     return data
@@ -740,7 +755,11 @@ def safe_extract_tar(
                     raise InvalidArgumentError(
                         f"Paket arsip mengandung tipe berkas terlarang: {member.name}"
                     )
-                if member.name.startswith("/") or member.name.startswith("\\") or ".." in Path(member.name).parts:
+                if (
+                    member.name.startswith("/")
+                    or member.name.startswith("\\")
+                    or ".." in Path(member.name).parts
+                ):
                     raise InvalidArgumentError(
                         f"Path tidak aman terdeteksi di dalam paket arsip: {member.name}"
                     )

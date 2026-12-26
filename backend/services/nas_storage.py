@@ -81,7 +81,12 @@ def normalize_base_path(raw: str) -> str:
 def validate_archive_filename(name: str) -> str:
     """Memvalidasi nama berkas arsip agar bebas path traversal dan karakter berbahaya."""
     cleaned = (name or "").strip()
-    if "/" in cleaned or "\\" in cleaned or ".." in cleaned or not _ARCHIVE_FILENAME_RE.match(cleaned):
+    if (
+        "/" in cleaned
+        or "\\" in cleaned
+        or ".." in cleaned
+        or not _ARCHIVE_FILENAME_RE.match(cleaned)
+    ):
         raise InvalidArgumentError(f"Nama berkas arsip tidak valid: {cleaned!r}")
     return cleaned
 
@@ -164,7 +169,9 @@ class LocalMountNasBackend:
         self.root = Path(root_dir or settings.archive_local_mount_dir).resolve()
         self.base_dir = (self.root / params.base_path).resolve() if params.base_path else self.root
         if self.root != self.base_dir and self.root not in self.base_dir.parents:
-            raise InvalidArgumentError("Subfolder mount berada di luar direktori NAS yang diizinkan.")
+            raise InvalidArgumentError(
+                "Subfolder mount berada di luar direktori NAS yang diizinkan."
+            )
 
     def _safe_path(self, remote_name: str) -> Path:
         safe_name = validate_archive_filename(remote_name)
@@ -201,7 +208,9 @@ class LocalMountNasBackend:
             tmp.replace(dest)
         except OSError as exc:
             tmp.unlink(missing_ok=True)
-            raise ServiceUnavailableError(f"Gagal menyalin arsip ke folder mount NAS: {exc}") from exc
+            raise ServiceUnavailableError(
+                f"Gagal menyalin arsip ke folder mount NAS: {exc}"
+            ) from exc
 
     def download_file(self, remote_name: str, local_path: Path) -> None:
         src = self._safe_path(remote_name)
@@ -266,7 +275,10 @@ class S3NasBackend:
             if not self.client.bucket_exists(self.bucket):
                 return NasTestResult(
                     ok=False,
-                    message=f"Bucket S3 '{self.bucket}' tidak ditemukan di {self.params.host}:{self.params.port}.",
+                    message=(
+                        f"Bucket S3 '{self.bucket}' tidak ditemukan di "
+                        f"{self.params.host}:{self.params.port}."
+                    ),
                 )
             probe_key = (
                 f"{self.params.base_path}/.monitora-probe-{uuid.uuid4().hex}.tmp"
@@ -279,7 +291,10 @@ class S3NasBackend:
             self.client.remove_object(self.bucket, probe_key)
             return NasTestResult(
                 ok=True,
-                message=f"Koneksi S3 NAS ke '{self.params.host}:{self.params.port}/{self.bucket}' berhasil.",
+                message=(
+                    f"Koneksi S3 NAS ke '{self.params.host}:{self.params.port}/"
+                    f"{self.bucket}' berhasil."
+                ),
             )
         except Exception as exc:
             return NasTestResult(

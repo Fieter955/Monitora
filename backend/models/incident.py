@@ -13,7 +13,7 @@ def _utcnow() -> datetime:
 
 
 class IncidentRecord(Base):
-    """Rekaman siklus hidup insiden (open -> resolved) hasil Auto-Triage beserta Post-Mortem Admin."""
+    """Rekaman siklus hidup insiden (open -> resolved) hasil Auto-Triage & Post-Mortem Admin."""
 
     __tablename__ = "incident_records"
 

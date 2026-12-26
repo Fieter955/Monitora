@@ -525,13 +525,13 @@ export default function SettingsPage() {
   function askAiForCurrentTab() {
     const promptByTab: Record<SettingsTab, string> = {
       storage:
-        "Saya sedang membuka tab Penyimpanan Riwayat di /pengaturan. Jelaskan dengan bahasa sederhana apa perbedaan 3 paket yang ada, periksa sisa ruang disk server saat ini, dan sarankan paket paling pas untuk kebutuhan laporan 3 bulan.",
+        "Saya sedang membuka tab Penyimpanan Riwayat di /pengaturan. Jelaskan singkat perbedaan 3 paket yang ada dan cek sisa ruang disk server saat ini, lalu tanyakan dulu kebutuhan serta rencana server saya sebelum menyarankan paket yang paling pas.",
       telegram:
-        "Saya sedang membuka tab Notifikasi Telegram di /pengaturan. Jelaskan secara sederhana langkah menghubungkan Bot Token dan ID Grup Telegram serta saran jenis kabar apa saja yang perlu diaktifkan.",
+        "Saya sedang membuka tab Notifikasi Telegram di /pengaturan. Jelaskan singkat langkah menghubungkan Bot Token dan ID Grup Telegram, lalu bantu saya menentukan jenis kabar apa saja yang cocok diaktifkan sesuai kebutuhan.",
       ports:
-        "Saya sedang membuka tab Pantauan IP per Port di /pengaturan. Jelaskan dengan bahasa sederhana maksud fitur ini, kenapa jalur ISP dikunci dan Wi-Fi tamu sebaiknya tidak dicentang, serta beri rekomendasi port saya saat ini.",
+        "Saya sedang membuka tab Pantauan IP per Port di /pengaturan. Jelaskan singkat maksud fitur ini, cek daftar port saya saat ini, lalu bantu saya menentukan port mana saja yang perlu dicentang sesuai kebutuhan.",
       archives:
-        "Saya sedang membuka tab Arsip & NAS di /pengaturan. Jelaskan dengan bahasa sederhana cara mengarsipkan data rentang tanggal ke NAS, kenapa aman menghapus data lama setelah verifikasi SHA-256, serta cara Merge/Mount kembali data arsip tanpa terhapus otomatis oleh retensi aktif.",
+        "Saya sedang membuka tab Arsip & NAS di /pengaturan. Jelaskan singkat dengan bahasa sederhana cara mengarsipkan data ke NAS, keamanan hapus data setelah verifikasi SHA-256, dan cara membuka kembali data arsip.",
     };
     openMonitoraAssistant({
       newSession: true,

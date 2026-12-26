@@ -197,7 +197,11 @@ def _params_from_config(
     row: NasStorageConfig,
     override: NasTestRequest | None = None,
 ) -> NasConnectionParams:
-    backend_type = override.backend_type if (override and override.backend_type is not None) else row.backend_type
+    backend_type = (
+        override.backend_type
+        if (override and override.backend_type is not None)
+        else row.backend_type
+    )
     host = override.host if (override and override.host is not None) else row.host
     port = override.port if (override and override.port is not None) else row.port
     share = (
@@ -205,7 +209,11 @@ def _params_from_config(
         if (override and override.share_or_bucket is not None)
         else row.share_or_bucket
     )
-    base_path = override.base_path if (override and override.base_path is not None) else row.base_path
+    base_path = (
+        override.base_path
+        if (override and override.base_path is not None)
+        else row.base_path
+    )
     username = override.username if (override and override.username is not None) else row.username
     password = (
         override.password
@@ -377,10 +385,14 @@ def preview_archive(db: Session, payload: ArchivePreviewRequest) -> ArchivePrevi
                 notices.append(
                     ArchivePreviewNotice(
                         level="warning",
-                        title=f"{straddling_count} blok metrik melintasi batas tanggal atau masih baru (< 26 jam)",
+                        title=(
+                            f"{straddling_count} blok metrik melintasi batas tanggal "
+                            "atau masih baru (< 26 jam)"
+                        ),
                         detail=(
                             "Blok tersebut tetap disalin penuh ke paket arsip agar data utuh, "
-                            "tetapi dipertahankan di Monitora agar rentang di luar pilihan tidak berlubang."
+                            "tetapi dipertahankan di Monitora agar rentang di luar pilihan "
+                            "tidak berlubang."
                         ),
                     )
                 )
@@ -405,8 +417,8 @@ def preview_archive(db: Session, payload: ArchivePreviewRequest) -> ArchivePrevi
                 level="info",
                 title="Koneksi NAS belum diaktifkan",
                 detail=(
-                    "Anda tetap dapat membuat paket arsip untuk diunduh manual (.tar.gz) melalui browser, "
-                    "lalu mengunggahnya kembali kapan saja."
+                    "Anda tetap dapat membuat paket arsip untuk diunduh manual (.tar.gz) "
+                    "melalui browser, lalu mengunggahnya kembali kapan saja."
                 ),
             )
         )
@@ -491,7 +503,9 @@ def _execute_range_archive_job(archive_id: int, target: str) -> None:
             inc_pg = row.include_postgres
             prune_req = row.prune_requested
             remote_name = row.remote_filename
-            _update_progress(db, archive_id, status="running", percent=10, stage="Menyiapkan data arsip")
+            _update_progress(
+                db, archive_id, status="running", percent=10, stage="Menyiapkan data arsip"
+            )
 
             warnings: list[str] = []
             export_block_ids: list[str] = []
@@ -503,7 +517,9 @@ def _execute_range_archive_job(archive_id: int, target: str) -> None:
             pause_wait = 5.5 if (prune_req and settings.app_env != "test") else 0.0
             with pause_thanos_compact(wait_seconds=pause_wait):
                 if inc_thanos:
-                    _update_progress(db, archive_id, percent=25, stage="Mengekspor blok metrik Thanos")
+                    _update_progress(
+                        db, archive_id, percent=25, stage="Mengekspor blok metrik Thanos"
+                    )
                     blocks = list_thanos_blocks(settings.minio_thanos_bucket)
                     plan = plan_thanos_blocks(blocks, start_dt, end_dt)
                     export_block_ids = [b.ulid for b in plan.export_blocks]
@@ -515,16 +531,21 @@ def _execute_range_archive_job(archive_id: int, target: str) -> None:
                     )
                     if plan.straddling_blocks:
                         warnings.append(
-                            f"{len(plan.straddling_blocks)} blok metrik melintasi batas tanggal/<26j sehingga tetap dipertahankan di Monitora."
+                            f"{len(plan.straddling_blocks)} blok metrik melintasi batas tanggal/"
+                            "<26j sehingga tetap dipertahankan di Monitora."
                         )
 
                 if inc_pg:
-                    _update_progress(db, archive_id, percent=45, stage="Mengekspor log event PostgreSQL")
+                    _update_progress(
+                        db, archive_id, percent=45, stage="Mengekspor log event PostgreSQL"
+                    )
                     pg_res = export_postgres_range(db, start_dt, end_dt, work_dir)
                     pg_counts = pg_res.counts
                     exported_pg_ids = pg_res.exported_ids
 
-                _update_progress(db, archive_id, percent=60, stage="Mengemas berkas arsip (.tar.gz)")
+                _update_progress(
+                    db, archive_id, percent=60, stage="Mengemas berkas arsip (.tar.gz)"
+                )
                 tar_path = _staging_file_path(remote_name)
                 manifest_input: dict[str, Any] = {
                     "archive_uid": archive_uid,
@@ -570,7 +591,10 @@ def _execute_range_archive_job(archive_id: int, target: str) -> None:
                 pruned_at: datetime | None = None
                 if prune_req:
                     _update_progress(
-                        db, archive_id, percent=92, stage="Membersihkan data lama yang sudah terverifikasi"
+                        db,
+                        archive_id,
+                        percent=92,
+                        stage="Membersihkan data lama yang sudah terverifikasi",
                     )
                     if inc_thanos and prunable_block_ids:
                         delete_blocks_from_bucket(
@@ -628,7 +652,11 @@ def _execute_snapshot_job(archive_id: int, target: str) -> None:
             inc_librenms = row.include_librenms
             remote_name = row.remote_filename
             _update_progress(
-                db, archive_id, status="running", percent=20, stage="Membuat dump PostgreSQL & konfigurasi"
+                db,
+                archive_id,
+                status="running",
+                percent=20,
+                stage="Membuat dump PostgreSQL & konfigurasi",
             )
             work_dir.mkdir(parents=True, exist_ok=True)
             warnings = build_full_snapshot_dir(work_dir, include_librenms=inc_librenms)
@@ -709,7 +737,9 @@ def _execute_mount_job(archive_id: int, username: str) -> None:
             archive_uid = row.archive_uid
             remote_name = row.remote_filename
             expected_sha = row.sha256
-            _update_progress(db, archive_id, status="running", percent=15, stage="Menyiapkan paket arsip")
+            _update_progress(
+                db, archive_id, status="running", percent=15, stage="Menyiapkan paket arsip"
+            )
 
             tar_path = _staging_file_path(remote_name)
             if not tar_path.is_file():
@@ -725,7 +755,9 @@ def _execute_mount_job(archive_id: int, username: str) -> None:
                     "Checksum SHA-256 paket arsip tidak cocok. Proses merge dibatalkan."
                 )
 
-            _update_progress(db, archive_id, percent=60, stage="Mengekstrak paket arsip secara aman")
+            _update_progress(
+                db, archive_id, percent=60, stage="Mengekstrak paket arsip secara aman"
+            )
             manifest = safe_extract_tar(tar_path, work_dir)
             block_ids = [str(b) for b in (manifest.get("thanos_block_ids") or [])]
 
@@ -781,7 +813,11 @@ def _execute_unmount_job(archive_id: int) -> None:
             archive_uid = row.archive_uid
             block_ids = _json_list(row.thanos_block_ids_json)
             _update_progress(
-                db, archive_id, status="running", percent=30, stage="Menghapus baris arsip dari PostgreSQL"
+                db,
+                archive_id,
+                status="running",
+                percent=30,
+                stage="Menghapus baris arsip dari PostgreSQL",
             )
             unmount_postgres_archive(db, archive_uid)
 
@@ -856,7 +892,8 @@ def create_range_archive(
         raise InvalidArgumentError("Pilih minimal satu jenis data (Thanos atau PostgreSQL).")
     if payload.prune_after_archive and not payload.confirm_prune:
         raise InvalidArgumentError(
-            "Centang konfirmasi penghapusan terlebih dahulu sebelum mengaktifkan opsi hapus data lama."
+            "Centang konfirmasi penghapusan terlebih dahulu sebelum mengaktifkan "
+            "opsi hapus data lama."
         )
     if payload.target == "nas":
         _require_nas_backend(db)
@@ -1048,7 +1085,10 @@ def scan_nas_archives(db: Session) -> NasScanResponse:
     return NasScanResponse(
         scanned_files=len(tar_names),
         added_count=added,
-        message=f"Pemindaian NAS selesai: {len(tar_names)} berkas diperiksa, {added} arsip baru ditambahkan.",
+        message=(
+            f"Pemindaian NAS selesai: {len(tar_names)} berkas diperiksa, "
+            f"{added} arsip baru ditambahkan."
+        ),
     )
 
 
@@ -1077,7 +1117,8 @@ def upload_archive_bundle(
                 total_written += len(chunk)
                 if total_written > max_bytes:
                     raise PayloadTooLargeError(
-                        f"Ukuran berkas melebihi batas maksimal {settings.archive_max_upload_mb} MB."
+                        "Ukuran berkas melebihi batas maksimal "
+                        f"{settings.archive_max_upload_mb} MB."
                     )
                 dst.write(chunk)
 
