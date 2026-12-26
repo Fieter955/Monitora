@@ -235,10 +235,23 @@ def _execute_specs(
     is_admin: bool = True,
     service_mode: bool = False,
 ) -> list[TelemetryPanelRead]:
+    now_unix = int(time.time())
+    max_res: str | None = (
+        "1h" if (now_unix - start > 14 * 86_400 or end < now_unix - 86_400) else None
+    )
     panels: list[TelemetryPanelRead] = []
     for spec in specs:
         raw_results = [
-            (target.prefix, prometheus_client.query_range(target.expr, start, end, step))
+            (
+                target.prefix,
+                (
+                    prometheus_client.query_range(
+                        target.expr, start, end, step, max_source_resolution=max_res
+                    )
+                    if max_res
+                    else prometheus_client.query_range(target.expr, start, end, step)
+                ),
+            )
             for target in spec.targets
         ]
         panels.append(

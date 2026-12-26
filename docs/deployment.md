@@ -137,7 +137,19 @@ Alert tetap terlihat di portal tanpa konfigurasi eksternal. Untuk mengaktifkan T
 
 ## Backup dan pemulihan
 
-Jalankan `scripts/backup.sh` melalui cron setelah membuat file executable. Script menyimpan dump PostgreSQL, data Prometheus, data Grafana, serta salinan environment ke folder `backups/`. Folder tersebut harus dipindahkan ke penyimpanan terenkripsi di luar server dan memiliki kebijakan retensi.
+### 1. Arsip & NAS melalui UI Admin (`/pengaturan` → tab **Arsip & NAS**)
+
+Monitora mendukung manajemen siklus hidup data historis langsung dari layar Admin:
+
+- **Koneksi NAS:** Mendukung **SMB/CIFS langsung via IP NAS** (tanpa perlu edit `/etc/fstab` di server Linux), **S3-Compatible** (TrueNAS/Synology/MinIO eksternal), atau **Folder Mount Server** (`NAS_MOUNT_HOST_PATH`). Kredensial disimpan terenkripsi AES-256-GCM.
+- **Mode Manual Browser:** Tanpa mengaktifkan NAS, Admin tetap dapat membuat paket `.tar.gz`, mengunduhnya ke komputer, lalu mengunggahnya kembali lewat tombol **Unggah Paket (.tar.gz)**.
+- **Arsip Selektif per Rentang Tanggal & Prune Aman:** Blok metrik Thanos (`minio/thanos`) dan log event PostgreSQL (`connectivity_outage_events`, `ip_activity_events`, `incident_records`) dikemas menjadi `.tar.gz` disertai checksum **SHA-256**. Opsi hapus data lama hanya dijalankan **setelah** berkas di NAS lolos verifikasi baca-balik SHA-256, sambil menjeda `thanos-compact` secara otomatis. Blok terbaru (`< 26 jam`) dan blok *straddling* (melintasi batas tanggal) selalu dipertahankan di Monitora.
+- **Merge / Mount Sementara & Unmount:** Arsip yang di-*mount* dipasang ke bucket terpisah **`thanos-archive`** yang dibaca **`thanos-store-archive`** (`--sync-block-duration=30s`) dan **tidak disentuh `thanos-compact`**, sehingga data lama tampil otomatis di `/telemetri` & `/laporan` tanpa terhapus ulang oleh retensi aktif. Baris PostgreSQL diberi penanda `restored_archive_uid` dan dikecualikan dari auto-prune. Klik **Lepas (Unmount)** kapan saja untuk mengembalikan ruang disk lokal.
+- **Snapshot Full Backup:** Menghasilkan paket pemulihan bencana berisi dump PostgreSQL 17, konfigurasi runtime Monitora, serta dump MariaDB + konfigurasi + RRD LibreNMS.
+
+### 2. Backup CLI via Cron (`scripts/backup.sh`)
+
+Jalankan `scripts/backup.sh` melalui cron setelah membuat file executable. Script menyimpan dump PostgreSQL, database LibreNMS, data Prometheus, data MinIO, data LibreNMS, serta salinan environment ke folder `backups/` (atau arahkan ke mount NAS dengan env `BACKUP_ROOT=/mnt/nas/monitora`).
 
 Prometheus menyarankan snapshot untuk backup konsisten; local storage tidak direplikasi otomatis: [Prometheus storage](https://prometheus.io/docs/prometheus/latest/storage/). Lakukan uji restore pada server staging secara berkala. Jangan menunggu insiden pertama untuk mengetahui bahwa backup tidak dapat dipulihkan.
 

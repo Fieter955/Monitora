@@ -256,17 +256,23 @@ class PrometheusClient:
         return data.get("result", []) if isinstance(data, dict) else []
 
     def query_range(
-        self, expression: str, start: int, end: int, step: int
+        self,
+        expression: str,
+        start: int,
+        end: int,
+        step: int,
+        *,
+        max_source_resolution: str | None = None,
     ) -> list[dict[str, Any]]:
-        data = self._get(
-            "/api/v1/query_range",
-            {
-                "query": expression,
-                "start": str(start),
-                "end": str(end),
-                "step": str(step),
-            },
-        )
+        params: dict[str, str] = {
+            "query": expression,
+            "start": str(start),
+            "end": str(end),
+            "step": str(step),
+        }
+        if max_source_resolution:
+            params["max_source_resolution"] = max_source_resolution
+        data = self._get("/api/v1/query_range", params)
         return data.get("result", []) if isinstance(data, dict) else []
 
     def close(self) -> None:

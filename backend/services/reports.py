@@ -96,14 +96,18 @@ def _resolve_window(
         p_end = now
         p_start = now - PERIOD_DELTAS[period]
 
-    days = max(1, int(math.ceil((p_end - p_start).total_seconds() / 86_400)))
-    prom_dur = f"{days}d" if period != "24h" else "24h"
-    if days > 180:
-        res_label, max_res = "1h", "1h"
-    elif days > 30:
-        res_label, max_res = "5m", "5m"
+    window_days = max(1, int(math.ceil((p_end - p_start).total_seconds() / 86_400)))
+    age_days = max(1, int(math.ceil((now - p_start).total_seconds() / 86_400)))
+    effective_days = max(window_days, age_days)
+    prom_dur = f"{window_days}d" if period != "24h" else "24h"
+    if effective_days > 180:
+        _res_label, max_res = "1h", "1h"
+    elif period == "custom" and effective_days > 14:
+        _res_label, max_res = "1h", "1h"
+    elif effective_days > 30:
+        _res_label, max_res = "5m", "5m"
     else:
-        res_label, max_res = "raw", None
+        _res_label, max_res = "raw", None
     return p_start, p_end, prom_dur, max_res if max_res else None
 
 

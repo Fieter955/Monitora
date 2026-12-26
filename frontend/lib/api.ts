@@ -47,6 +47,44 @@ export async function apiForm<T>(path: string, form: FormData): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+export function apiUploadWithProgress<T>(
+  path: string,
+  form: FormData,
+  onProgress?: (percent: number) => void,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/v1${path}`, true);
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+    xhr.onload = () => {
+      let payload: Record<string, unknown> = {};
+      try {
+        payload = JSON.parse(xhr.responseText || "{}");
+      } catch {
+        payload = {};
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(payload as T);
+      } else {
+        const msg =
+          typeof payload.detail === "string"
+            ? payload.detail
+            : typeof payload.message === "string"
+              ? payload.message
+              : "Berkas arsip tidak dapat diunggah";
+        reject(new ApiError(msg, xhr.status));
+      }
+    };
+    xhr.onerror = () => reject(new ApiError("Koneksi terputus saat mengunggah arsip.", 0));
+    xhr.send(form);
+  });
+}
+
 export function formatPercent(value: number | null): string {
   return value == null ? "—" : `${Math.round(value)}%`;
 }

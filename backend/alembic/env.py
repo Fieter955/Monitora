@@ -17,6 +17,7 @@ from models.alert_playbook import (  # noqa: F401
     AlertResolutionOption,
 )
 from models.alert_validation import AlertValidation  # noqa: F401
+from models.archive import DataArchive, NasStorageConfig  # noqa: F401
 from models.credential import CredentialProfile  # noqa: F401
 from models.device import Device  # noqa: F401
 from models.incident import IncidentRecord  # noqa: F401

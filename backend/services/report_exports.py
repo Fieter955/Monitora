@@ -258,7 +258,14 @@ def generate_ip_activity_report(
         IpActivityEventRead(
             id=ev.id,
             gateway_device_id=ev.gateway_device_id,
-            gateway_device_name=ev.gateway_device_name or dev_names.get(ev.gateway_device_id, ""),
+            gateway_device_name=(
+                ev.gateway_device_name
+                or (
+                    dev_names.get(ev.gateway_device_id, "")
+                    if ev.gateway_device_id is not None
+                    else ""
+                )
+            ),
             port_name=ev.port_name,
             downstream_device_name=ev.downstream_device_name,
             ip_address=ev.ip_address,

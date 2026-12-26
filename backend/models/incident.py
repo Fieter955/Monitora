@@ -59,3 +59,9 @@ class IncidentRecord(Base):
     telegram_resolved_notified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    restored_archive_uid: Mapped[str | None] = mapped_column(
+        String(80), nullable=True, index=True
+    )
+    archive_dedup_hash: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, index=True
+    )

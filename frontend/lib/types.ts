@@ -712,7 +712,7 @@ export interface DiscoveredIpEndpoint {
 
 export interface IpActivityEvent {
   id: number;
-  gateway_device_id: number;
+  gateway_device_id: number | null;
   gateway_device_name: string;
   port_name: string;
   downstream_device_name: string;
@@ -832,6 +832,114 @@ export interface IpTrackingPortItem {
   track_ip_changes: boolean;
   recommended_track: boolean;
   recommendation_reason: string;
+}
+
+export type NasBackendType = "smb" | "s3" | "local";
+export type ArchiveKind = "range_archive" | "full_snapshot";
+export type ArchiveTarget = "nas" | "local_download";
+export type ArchiveStatus = "queued" | "running" | "stored" | "mounted" | "failed";
+
+export interface NasConfig {
+  enabled: boolean;
+  backend_type: NasBackendType;
+  host: string;
+  port: number;
+  share_or_bucket: string;
+  base_path: string;
+  username: string;
+  password_configured: boolean;
+  use_tls: boolean;
+  last_tested_at: string | null;
+  last_test_ok: boolean | null;
+  last_test_message: string;
+  updated_by_username: string;
+  updated_at: string | null;
+}
+
+export interface NasTestResponse {
+  ok: boolean;
+  message: string;
+  free_gb: number | null;
+  tested_at: string;
+}
+
+export interface ArchivePreviewNotice {
+  level: "info" | "warning" | "danger";
+  title: string;
+  detail: string;
+}
+
+export interface ArchivePreviewResponse {
+  range_start: string;
+  range_end: string;
+  minio_reachable: boolean;
+  export_block_count: number;
+  prunable_block_count: number;
+  straddling_block_count: number;
+  estimated_export_mb: number;
+  estimated_freed_mb: number;
+  outage_count: number;
+  ip_event_count: number;
+  incident_count: number;
+  nas_configured: boolean;
+  nas_backend_type: string;
+  notices: ArchivePreviewNotice[];
+}
+
+export interface DataArchiveItem {
+  id: number;
+  archive_uid: string;
+  kind: ArchiveKind;
+  label: string;
+  range_start: string | null;
+  range_end: string | null;
+  include_thanos: boolean;
+  include_postgres: boolean;
+  include_librenms: boolean;
+  prune_requested: boolean;
+  pruned_at: string | null;
+  storage_location: string;
+  remote_filename: string;
+  size_bytes: number;
+  sha256: string;
+  thanos_block_count: number;
+  pruned_block_count: number;
+  postgres_counts: {
+    outages: number;
+    ip_events: number;
+    incidents: number;
+  };
+  warnings: string[];
+  status: ArchiveStatus;
+  progress_percent: number;
+  progress_stage: string;
+  error_message: string;
+  local_file_available: boolean;
+  mounted_at: string | null;
+  mounted_by_username: string;
+  created_by_username: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MountedArchiveSummaryItem {
+  id: number;
+  archive_uid: string;
+  label: string;
+  range_start: string | null;
+  range_end: string | null;
+  mounted_at: string | null;
+}
+
+export interface MountedArchiveSummaryResponse {
+  mounted_count: number;
+  archives: MountedArchiveSummaryItem[];
+}
+
+export interface NasScanResponse {
+  scanned_files: number;
+  added_count: number;
+  message: string;
 }
 
 export interface TelemetryDashboard {

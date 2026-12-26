@@ -18,8 +18,8 @@ class DiscoveredIpEndpoint(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    gateway_device_id: Mapped[int] = mapped_column(
-        ForeignKey("devices.id", ondelete="CASCADE"), index=True
+    gateway_device_id: Mapped[int | None] = mapped_column(
+        ForeignKey("devices.id", ondelete="SET NULL"), nullable=True, index=True
     )
     port_id: Mapped[int | None] = mapped_column(
         ForeignKey("network_ports.id", ondelete="SET NULL"), nullable=True, index=True
@@ -56,8 +56,8 @@ class IpActivityEvent(Base):
         nullable=True,
         index=True,
     )
-    gateway_device_id: Mapped[int] = mapped_column(
-        ForeignKey("devices.id", ondelete="CASCADE"), index=True
+    gateway_device_id: Mapped[int | None] = mapped_column(
+        ForeignKey("devices.id", ondelete="SET NULL"), nullable=True, index=True
     )
     gateway_device_name: Mapped[str] = mapped_column(String(160), default="")
     port_name: Mapped[str] = mapped_column(String(160), default="")
@@ -72,6 +72,12 @@ class IpActivityEvent(Base):
     )
     offline_duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     detail: Mapped[str] = mapped_column(String(255), default="")
+    restored_archive_uid: Mapped[str | None] = mapped_column(
+        String(80), nullable=True, index=True
+    )
+    archive_dedup_hash: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, index=True
+    )
 
 
 class ConnectivityOutageEvent(Base):
@@ -94,3 +100,9 @@ class ConnectivityOutageEvent(Base):
     )
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    restored_archive_uid: Mapped[str | None] = mapped_column(
+        String(80), nullable=True, index=True
+    )
+    archive_dedup_hash: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, index=True
+    )

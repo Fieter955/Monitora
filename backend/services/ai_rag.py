@@ -43,6 +43,7 @@ from services.ai_telemetry_tools import AgentTurnCollector, build_telemetry_tool
 
 _ALLOWED_EXTENSIONS = {"pdf", "docx", "txt", "md"}
 _BUILTIN_KB_PATH = Path(__file__).resolve().parent.parent / "ai" / "knowledge" / "monitora_features.md"
+_BUILTIN_KB_TITLE = "Panduan Fitur Aplikasi Monitora"
 logger = logging.getLogger(__name__)
 
 
@@ -117,7 +118,7 @@ def _get_owned_session(db: Session, session_id: int, user_id: int) -> ChatSessio
 
 
 async def sync_builtin_knowledge(db: Session, force: bool = False) -> RagDocumentResponse:
-    """Mengindeks dokumen fitur bawaan Monitora (Apa, Gimana, Kenapa) ke pgvector."""
+    """Mengindeks dokumen panduan fitur bawaan Monitora ke pgvector."""
     if not _BUILTIN_KB_PATH.exists():
         raise NotFoundError("Berkas basis pengetahuan fitur Monitora tidak ditemukan.")
 
@@ -128,7 +129,13 @@ async def sync_builtin_knowledge(db: Session, force: bool = False) -> RagDocumen
         select(RagDocument).where(RagDocument.source_type == "builtin")
     ).scalar_one_or_none()
 
-    if existing and existing.content_hash == content_hash and existing.chunk_count > 0 and not force:
+    if (
+        existing
+        and existing.content_hash == content_hash
+        and existing.chunk_count > 0
+        and existing.filename == _BUILTIN_KB_TITLE
+        and not force
+    ):
         return _to_doc_response(existing)
 
     chunks = await run_chunking_async(_BUILTIN_KB_PATH.name, raw_bytes)
@@ -136,7 +143,7 @@ async def sync_builtin_knowledge(db: Session, force: bool = False) -> RagDocumen
 
     if existing is None:
         existing = RagDocument(
-            filename="Panduan Fitur Monitora (Apa, Gimana, Kenapa)",
+            filename=_BUILTIN_KB_TITLE,
             source_type="builtin",
             file_ext="md",
             chunk_count=len(chunks),
@@ -145,6 +152,7 @@ async def sync_builtin_knowledge(db: Session, force: bool = False) -> RagDocumen
         db.add(existing)
         db.flush()
     else:
+        existing.filename = _BUILTIN_KB_TITLE
         existing.chunk_count = len(chunks)
         existing.content_hash = content_hash
         existing.updated_at = _utcnow()
@@ -237,7 +245,11 @@ async def ask_assistant(
         await sync_builtin_knowledge(db)
     elif _BUILTIN_KB_PATH.exists():
         expected_hash = hashlib.sha256(_BUILTIN_KB_PATH.read_bytes()).hexdigest()
-        if existing_builtin.content_hash != expected_hash or existing_builtin.chunk_count <= 0:
+        if (
+            existing_builtin.content_hash != expected_hash
+            or existing_builtin.chunk_count <= 0
+            or existing_builtin.filename != _BUILTIN_KB_TITLE
+        ):
             try:
                 await sync_builtin_knowledge(db)
             except Exception as exc:

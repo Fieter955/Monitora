@@ -3,12 +3,13 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from ai.chunker import split_document_by_subheadings
+from ai.prompts import SYSTEM_PROMPT
 from db.session import SessionLocal
 from schemas.monitoring import AlertRead
 from services.ai_live_context import build_live_monitora_context
 
 
-def test_builtin_knowledge_chunks_follow_apa_gimana_kenapa():
+def test_builtin_knowledge_chunks_are_natural_and_concise():
     kb_path = Path(__file__).resolve().parent.parent / "ai" / "knowledge" / "monitora_features.md"
     raw = kb_path.read_bytes()
     text = raw.decode("utf-8")
@@ -16,13 +17,22 @@ def test_builtin_knowledge_chunks_follow_apa_gimana_kenapa():
     assert "/topologi" not in text
     assert "Jalur Koneksi" not in text
     assert "Asisten AI Agentic" in text
+    assert "Piter" in text
 
     chunks = split_document_by_subheadings(kb_path.name, raw)
     assert len(chunks) >= 9
     joined = "\n".join(str(c["content"]) for c in chunks)
-    assert "**Apa:**" in joined
-    assert "**Gimana:**" in joined
-    assert "**Kenapa:**" in joined
+    assert "**Apa:**" not in joined
+    assert "**Gimana:**" not in joined
+    assert "**Kenapa:**" not in joined
+
+
+def test_system_prompt_piter_identity_and_concise_natural_rules():
+    assert "Piter" in SYSTEM_PROMPT
+    assert "aplikasi Monitora" in SYSTEM_PROMPT
+    assert "mencakup **Apa**, **Gimana**, dan **Kenapa**" not in SYSTEM_PROMPT
+    assert "HANYA ketika pengguna bertanya" in SYSTEM_PROMPT
+    assert "2–4 kalimat singkat" in SYSTEM_PROMPT
 
 
 def test_ai_endpoints_require_admin(viewer_client):
@@ -115,4 +125,7 @@ def test_admin_can_ask_assistant_and_persist_session(admin_client):
 
         docs_res = admin_client.get("/api/v1/ai/documents")
         assert docs_res.status_code == 200
-        assert any(d["source_type"] == "builtin" for d in docs_res.json())
+        builtin_docs = [d for d in docs_res.json() if d["source_type"] == "builtin"]
+        assert len(builtin_docs) == 1
+        assert builtin_docs[0]["filename"] == "Panduan Fitur Aplikasi Monitora"
+        assert "Apa, Gimana, Kenapa" not in builtin_docs[0]["filename"]

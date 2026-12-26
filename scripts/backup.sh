@@ -2,7 +2,8 @@
 set -eu
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-backup_dir="$project_dir/backups/$(date -u +%Y%m%dT%H%M%SZ)"
+backup_root="${BACKUP_ROOT:-$project_dir/backups}"
+backup_dir="$backup_root/$(date -u +%Y%m%dT%H%M%SZ)"
 
 mkdir -p "$backup_dir"
 cd "$project_dir"

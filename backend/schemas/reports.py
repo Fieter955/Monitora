@@ -131,7 +131,7 @@ class DiscoveredIpEndpointRead(BaseModel):
 
 class IpActivityEventRead(BaseModel):
     id: int
-    gateway_device_id: int
+    gateway_device_id: int | None = None
     gateway_device_name: str
     port_name: str = ""
     downstream_device_name: str = ""

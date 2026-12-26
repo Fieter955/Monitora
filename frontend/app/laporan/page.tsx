@@ -1,6 +1,7 @@
 "use client";
 
 import {useCallback, useEffect, useMemo, useState} from "react";
+import Link from "next/link";
 import {PageHeader} from "@/components/app-shell";
 import {Icon} from "@/components/icons";
 import {EmptyState} from "@/components/status";
@@ -32,6 +33,7 @@ import type {
   ConnectionReportResponse,
   IpActivityReportResponse,
   IpScanTriggerResponse,
+  MountedArchiveSummaryResponse,
   OutageReportRow,
   ReportPeriod,
   ReportSummary,
@@ -151,6 +153,24 @@ export default function ReportsPage() {
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [mountedArchives, setMountedArchives] = useState<MountedArchiveSummaryResponse | null>(
+    null,
+  );
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const p = params.get("period");
+    const s = params.get("start");
+    const e = params.get("end");
+    if (p === "24h" || p === "7d" || p === "30d" || p === "90d" || p === "custom") {
+      setPeriod(p);
+    }
+    if (s && /^\d{4}-\d{2}-\d{2}$/.test(s)) setStartDate(s);
+    if (e && /^\d{4}-\d{2}-\d{2}$/.test(e)) setEndDate(e);
+    void api<MountedArchiveSummaryResponse>("/archives/mounted-summary")
+      .then(setMountedArchives)
+      .catch(() => null);
+  }, []);
 
   const today = new Intl.DateTimeFormat("id-ID", {dateStyle: "long"}).format(new Date());
   const isAdmin = user?.role === "admin";
@@ -313,6 +333,25 @@ export default function ReportsPage() {
 
       {error && <Notice tone="danger" mark="!" role="alert" title="Gagal memuat laporan" description={error} />}
       {message && <Notice tone="info" mark="✓" role="status" title="Berhasil" description={message} />}
+      {mountedArchives && mountedArchives.mounted_count > 0 && (
+        <Notice
+          tone="info"
+          mark="i"
+          role="status"
+          title={`${mountedArchives.mounted_count} arsip historis NAS sedang aktif (di-mount)`}
+          description={
+            <>
+              Data arsip tergabung otomatis ke laporan ini:{" "}
+              {mountedArchives.archives.map((a) => a.label).join(", ")}.{" "}
+              {isAdmin && (
+                <Link href="/pengaturan?tab=archives" className="underline font-medium">
+                  Kelola atau lepas di Pengaturan
+                </Link>
+              )}
+            </>
+          }
+        />
+      )}
 
       {tab === "sla" && (
         <>

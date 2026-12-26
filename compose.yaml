@@ -59,6 +59,21 @@ services:
       THANOS_RETENTION_RAW: ${THANOS_RETENTION_RAW:-30d}
       THANOS_RETENTION_5M: ${THANOS_RETENTION_5M:-180d}
       THANOS_RETENTION_1H: ${THANOS_RETENTION_1H:-3y}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-thanos}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      MINIO_THANOS_BUCKET: ${MINIO_THANOS_BUCKET:-thanos}
+      MINIO_ARCHIVE_BUCKET: ${MINIO_ARCHIVE_BUCKET:-thanos-archive}
+      ARCHIVE_STAGING_DIR: /var/lib/monitora/archive-staging
+      ARCHIVE_LOCAL_MOUNT_DIR: /var/lib/monitora/nas-mount
+      ARCHIVE_MAX_UPLOAD_MB: ${ARCHIVE_MAX_UPLOAD_MB:-4096}
+      LIBRENMS_DB_HOST: librenms-db
+      LIBRENMS_DB_PORT: 3306
+      LIBRENMS_DB_NAME: librenms
+      LIBRENMS_DB_USER: librenms
+      LIBRENMS_DB_PASSWORD: ${LIBRENMS_DB_PASSWORD:-}
+      LIBRENMS_RRD_DIR: /var/lib/monitora/librenms-rrd
+      LIBRENMS_DATA_DIR: /var/lib/monitora/librenms-data
       BLACKBOX_EXPORTER_URL: ${BLACKBOX_EXPORTER_URL:-http://blackbox-exporter:9115}
       SNMP_EXPORTER_URL: ${SNMP_EXPORTER_URL:-http://snmp-exporter:9116}
       MONITORA_SERVER_IP: ${MONITORA_SERVER_IP:-}
@@ -81,6 +96,10 @@ services:
       AI_TELEGRAM_COOLDOWN_MINUTES: ${AI_TELEGRAM_COOLDOWN_MINUTES:-15}
     volumes:
       - monitora_runtime_config:/var/lib/monitora/runtime
+      - monitora_archive_staging:/var/lib/monitora/archive-staging
+      - librenms_rrd_data:/var/lib/monitora/librenms-rrd:ro
+      - librenms_data:/var/lib/monitora/librenms-data:ro
+      - ${NAS_MOUNT_HOST_PATH:-./backups/nas-local}:/var/lib/monitora/nas-mount
       - ./infra/prometheus/prometheus.yml:/etc/monitora-templates/prometheus.yml:ro
     expose: ["8000"]
     depends_on:
@@ -113,6 +132,21 @@ services:
       THANOS_RETENTION_RAW: ${THANOS_RETENTION_RAW:-30d}
       THANOS_RETENTION_5M: ${THANOS_RETENTION_5M:-180d}
       THANOS_RETENTION_1H: ${THANOS_RETENTION_1H:-3y}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-thanos}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      MINIO_THANOS_BUCKET: ${MINIO_THANOS_BUCKET:-thanos}
+      MINIO_ARCHIVE_BUCKET: ${MINIO_ARCHIVE_BUCKET:-thanos-archive}
+      ARCHIVE_STAGING_DIR: /var/lib/monitora/archive-staging
+      ARCHIVE_LOCAL_MOUNT_DIR: /var/lib/monitora/nas-mount
+      ARCHIVE_MAX_UPLOAD_MB: ${ARCHIVE_MAX_UPLOAD_MB:-4096}
+      LIBRENMS_DB_HOST: librenms-db
+      LIBRENMS_DB_PORT: 3306
+      LIBRENMS_DB_NAME: librenms
+      LIBRENMS_DB_USER: librenms
+      LIBRENMS_DB_PASSWORD: ${LIBRENMS_DB_PASSWORD:-}
+      LIBRENMS_RRD_DIR: /var/lib/monitora/librenms-rrd
+      LIBRENMS_DATA_DIR: /var/lib/monitora/librenms-data
       BLACKBOX_EXPORTER_URL: ${BLACKBOX_EXPORTER_URL:-http://blackbox-exporter:9115}
       SNMP_EXPORTER_URL: ${SNMP_EXPORTER_URL:-http://snmp-exporter:9116}
       MONITORA_SERVER_IP: ${MONITORA_SERVER_IP:-}
@@ -165,11 +199,26 @@ services:
       THANOS_RETENTION_RAW: ${THANOS_RETENTION_RAW:-30d}
       THANOS_RETENTION_5M: ${THANOS_RETENTION_5M:-180d}
       THANOS_RETENTION_1H: ${THANOS_RETENTION_1H:-3y}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-thanos}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      MINIO_THANOS_BUCKET: ${MINIO_THANOS_BUCKET:-thanos}
+      MINIO_ARCHIVE_BUCKET: ${MINIO_ARCHIVE_BUCKET:-thanos-archive}
+      ARCHIVE_STAGING_DIR: /var/lib/monitora/archive-staging
+      ARCHIVE_LOCAL_MOUNT_DIR: /var/lib/monitora/nas-mount
+      ARCHIVE_MAX_UPLOAD_MB: ${ARCHIVE_MAX_UPLOAD_MB:-4096}
+      LIBRENMS_DB_HOST: librenms-db
+      LIBRENMS_DB_PORT: 3306
+      LIBRENMS_DB_NAME: librenms
+      LIBRENMS_DB_USER: librenms
+      LIBRENMS_DB_PASSWORD: ${LIBRENMS_DB_PASSWORD:-}
+      LIBRENMS_RRD_DIR: /var/lib/monitora/librenms-rrd
+      LIBRENMS_DATA_DIR: /var/lib/monitora/librenms-data
     command:
       - /bin/sh
       - -ec
       - |
-        mkdir -p /runtime
+        mkdir -p /runtime /archive-staging
         if [ ! -f /runtime/prometheus.yml ]; then
           cp /template/prometheus.yml /runtime/prometheus.yml
         fi
@@ -178,10 +227,12 @@ services:
             "$$THANOS_RETENTION_RAW" "$$THANOS_RETENTION_5M" "$$THANOS_RETENTION_1H" \
             > /runtime/thanos-retention.env
         fi
+        find /runtime -maxdepth 1 -name thanos-compact.pause -mmin +30 -delete 2>/dev/null || true
         chmod 644 /runtime/prometheus.yml /runtime/thanos-retention.env
-        chmod 777 /runtime
+        chmod 777 /runtime /archive-staging
     volumes:
       - monitora_runtime_config:/runtime
+      - monitora_archive_staging:/archive-staging
       - ./infra/prometheus/prometheus.yml:/template/prometheus.yml:ro
     network_mode: none
 
@@ -254,6 +305,7 @@ services:
           sleep 2
         done
         "$$MC" mb --ignore-existing minio/thanos
+        "$$MC" mb --ignore-existing minio/thanos-archive
         exit 0
     depends_on:
       minio:
@@ -263,10 +315,11 @@ services:
   thanos-init:
     image: alpine:3.22
     restart: "no"
-    command: ["sh", "-c", "chown -R 1001:1001 /var/thanos/store /var/thanos/compact"]
+    command: ["sh", "-c", "chown -R 1001:1001 /var/thanos/store /var/thanos/compact /var/thanos/store-archive"]
     volumes:
       - thanos_store_data:/var/thanos/store
       - thanos_compact_data:/var/thanos/compact
+      - thanos_store_archive_data:/var/thanos/store-archive
     network_mode: none
 
   thanos-sidecar:
@@ -303,6 +356,7 @@ services:
       - store
       - --data-dir=/var/thanos/store
       - --objstore.config-file=/etc/thanos/thanos.yaml
+      - --sync-block-duration=1m
       - --http-address=0.0.0.0:10902
       - --grpc-address=0.0.0.0:10901
     environment:
@@ -321,6 +375,32 @@ services:
         condition: service_completed_successfully
     networks: [internal]
 
+  thanos-store-archive:
+    image: quay.io/thanos/thanos:v0.37.2
+    restart: unless-stopped
+    command:
+      - store
+      - --data-dir=/var/thanos/store-archive
+      - --objstore.config-file=/etc/thanos/thanos-archive.yaml
+      - --sync-block-duration=30s
+      - --http-address=0.0.0.0:10902
+      - --grpc-address=0.0.0.0:10901
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-thanos}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-thanos}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - thanos_store_archive_data:/var/thanos/store-archive
+      - ./infra/thanos/thanos-archive.yaml:/etc/thanos/thanos-archive.yaml:ro
+    expose: ["10901", "10902"]
+    depends_on:
+      thanos-init:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+    networks: [internal]
+
   thanos-query:
     image: quay.io/thanos/thanos:v0.37.2
     restart: unless-stopped
@@ -330,6 +410,7 @@ services:
       - --grpc-address=0.0.0.0:10901
       - --endpoint=thanos-sidecar:10901
       - --endpoint=thanos-store:10901
+      - --endpoint=thanos-store-archive:10901
       - --query.replica-label=replica
       - --query.auto-downsampling
     expose: ["9090", "10901"]
@@ -337,6 +418,8 @@ services:
       thanos-sidecar:
         condition: service_started
       thanos-store:
+        condition: service_started
+      thanos-store-archive:
         condition: service_started
     networks: [internal, monitoring]
 
@@ -348,6 +431,10 @@ services:
       - -ec
       - |
         RUNTIME_ENV=/etc/monitora-runtime/thanos-retention.env
+        is_paused() {
+          [ -f /etc/monitora-runtime/thanos-compact.pause ] && \
+            find /etc/monitora-runtime -maxdepth 1 -name thanos-compact.pause -mmin -30 2>/dev/null | grep -q .
+        }
         read_hash() {
           if [ -f "$$RUNTIME_ENV" ]; then
             sha256sum "$$RUNTIME_ENV" | awk '{print $$1}'
@@ -369,6 +456,10 @@ services:
         PID=""
         trap 'if [ -n "$$PID" ]; then kill -TERM "$$PID" 2>/dev/null || true; wait "$$PID" 2>/dev/null || true; fi; exit 0' TERM INT
         while :; do
+          if is_paused; then
+            sleep 2
+            continue
+          fi
           load_retention
           CUR_HASH="$$(read_hash)"
           /bin/thanos compact \
@@ -383,7 +474,7 @@ services:
           while kill -0 "$$PID" 2>/dev/null; do
             sleep 5
             NEXT_HASH="$$(read_hash)"
-            if [ "$$NEXT_HASH" != "$$CUR_HASH" ]; then
+            if is_paused || [ "$$NEXT_HASH" != "$$CUR_HASH" ]; then
               kill -TERM "$$PID" 2>/dev/null || true
               wait "$$PID" 2>/dev/null || true
               PID=""
@@ -403,6 +494,21 @@ services:
       THANOS_RETENTION_RAW: ${THANOS_RETENTION_RAW:-30d}
       THANOS_RETENTION_5M: ${THANOS_RETENTION_5M:-180d}
       THANOS_RETENTION_1H: ${THANOS_RETENTION_1H:-3y}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-thanos}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      MINIO_THANOS_BUCKET: ${MINIO_THANOS_BUCKET:-thanos}
+      MINIO_ARCHIVE_BUCKET: ${MINIO_ARCHIVE_BUCKET:-thanos-archive}
+      ARCHIVE_STAGING_DIR: /var/lib/monitora/archive-staging
+      ARCHIVE_LOCAL_MOUNT_DIR: /var/lib/monitora/nas-mount
+      ARCHIVE_MAX_UPLOAD_MB: ${ARCHIVE_MAX_UPLOAD_MB:-4096}
+      LIBRENMS_DB_HOST: librenms-db
+      LIBRENMS_DB_PORT: 3306
+      LIBRENMS_DB_NAME: librenms
+      LIBRENMS_DB_USER: librenms
+      LIBRENMS_DB_PASSWORD: ${LIBRENMS_DB_PASSWORD:-}
+      LIBRENMS_RRD_DIR: /var/lib/monitora/librenms-rrd
+      LIBRENMS_DATA_DIR: /var/lib/monitora/librenms-data
     volumes:
       - thanos_compact_data:/var/thanos/compact
       - ./infra/thanos/thanos.yaml:/etc/thanos/thanos.yaml:ro
@@ -626,10 +732,12 @@ networks:
 volumes:
   postgres_data:
   monitora_runtime_config:
+  monitora_archive_staging:
   prometheus_data:
   alertmanager_data:
   minio_data:
   thanos_store_data:
+  thanos_store_archive_data:
   thanos_compact_data:
   librenms_db_data:
   librenms_rrd_data:

@@ -476,12 +476,20 @@ def prune_old_db_events(db: Session, *, now: datetime | None = None) -> None:
     if setting is None or setting.db_event_retention_days <= 0:
         return
     cutoff = (now or utcnow()) - timedelta(days=setting.db_event_retention_days)
-    db.execute(delete(IpActivityEvent).where(IpActivityEvent.occurred_at < cutoff))
+    db.execute(
+        delete(IpActivityEvent).where(
+            IpActivityEvent.occurred_at < cutoff,
+            IpActivityEvent.restored_archive_uid.is_(None),
+        ),
+        execution_options={"synchronize_session": False},
+    )
     db.execute(
         delete(ConnectivityOutageEvent).where(
             ConnectivityOutageEvent.status == "resolved",
             ConnectivityOutageEvent.resolved_at.is_not(None),
             ConnectivityOutageEvent.resolved_at < cutoff,
-        )
+            ConnectivityOutageEvent.restored_archive_uid.is_(None),
+        ),
+        execution_options={"synchronize_session": False},
     )
     db.flush()

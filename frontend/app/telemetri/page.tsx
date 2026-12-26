@@ -1,6 +1,7 @@
 "use client";
 
 import {Suspense, useEffect, useMemo, useState} from "react";
+import Link from "next/link";
 import {useRouter, useSearchParams} from "next/navigation";
 import {PageHeader} from "@/components/app-shell";
 import {UPlotChart} from "@/components/charts/uplot-chart";
@@ -26,6 +27,7 @@ import {useMonitoraDataRefresh} from "@/lib/events";
 import {FULL_WIDTH_PANELS, RANGE_OPTIONS, parseRange} from "@/lib/telemetry-ui";
 import type {
   Device,
+  MountedArchiveSummaryResponse,
   TelemetryPanel,
   TelemetryRangeKey,
   TelemetrySeries,
@@ -354,14 +356,32 @@ function TelemetryContent() {
   const [customEndDate, setCustomEndDate] = useState<string>(() =>
     new Date().toISOString().slice(0, 10),
   );
+  const [mountedArchives, setMountedArchives] = useState<MountedArchiveSummaryResponse | null>(
+    null,
+  );
+
+  const urlStartParam = searchParams.get("start");
+  const urlEndParam = searchParams.get("end");
 
   useEffect(() => {
-    void Promise.all([api<Device[]>("/devices"), api<User>("/auth/me")]).then(
-      ([deviceData, currentUser]) => {
-        setDevices(deviceData);
-        setUser(currentUser);
-      },
-    );
+    if (urlStartParam && /^\d{4}-\d{2}-\d{2}$/.test(urlStartParam)) {
+      setCustomStartDate(urlStartParam);
+    }
+    if (urlEndParam && /^\d{4}-\d{2}-\d{2}$/.test(urlEndParam)) {
+      setCustomEndDate(urlEndParam);
+    }
+  }, [urlEndParam, urlStartParam]);
+
+  useEffect(() => {
+    void Promise.all([
+      api<Device[]>("/devices"),
+      api<User>("/auth/me"),
+      api<MountedArchiveSummaryResponse>("/archives/mounted-summary").catch(() => null),
+    ]).then(([deviceData, currentUser, mountedData]) => {
+      setDevices(deviceData);
+      setUser(currentUser);
+      setMountedArchives(mountedData);
+    });
   }, []);
 
   useMonitoraDataRefresh(() => {
@@ -665,6 +685,25 @@ function TelemetryContent() {
           </>
         }
       />
+
+      {mountedArchives && mountedArchives.mounted_count > 0 && (
+        <Notice
+          tone="info"
+          mark="i"
+          role="status"
+          title={`${mountedArchives.mounted_count} arsip historis NAS sedang aktif (di-mount)`}
+          description={
+            <>
+              Data arsip tergabung otomatis ke grafik:{" "}
+              {mountedArchives.archives.map((a) => a.label).join(", ")}.{" "}
+              <Link href="/pengaturan?tab=archives" className="underline font-medium">
+                Kelola atau lepas di Pengaturan
+              </Link>
+              .
+            </>
+          }
+        />
+      )}
 
       <section
         className="mb-5 flex flex-wrap items-center justify-between gap-3"

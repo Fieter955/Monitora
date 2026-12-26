@@ -10,6 +10,7 @@ from api.routes import (
     ai_ops,
     ai_rag,
     alert_playbooks,
+    archives,
     auth,
     devices,
     locations,
@@ -36,6 +37,8 @@ from core.exceptions import (
     UnprocessableEntityError,
     UnsupportedMediaTypeError,
 )
+from db.session import SessionLocal
+from services.archive_manager import recover_interrupted_archive_jobs
 from services.prometheus import prometheus_client
 
 REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -43,6 +46,11 @@ REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    try:
+        with SessionLocal() as db:
+            recover_interrupted_archive_jobs(db)
+    except Exception:
+        pass
     try:
         yield
     finally:
@@ -117,6 +125,7 @@ app.include_router(alert_playbooks.router, prefix=api_prefix)
 app.include_router(ai_rag.router, prefix=api_prefix)
 app.include_router(ai_ops.router, prefix=api_prefix)
 app.include_router(reports.router, prefix=api_prefix)
+app.include_router(archives.router, prefix=api_prefix)
 app.include_router(system.router, prefix=api_prefix)
 app.include_router(users.router, prefix=api_prefix)
 

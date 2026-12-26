@@ -3,6 +3,7 @@
 import {FormEvent, useCallback, useEffect, useMemo, useState} from "react";
 import {PageHeader} from "@/components/app-shell";
 import {Icon} from "@/components/icons";
+import {NasArchiveTab} from "@/components/settings/nas-archive-tab";
 import {EmptyState} from "@/components/status";
 import {
   Notice,
@@ -31,7 +32,7 @@ import type {
   User,
 } from "@/lib/types";
 
-type SettingsTab = "storage" | "telegram" | "ports";
+type SettingsTab = "storage" | "telegram" | "ports" | "archives";
 type ScrapeIntervalOption = 15 | 30 | 60 | 120 | 300;
 
 interface StoragePreset {
@@ -302,6 +303,19 @@ export default function SettingsPage() {
     return () => window.clearTimeout(t);
   }, [loadAll]);
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get("tab");
+    if (
+      tabParam === "storage" ||
+      tabParam === "telegram" ||
+      tabParam === "ports" ||
+      tabParam === "archives"
+    ) {
+      setActiveTab(tabParam);
+    }
+  }, []);
+
   useMonitoraDataRefresh(() => {
     void loadAll();
   });
@@ -516,6 +530,8 @@ export default function SettingsPage() {
         "Saya sedang membuka tab Notifikasi Telegram di /pengaturan. Jelaskan secara sederhana langkah menghubungkan Bot Token dan ID Grup Telegram serta saran jenis kabar apa saja yang perlu diaktifkan.",
       ports:
         "Saya sedang membuka tab Pantauan IP per Port di /pengaturan. Jelaskan dengan bahasa sederhana maksud fitur ini, kenapa jalur ISP dikunci dan Wi-Fi tamu sebaiknya tidak dicentang, serta beri rekomendasi port saya saat ini.",
+      archives:
+        "Saya sedang membuka tab Arsip & NAS di /pengaturan. Jelaskan dengan bahasa sederhana cara mengarsipkan data rentang tanggal ke NAS, kenapa aman menghapus data lama setelah verifikasi SHA-256, serta cara Merge/Mount kembali data arsip tanpa terhapus otomatis oleh retensi aktif.",
     };
     openMonitoraAssistant({
       newSession: true,
@@ -625,9 +641,20 @@ export default function SettingsPage() {
             </span>
           )}
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "archives"}
+          onClick={() => setActiveTab("archives")}
+          className={tabItemClasses(activeTab === "archives")}
+        >
+          Arsip &amp; NAS
+        </button>
       </div>
 
-      {loading && !settings ? (
+      {activeTab === "archives" ? (
+        <NasArchiveTab />
+      ) : loading && !settings ? (
         <section className={panelClasses}>
           <div className="p-8 text-center text-ink-600">Memuat pengaturan sistem…</div>
         </section>
