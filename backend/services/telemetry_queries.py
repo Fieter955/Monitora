@@ -23,7 +23,7 @@ LINUX_MOUNT_EXCLUDE = (
     "var/lib/containers/storage/.+|parent-distro|run/desktop|usr/lib/wsl|"
     'mnt/docker-desktop-disk|mnt/host/wsl[^/]*|mnt/wslg?|boot|etc/(hosts|hostname|resolv[.]conf)|snap)(/.*)?$"'
 )
-NON_LOOPBACK_IF = 'device!~"lo|veth.*"'
+NON_LOOPBACK_IF = 'device!~"lo|veth.*|docker.*|br-.*|virbr.*|tap.*|fwbr.*|fwpr.*|fwln.*|vnet.*|cni.*|flannel.*|cali.*"'
 IDLE_MODE = 'mode="idle"'
 
 
@@ -263,11 +263,11 @@ def _linux_specs(rate_window: str, device: Device | None) -> list[PanelQuerySpec
     )
     rx_expr = (
         "sum by(instance, device_name) "
-        f'(rate(node_network_receive_bytes_total{{{base},device!~"lo|veth.*"}}[{rate_window}]))'
+        f"(rate(node_network_receive_bytes_total{{{base},{NON_LOOPBACK_IF}}}[{rate_window}]))"
     )
     tx_expr = (
         "sum by(instance, device_name) "
-        f'(rate(node_network_transmit_bytes_total{{{base},device!~"lo|veth.*"}}[{rate_window}]))'
+        f"(rate(node_network_transmit_bytes_total{{{base},{NON_LOOPBACK_IF}}}[{rate_window}]))"
     )
     uptime_expr = f"node_time_seconds{{{base}}} - node_boot_time_seconds{{{base}}}"
     return [

@@ -586,6 +586,13 @@ def _resolve_monitoring_target(values: dict) -> None:
     values["prometheus_target"] = normalize_device_exporter_target(raw_target, kind, job)
 
 
+def _attach_device_occupancy(device: Device, db: Session) -> Device:
+    slots = build_port_occupancy_map(db, [device]).get(device.id, [])
+    device.port_occupancy = slots  # type: ignore[attr-defined]
+    device.active_port_count = count_active_slots(slots)  # type: ignore[attr-defined]
+    return device
+
+
 def create_device(payload: DeviceCreate, db: Session) -> Device:
     values = payload.model_dump(mode="json", exclude={"credential"})
     _resolve_monitoring_target(values)
@@ -608,7 +615,7 @@ def create_device(payload: DeviceCreate, db: Session) -> Device:
             "Label aset sudah digunakan"
         ) from exc
     db.refresh(device)
-    return device
+    return _attach_device_occupancy(device, db)
 
 
 def get_device_or_404(device_id: int, db: Session) -> Device:
@@ -623,10 +630,7 @@ def get_device_for_user(
 ) -> Device | DeviceRead:
     device = get_device_or_404(device_id, db)
     if is_admin:
-        slots = build_port_occupancy_map(db, [device]).get(device.id, [])
-        device.port_occupancy = slots  # type: ignore[attr-defined]
-        device.active_port_count = count_active_slots(slots)  # type: ignore[attr-defined]
-        return device
+        return _attach_device_occupancy(device, db)
     if device.kind not in SERVICE_KINDS:
         raise ForbiddenError("Detail perangkat infrastruktur hanya untuk administrator")
     return redact_device_for_viewer(device)
@@ -833,7 +837,7 @@ def update_device(device_id: int, payload: DeviceUpdate, db: Session) -> Device:
             "Label aset sudah digunakan"
         ) from exc
     db.refresh(device)
-    return device
+    return _attach_device_occupancy(device, db)
 
 
 def delete_device(device_id: int, db: Session) -> None:

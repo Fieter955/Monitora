@@ -152,20 +152,20 @@ Dokumen ini menjelaskan seluruh fitur dan sub-fitur aktif pada aplikasi **Monito
 
 ## 10. Pengaturan Sistem, Retensi Thanos & Telegram (`/pengaturan`)
 
-### 10.1 Pengaturan Interval Rekam & Masa Simpan Data 3 Lapis (Thanos)
-- **Apa:** Halaman khusus Admin untuk melihat sisa ruang disk server, jumlah seri metrik aktif, dan mengubah **Interval Rekam Prometheus** (`15s`, `30s`, `60s`, `120s`, `300s`), **Masa Simpan Data Mentah (`RAW`)**, **Ringkasan `5 Menit`**, **Ringkasan `1 Jam`** (termasuk opsi **`0d` = Simpan Selamanya**), serta **Masa Simpan Log PostgreSQL** (riwayat putus ISP/perangkat & IP baru/hilang).
-- **Gimana:** Buka menu **Pengaturan** (`/pengaturan`), ubah angka yang diinginkan, lalu perhatikan **Banner Konsekuensi Real-Time** yang muncul otomatis (menjelaskan dampak saat diperpanjang maupun peringatan penghapusan permanen saat diperpendek). Admin juga bisa menekan **Tanya & Minta Rekomendasi AI** agar Asisten AI memberi saran berbasis kapasitas disk dan menyiapkan kartu konfirmasi perubahan.
-- **Kenapa:** Memberikan kendali transparan atas kapasitas penyimpanan jangka panjang (hingga laporan 3 bulan, tahunan, atau selamanya) tanpa harus mengedit file server secara manual. Catatan: di Thanos, interval peringkasan baku pada 2 tahap (`5m` dan `1h`); yang bebas diubah adalah frekuensi data mentah dan umur simpan tiap lapisnya.
+### 10.1 Tiga Tab Pengaturan & Paket Penyimpanan Riwayat
+- **Apa:** Halaman khusus Admin yang dibagi menjadi **3 tab terpisah** agar tenang dan mudah dipahami: **Tab 1: Penyimpanan Riwayat**, **Tab 2: Notifikasi Telegram**, dan **Tab 3: Pantauan IP per Port**. Pada tab Penyimpanan Riwayat tersedia sisa ruang disk server, perkiraan kebutuhan 3 tahun, alur umur data 3 tahap, serta 3 paket siap klik: **Hemat Ruang Disk** (rekam 1 menit, detail 14 hari, arsip 1 tahun), **Standar Laporan 3 Bulan** [Disarankan] (rekam 15 detik, detail 3 bulan, ringkasan 5 menit 1 tahun, arsip 1 jam & riwayat putus disimpan selamanya), dan **Arsip Detail Maksimal** (rekam 15 detik, detail 6 bulan, ringkasan 5 menit 2 tahun, arsip 1 jam & riwayat putus disimpan selamanya).
+- **Gimana:** Buka menu **Pengaturan** (`/pengaturan`), pilih tab sesuai kebutuhan, lalu pada Tab Penyimpanan Riwayat cukup klik salah satu dari 3 kartu paket. Bila ingin mengatur lebih rinci, buka bagian lipat **Sesuaikan rincian sendiri** yang memakai dropdown bahasa sehari-hari tanpa perlu menghafal kode teknis (`0d`/`90d`/`180d`). Saat angka diubah, sistem menampilkan pemberitahuan dampak otomatis (tambahan ruang disk saat diperpanjang atau peringatan penghapusan permanen saat diperpendek).
+- **Kenapa:** Memudahkan Admin mengatur masa simpan data hingga laporan 3 bulan, tahunan, atau selamanya tanpa membingungkan dengan tampilan dinding panjang berisi istilah mesin. Catatan: di Thanos, tahap peringkasan baku pada 2 lapis (`5m` dan `1h`); yang bebas diubah adalah frekuensi data mentah dan umur simpan tiap lapisnya.
 
-### 10.2 Validasi Mandiri Pasca-Eksekusi (Prometheus & Thanos Compact)
-- **Apa:** Panel **Status Validasi Live & Langkah Cek Mandiri** yang membandingkan pengaturan tersimpan di database terhadap nilai aktual yang sedang berjalan di proses Prometheus (`/api/v1/status/config`) dan Thanos Compact (`/api/v1/status/flags`).
-- **Gimana:** Setelah menyimpan perubahan (atau menyetujui kartu aksi dari AI), klik **Uji Validasi Ulang** atau jalankan checklist perintah CLI yang disediakan.
-- **Kenapa:** Memastikan perubahan benar-benar aktif di mesin monitoring dan tidak mengandalkan asumsi otomatis semata karena AI atau proses reload dapat mengalami kesalahan.
+### 10.2 Ringkasan Status Sinkronisasi Mesin & Validasi Mandiri
+- **Apa:** Bar status 1 baris ringkas di bagian bawah tab Penyimpanan Riwayat yang membandingkan pengaturan tersimpan di database terhadap nilai aktual di proses Prometheus (`/api/v1/status/config`) dan Thanos Compact (`/api/v1/status/flags`).
+- **Gimana:** Secara bawaan tampil ringkas (`Tersinkron` / `Perlu dicek`) beserta tombol **Cek Ulang**. Klik **Lihat rincian teknis** bila ingin membuka status 4 komponen serta daftar perintah cek mandiri di server.
+- **Kenapa:** Menjaga layar tetap rapi namun tetap memberi bukti nyata dan jalur verifikasi manual agar Admin tidak hanya mengandalkan proses reload otomatis atau jawaban AI.
 
 ### 10.3 Konfigurasi Notifikasi Telegram
-- **Apa:** Pengaturan Bot Token (disimpan terenkripsi di database dengan fallback `.env`), Chat ID, cooldown anti-spam, serta pilihan jenis notifikasi (**ISP Putus/Pulih**, **Insiden Perangkat**, dan **Perubahan IP di Balik Hub**).
-- **Gimana:** Buka bagian Telegram di `/pengaturan`, masukkan token & chat ID, centang jenis notifikasi yang diinginkan, klik **Simpan**, lalu klik **Kirim Pesan Tes**.
-- **Kenapa:** Memudahkan tim IT menerima peringatan kritis langsung di grup Telegram tanpa perlu menyentuh server.
+- **Apa:** Tab kedua khusus pengaturan Bot Token (disimpan terenkripsi di database dengan fallback `.env`), Chat ID/ID Grup, jeda anti-spam, serta pilihan kabar yang dikirim (**ISP Putus/Pulih**, **Insiden Perangkat**, dan **Perubahan IP di Balik Hub**).
+- **Gimana:** Buka tab **Notifikasi Telegram** di `/pengaturan`, aktifkan saklar kirim otomatis, isi Bot Token & ID Grup/Chat, centang jenis kabar yang diperlukan, klik **Simpan Pengaturan Telegram**, lalu uji dengan **Kirim Pesan Tes**.
+- **Kenapa:** Memudahkan tim IT menerima peringatan kritis langsung di grup Telegram tanpa perlu menyentuh server, terpisah dari formulir penyimpanan riwayat agar tidak membingungkan saat menyimpan.
 
 ---
 

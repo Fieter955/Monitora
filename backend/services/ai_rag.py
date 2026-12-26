@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 import hashlib
 import json
+import logging
 from pathlib import Path
 
 from fastapi import UploadFile
@@ -42,6 +43,7 @@ from services.ai_telemetry_tools import AgentTurnCollector, build_telemetry_tool
 
 _ALLOWED_EXTENSIONS = {"pdf", "docx", "txt", "md"}
 _BUILTIN_KB_PATH = Path(__file__).resolve().parent.parent / "ai" / "knowledge" / "monitora_features.md"
+logger = logging.getLogger(__name__)
 
 
 def _utcnow() -> datetime:
@@ -228,11 +230,21 @@ async def ask_assistant(
     if len(question) < 2:
         raise InvalidArgumentError("Pertanyaan terlalu singkat.")
 
-    has_builtin = db.execute(
-        select(RagDocument.id).where(RagDocument.source_type == "builtin")
+    existing_builtin = db.execute(
+        select(RagDocument).where(RagDocument.source_type == "builtin")
     ).scalar_one_or_none()
-    if has_builtin is None:
+    if existing_builtin is None:
         await sync_builtin_knowledge(db)
+    elif _BUILTIN_KB_PATH.exists():
+        expected_hash = hashlib.sha256(_BUILTIN_KB_PATH.read_bytes()).hexdigest()
+        if existing_builtin.content_hash != expected_hash or existing_builtin.chunk_count <= 0:
+            try:
+                await sync_builtin_knowledge(db)
+            except Exception as exc:
+                logger.warning(
+                    "Gagal menyinkronkan ulang dokumen pengetahuan bawaan Monitora: %s",
+                    exc,
+                )
 
     if payload.session_id is not None:
         session = _get_owned_session(db, payload.session_id, user.id)

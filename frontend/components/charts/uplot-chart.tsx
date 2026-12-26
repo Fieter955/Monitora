@@ -156,11 +156,13 @@ export function UPlotChart({
   height = 240,
   syncKey = "monitora-telemetry",
   compact = false,
+  directionLegend,
 }: {
   panel: TelemetryPanel;
   height?: number;
   syncKey?: string;
   compact?: boolean;
+  directionLegend?: {inLabel: string; outLabel: string};
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<uPlot | null>(null);
@@ -403,7 +405,7 @@ export function UPlotChart({
                       panel.series.length === 2 ? INBOUND_SINGLE_COLOR : "#334155",
                   }}
                 />
-                Masuk (DL)
+                {directionLegend?.inLabel ?? "Masuk (Rx)"}
               </span>
               <span className="inline-flex items-center gap-1">
                 <i
@@ -414,7 +416,7 @@ export function UPlotChart({
                     borderTopStyle: panel.series.length === 2 ? "solid" : "dashed",
                   }}
                 />
-                Keluar (UL)
+                {directionLegend?.outLabel ?? "Keluar (Tx)"}
               </span>
             </span>
           )}

@@ -1,5 +1,7 @@
 """Pengumpul konteks live Monitora (Konteks Layar, Klaster RCA, Alert Aktif, dan Ringkasan Sistem)."""
 
+import logging
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,6 +14,23 @@ from services.alert_playbook import list_playbooks
 from services.alert_validation import list_alert_validations
 from services.monitoring import get_alerts, get_monitoring_summary
 from services.operations import location_path
+from services.system_runtime import format_duration_label, get_disk_usage_info
+from services.system_settings import get_or_create_system_setting, list_ip_tracking_ports
+
+logger = logging.getLogger(__name__)
+
+PAGE_CONTEXT_DESCRIPTIONS: dict[str, str] = {
+    "/": "Ringkasan Dashboard Utama (Status Perangkat, Kesehatan Internet/ISP, & Peringatan Aktif)",
+    "/website": "Pemantauan Website & Server VM (Ketersediaan HTTP, Latensi, CPU, RAM, & Disk)",
+    "/telemetri": "Telemetri Perangkat Jaringan (Grafik CPU, Memori, Latensi ICMP, & Trafik SNMP per Port)",
+    "/peta": "Denah Lokasi & Pencari Gangguan Interaktif",
+    "/perangkat": "Inventaris Perangkat, Port MikroTik/Switch, & Server",
+    "/alert": "Daftar Alert Aktif & Katalog Panduan Penyelesaian",
+    "/laporan": "Pusat Laporan Operasional (Tab 1: SLA/Bandwidth/Putus Koneksi, Tab 2: Pemetaan Kabel, Tab 3: Deteksi IP Baru/Hilang di Balik Hub)",
+    "/pengguna": "Manajemen Akun Pengguna & Hak Akses",
+    "/pengaturan": "Pengaturan Sistem Monitora (Tab 1: Penyimpanan Riwayat & Paket Retensi Data Thanos/Prometheus, Tab 2: Notifikasi Telegram, Tab 3: Pantauan IP per Port MikroTik)",
+    "/asisten": "Ruang Percakapan Penuh Asisten AI Monitora",
+}
 
 
 def _format_page_context(db: Session, page_context: AiPageContextInput | None) -> str:
@@ -19,7 +38,13 @@ def _format_page_context(db: Session, page_context: AiPageContextInput | None) -
         return ""
     lines: list[str] = []
     if page_context.page.strip():
-        lines.append(f"- Halaman aktif: `{page_context.page.strip()}`")
+        raw_page = page_context.page.strip()
+        base_path = raw_page.split("?")[0].rstrip("/") or "/"
+        page_desc = PAGE_CONTEXT_DESCRIPTIONS.get(base_path) if raw_page.startswith("/") else None
+        if page_desc:
+            lines.append(f"- Halaman aktif yang sedang dibuka Admin: `{raw_page}` — {page_desc}")
+        else:
+            lines.append(f"- Halaman aktif: `{raw_page}`")
     if page_context.device_id is not None:
         dev = db.get(Device, page_context.device_id)
         if dev is not None and dev.archived_at is None:
@@ -82,6 +107,33 @@ def build_live_monitora_context(
         sections.append(
             f"### Ringkasan Status Sistem Saat Ini\n- Gagal mengambil ringkasan live: {exc}"
         )
+
+    try:
+        sys_row = get_or_create_system_setting(db)
+        disk = get_disk_usage_info()
+        ports = list_ip_tracking_ports(db)
+        tracked_count = sum(1 for p in ports if p.track_ip_changes)
+        db_retention_label = (
+            "Selamanya"
+            if sys_row.db_event_retention_days == 0
+            else f"{sys_row.db_event_retention_days} hari"
+        )
+        sections.append(
+            "### Ringkasan Pengaturan Sistem (/pengaturan) Saat Ini\n"
+            f"- Ruang Disk Server: tersedia {disk.free_gb:.1f} GB dari {disk.total_gb:.1f} GB "
+            f"(terpakai {disk.used_percent:.1f}%)\n"
+            f"- Penyimpanan Riwayat (Prometheus & Thanos): rekam tiap {sys_row.scrape_interval_seconds} detik | "
+            f"Data Detail Penuh (RAW): {format_duration_label(sys_row.retention_raw)} ({sys_row.retention_raw}) | "
+            f"Ringkasan 5 Menit: {format_duration_label(sys_row.retention_5m)} ({sys_row.retention_5m}) | "
+            f"Arsip 1 Jam: {format_duration_label(sys_row.retention_1h)} ({sys_row.retention_1h}) | "
+            f"Riwayat Waktu Putus & IP (PostgreSQL): {db_retention_label}\n"
+            f"- Notifikasi Telegram: {'Aktif' if sys_row.telegram_enabled else 'Nonaktif'} "
+            f"(Chat ID: {sys_row.telegram_chat_id or 'belum diisi'}, "
+            f"jeda anti-spam: {sys_row.telegram_cooldown_minutes} menit)\n"
+            f"- Pantauan IP di Balik Hub (SNMP ARP MikroTik): {tracked_count} dari {len(ports)} port dipantau"
+        )
+    except Exception as exc:
+        logger.warning("Gagal memuat ringkasan pengaturan sistem untuk konteks AI: %s", exc)
 
     playbooks = list_playbooks(db, include_inactive=False)
     playbook_by_code = {item.alert_code.lower(): item for item in playbooks}
@@ -151,8 +203,8 @@ def build_live_monitora_context(
                     f"(oleh {val.validated_by_username})"
                 )
             sections.append("\n".join(val_lines))
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Gagal memuat ringkasan pengaturan sistem untuk konteks AI: %s", exc)
 
     try:
         focus_device_id = page_context.device_id if page_context else None
@@ -177,7 +229,7 @@ def build_live_monitora_context(
                         f"penyebab: `{cat}`): {note}"
                     )
                 sections.append("\n".join(mem_lines))
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Gagal memuat ringkasan pengaturan sistem untuk konteks AI: %s", exc)
 
     return "\n\n".join(sections)

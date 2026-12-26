@@ -144,12 +144,21 @@ export function EditUplinkModal({
       }
       if (selectedTarget?.port_count != null) {
         const used = connectedCountByDevice.get(selectedTarget.id) ?? 0;
-        if (used >= selectedTarget.port_count) {
+        const ispSlots = (selectedTarget.port_occupancy ?? []).filter(
+          (s) => s.state === "isp",
+        ).length;
+        const lockedPorts = used + ispSlots;
+        if (lockedPorts >= selectedTarget.port_count) {
           setError(`Seluruh port pada ${selectedTarget.name} sudah penuh.`);
           return;
         }
         if (!uplinkPortNumber) {
           setError(`Pilih nomor port kosong pada ${selectedTarget.name}.`);
+          return;
+        }
+        const selectedSlot = targetSlotMap.get(uplinkPortNumber);
+        if (selectedSlot?.state === "isp") {
+          setError(`Port ${uplinkPortNumber} pada ${selectedTarget.name} merupakan jalur WAN / ISP Utama.`);
           return;
         }
         const occupant = occupiedPorts.get(uplinkPortNumber);
@@ -308,10 +317,15 @@ export function EditUplinkModal({
                   {eligibleTargets.map((candidate) => {
                     const used = connectedCountByDevice.get(candidate.id) ?? 0;
                     const cap = candidate.port_count;
-                    const isFull = cap != null && used >= cap;
+                    const ispSlots = (candidate.port_occupancy ?? []).filter(
+                      (s) => s.state === "isp",
+                    ).length;
+                    const lockedPorts = used + ispSlots;
+                    const displayUsed = Math.max(lockedPorts, candidate.active_port_count ?? 0);
+                    const isFull = cap != null && lockedPorts >= cap;
                     return (
                       <option key={candidate.id} value={candidate.id} disabled={isFull}>
-                        {formatUplinkCandidateOption(candidate, used)}
+                        {formatUplinkCandidateOption(candidate, displayUsed, undefined, isFull)}
                       </option>
                     );
                   })}

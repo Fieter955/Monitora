@@ -60,6 +60,7 @@ export function formatUplinkCandidateOption(
   candidate: Device,
   usedPorts?: number,
   locations?: Location[],
+  isTrulyFull?: boolean,
 ): string {
   const room =
     candidate.room_id != null && locations
@@ -69,7 +70,7 @@ export function formatUplinkCandidateOption(
   const details = [kindLabels[candidate.kind], locText, candidate.address.trim()].filter(Boolean);
   const base = `${candidate.name} (${details.join(" · ")})`;
   if (candidate.port_count == null || usedPorts == null) return base;
-  const isFull = usedPorts >= candidate.port_count;
+  const isFull = isTrulyFull ?? usedPorts >= candidate.port_count;
   return isFull
     ? `${base} — PENUH (${usedPorts}/${candidate.port_count} port)`
     : `${base} — ${usedPorts}/${candidate.port_count} port`;
@@ -642,11 +643,19 @@ export function DeviceWizardDrawer({
       const target = allDevices.find((item) => item.id === form.uplink_device_id);
       if (target?.port_count != null && (uplinkModified || !hasStaleUplinkTarget)) {
         const used = connectedCountByDevice.get(target.id) ?? 0;
-        if (used >= target.port_count) {
+        const ispSlots = (target.port_occupancy ?? []).filter((s) => s.state === "isp").length;
+        const lockedPorts = used + ispSlots;
+        if (lockedPorts >= target.port_count) {
           return `Seluruh port pada ${target.name} sudah penuh (${target.port_count}/${target.port_count}).`;
         }
         if (!form.uplink_port_number) {
           return `Pilih nomor port kosong pada ${target.name}.`;
+        }
+        const selectedSlot = target.port_occupancy?.find(
+          (s) => s.port_number === form.uplink_port_number,
+        );
+        if (selectedSlot?.state === "isp") {
+          return `Port ${form.uplink_port_number} pada ${target.name} merupakan jalur WAN / ISP Utama.`;
         }
         const occupant = occupiedPortsByDevice.get(target.id)?.get(form.uplink_port_number);
         if (occupant) {
@@ -1595,10 +1604,15 @@ function IdentityStep({
                     {eligibleUplinkDevices.map((candidate) => {
                       const used = connectedCountByDevice.get(candidate.id) ?? 0;
                       const cap = candidate.port_count;
-                      const isFull = cap != null && used >= cap;
+                      const ispSlots = (candidate.port_occupancy ?? []).filter(
+                        (s) => s.state === "isp",
+                      ).length;
+                      const lockedPorts = used + ispSlots;
+                      const displayUsed = Math.max(lockedPorts, candidate.active_port_count ?? 0);
+                      const isFull = cap != null && lockedPorts >= cap;
                       return (
                         <option key={candidate.id} value={candidate.id} disabled={isFull}>
-                          {formatUplinkCandidateOption(candidate, used, locations)}
+                          {formatUplinkCandidateOption(candidate, displayUsed, locations, isFull)}
                         </option>
                       );
                     })}
@@ -1672,11 +1686,26 @@ function IdentityStep({
                       })}
                     </select>
                     <small className={fieldHintClasses}>
-                      {formatUplinkCandidateOption(
-                        selectedTarget,
-                        connectedCountByDevice.get(selectedTarget.id) ?? 0,
-                        locations,
-                      )}
+                      {(() => {
+                        const used = connectedCountByDevice.get(selectedTarget.id) ?? 0;
+                        const ispSlots = (selectedTarget.port_occupancy ?? []).filter(
+                          (s) => s.state === "isp",
+                        ).length;
+                        const lockedPorts = used + ispSlots;
+                        const displayUsed = Math.max(
+                          lockedPorts,
+                          selectedTarget.active_port_count ?? 0,
+                        );
+                        const isFull =
+                          selectedTarget.port_count != null &&
+                          lockedPorts >= selectedTarget.port_count;
+                        return formatUplinkCandidateOption(
+                          selectedTarget,
+                          displayUsed,
+                          locations,
+                          isFull,
+                        );
+                      })()}
                     </small>
                   </div>
                 )}

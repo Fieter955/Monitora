@@ -28,6 +28,7 @@ import type {
   Device,
   TelemetryPanel,
   TelemetryRangeKey,
+  TelemetrySeries,
   User,
 } from "@/lib/types";
 import {useLiveTelemetry} from "@/lib/use-live-telemetry";
@@ -46,14 +47,161 @@ const NETWORK_KIND_LABEL: Record<string, string> = {
   access_point: "Access Point",
 };
 
+const SNMP_PORT_PANEL_IDS = new Set(["network-snmp-traffic", "network-snmp-errors"]);
+
+interface PanelPortContext {
+  filteredPanel: TelemetryPanel;
+  panelInterfaces: string[];
+  activePort: string | null;
+  portMode: "wan" | "lan" | "all" | "none";
+}
+
 interface GroupedTelemetrySection {
   key: string;
+  device: Device | null;
   title: string;
   description: string;
   countLabel: string;
   emptyTitle: string;
   emptyDescription: string;
-  panels: Array<{originalId: string; panel: TelemetryPanel}>;
+  panels: Array<{originalId: string; device: Device | null; context: PanelPortContext}>;
+}
+
+function extractInterfaceFromSeries(series: TelemetrySeries): string {
+  const parts = series.key.split("|");
+  return parts.length >= 3 && parts[2] ? parts[2].trim() : "";
+}
+
+function isWanLikeInterface(ifName: string, device: Device | null): boolean {
+  const lower = ifName.trim().toLowerCase();
+  if (!lower) return false;
+  if (device?.wan_if_name && device.wan_if_name.trim().toLowerCase() === lower) {
+    return true;
+  }
+  const hasIspSlot = (device?.port_occupancy ?? []).some(
+    (slot) => slot.state === "isp" && slot.if_name.trim().toLowerCase() === lower,
+  );
+  if (hasIspSlot) return true;
+  return /(\bwan\b|\bisp\b|indihome|biznet|icon\+|astinet|telkom|starlink)/i.test(ifName);
+}
+
+function pickPrimaryInterface(interfaces: string[], device: Device | null): string | null {
+  if (interfaces.length === 0) return null;
+
+  const wanName = device?.wan_if_name?.trim().toLowerCase();
+  if (wanName) {
+    const exactWan = interfaces.find((iface) => iface.trim().toLowerCase() === wanName);
+    if (exactWan) return exactWan;
+  }
+
+  const ispSlot = (device?.port_occupancy ?? []).find((slot) => slot.state === "isp" && slot.if_name);
+  if (ispSlot) {
+    const matchSlot = interfaces.find(
+      (iface) => iface.trim().toLowerCase() === ispSlot.if_name.trim().toLowerCase(),
+    );
+    if (matchSlot) return matchSlot;
+  }
+
+  const wanByPattern = interfaces.find((iface) => isWanLikeInterface(iface, device));
+  if (wanByPattern) return wanByPattern;
+
+  const primaryPortPattern = interfaces.find((iface) =>
+    /^(ether1|eth0|ge-0\/0\/0|gi0\/0|sfp-?sfpplus1|sfp1)\b/i.test(iface),
+  );
+  if (primaryPortPattern) return primaryPortPattern;
+
+  const physicalFallback = interfaces.find(
+    (iface) => !/^(lo|loopback|bridge|vlan|docker|veth|br-)/i.test(iface),
+  );
+  return physicalFallback ?? interfaces[0];
+}
+
+function sortInterfacesWithWanFirst(interfaces: string[], device: Device | null): string[] {
+  return [...interfaces].sort((a, b) => {
+    const aWan = isWanLikeInterface(a, device) ? 0 : 1;
+    const bWan = isWanLikeInterface(b, device) ? 0 : 1;
+    if (aWan !== bWan) return aWan - bWan;
+    return a.localeCompare(b, "id-ID", {numeric: true});
+  });
+}
+
+function resolvePanelPortContext(
+  panel: TelemetryPanel,
+  originalId: string,
+  device: Device | null,
+  selectedInterface: string,
+  perDevicePortOverride: Record<number, string>,
+): PanelPortContext {
+  if (!SNMP_PORT_PANEL_IDS.has(originalId)) {
+    return {
+      filteredPanel: panel,
+      panelInterfaces: [],
+      activePort: null,
+      portMode: "none",
+    };
+  }
+
+  const uniqueIfaces = Array.from(
+    new Set(panel.series.map(extractInterfaceFromSeries).filter(Boolean)),
+  );
+  if (uniqueIfaces.length === 0) {
+    return {
+      filteredPanel: panel,
+      panelInterfaces: [],
+      activePort: null,
+      portMode: "none",
+    };
+  }
+
+  const panelInterfaces = sortInterfacesWithWanFirst(uniqueIfaces, device);
+  const override = device != null ? perDevicePortOverride[device.id] : undefined;
+
+  let activePort: string | null = null;
+  if (override === "__all__") {
+    activePort = null;
+  } else if (override && panelInterfaces.includes(override)) {
+    activePort = override;
+  } else if (selectedInterface === "__all__" || selectedInterface === "__top6__") {
+    activePort = null;
+  } else if (selectedInterface !== "__auto__") {
+    activePort = panelInterfaces.includes(selectedInterface)
+      ? selectedInterface
+      : pickPrimaryInterface(panelInterfaces, device);
+  } else {
+    activePort = pickPrimaryInterface(panelInterfaces, device);
+  }
+
+  if (activePort == null) {
+    const subtitle =
+      selectedInterface === "__top6__" && !override
+        ? "Top 6 interface tersibuk"
+        : `Semua port aktif (${panelInterfaces.length} port)`;
+    return {
+      filteredPanel: {...panel, subtitle},
+      panelInterfaces,
+      activePort: null,
+      portMode: "all",
+    };
+  }
+
+  const filteredSeries = panel.series.filter(
+    (series) => extractInterfaceFromSeries(series) === activePort,
+  );
+  const finalSeries = filteredSeries.length > 0 ? filteredSeries : panel.series;
+  const wanFlag = isWanLikeInterface(activePort, device);
+
+  return {
+    filteredPanel: {
+      ...panel,
+      subtitle: wanFlag
+        ? `Fokus port ${activePort} · Jalur Internet/ISP`
+        : `Fokus port ${activePort} · Jaringan lokal (LAN)`,
+      series: finalSeries,
+    },
+    panelInterfaces,
+    activePort,
+    portMode: wanFlag ? "wan" : "lan",
+  };
 }
 
 function slicePanelsForSection(
@@ -77,13 +225,128 @@ function slicePanelsForSection(
   return result;
 }
 
+function TelemetryPanelCard({
+  originalId,
+  device,
+  context,
+  selectedInterface,
+  headingLevel,
+  onPickPort,
+}: {
+  originalId: string;
+  device: Device | null;
+  context: PanelPortContext;
+  selectedInterface: string;
+  headingLevel: "h2" | "h3";
+  onPickPort: (deviceId: number | null, portValue: string) => void;
+}) {
+  const {filteredPanel, panelInterfaces, activePort, portMode} = context;
+  const isTrafficPanel = originalId === "network-snmp-traffic";
+  const showPortControls = isTrafficPanel && panelInterfaces.length > 0;
+  const Heading = headingLevel;
+
+  const directionLegend =
+    portMode === "wan"
+      ? {inLabel: "Masuk (Download ISP)", outLabel: "Keluar (Upload ISP)"}
+      : portMode === "lan"
+        ? {inLabel: "Masuk Router (Upload LAN)", outLabel: "Keluar Router (Download LAN)"}
+        : {inLabel: "Masuk Port (Rx)", outLabel: "Keluar Port (Tx)"};
+
+  return (
+    <section
+      className={cn(panelClasses, FULL_WIDTH_PANELS.has(originalId) && "col-span-full")}
+    >
+      <div className={panelHeaderClasses}>
+        <div>
+          <Heading className={panelTitleClasses}>{filteredPanel.title}</Heading>
+          <p className={panelSubtitleClasses}>{filteredPanel.subtitle}</p>
+        </div>
+        {showPortControls && (
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Pilih port grafik">
+            {panelInterfaces.map((iface) => {
+              const isSelected = activePort === iface;
+              const isWan = isWanLikeInterface(iface, device);
+              return (
+                <button
+                  key={iface}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => onPickPort(device?.id ?? null, iface)}
+                  className={cn(
+                    "h-7 px-2.5 rounded-md border text-[12px] font-medium cursor-pointer whitespace-nowrap transition-[color,background-color,border-color] duration-150 ease-[var(--ease-tactile)] t-press",
+                    isSelected
+                      ? "bg-navy-900 text-white border-navy-900"
+                      : "bg-surface text-ink-700 border-line-strong hover:bg-surface-subtle hover:text-ink-900",
+                  )}
+                >
+                  <span>{iface}</span>
+                  {isWan && (
+                    <span className={cn("ml-1 text-[11px]", isSelected ? "text-aqua-300" : "text-blue-700")}>
+                      · Internet/ISP
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              aria-pressed={activePort === null && selectedInterface !== "__top6__"}
+              onClick={() => onPickPort(device?.id ?? null, "__all__")}
+              className={cn(
+                "h-7 px-2.5 rounded-md border text-[12px] font-medium cursor-pointer whitespace-nowrap transition-[color,background-color,border-color] duration-150 ease-[var(--ease-tactile)] t-press",
+                activePort === null && selectedInterface !== "__top6__"
+                  ? "bg-navy-900 text-white border-navy-900"
+                  : "bg-surface text-ink-600 border-line hover:bg-surface-subtle hover:text-ink-900",
+              )}
+            >
+              Semua Port
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className={panelBodyClasses}>
+        {showPortControls && (
+          <div className="mb-3 px-3 py-2 rounded-lg bg-surface-subtle border border-line text-[12px] leading-5 text-ink-700">
+            {portMode === "wan" && activePort ? (
+              <span>
+                Arah trafik jalur Internet/ISP (<strong>{activePort}</strong>): Garis Hijau (Masuk) =
+                Download dari Internet · Garis Oranye (Keluar) = Upload ke Internet.
+              </span>
+            ) : portMode === "lan" && activePort ? (
+              <span>
+                Arah trafik dilihat dari port router (<strong>{activePort}</strong>): Garis Oranye
+                (Keluar Router) = Download menuju perangkat lokal · Garis Hijau (Masuk Router) =
+                Upload dari perangkat lokal.
+              </span>
+            ) : (
+              <span>
+                Semua port ditampilkan sekaligus: pada router, trafik Download yang Masuk dari port
+                ISP dan Keluar ke port LAN memang memiliki bentuk kurva yang sama. Pilih salah satu
+                port di atas agar grafik terpisah bersih.
+              </span>
+            )}
+          </div>
+        )}
+        <UPlotChart
+          panel={filteredPanel}
+          height={240}
+          syncKey="telemetri-network"
+          directionLegend={isTrafficPanel ? directionLegend : undefined}
+        />
+      </div>
+    </section>
+  );
+}
+
 function TelemetryContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [devices, setDevices] = useState<Device[]>([]);
   const [user, setUser] = useState<User | null>(null);
   const [liveEnabled, setLiveEnabled] = useState(true);
-  const [selectedInterface, setSelectedInterface] = useState<string>("");
+  const [selectedInterface, setSelectedInterface] = useState<string>("__auto__");
+  const [perDevicePortOverride, setPerDevicePortOverride] = useState<Record<number, string>>({});
   const [customStartDate, setCustomStartDate] = useState<string>(() => {
     const d = new Date(Date.now() - 30 * 86_400_000);
     return d.toISOString().slice(0, 10);
@@ -132,6 +395,11 @@ function TelemetryContent() {
     [filteredDevices, effectiveDeviceId],
   );
 
+  const snmpDeviceCount = useMemo(
+    () => filteredDevices.filter((d) => d.prometheus_job === "snmp").length,
+    [filteredDevices],
+  );
+
   const endpoint = useMemo(() => {
     if (!isAdmin) return null;
     const category =
@@ -142,7 +410,9 @@ function TelemetryContent() {
           : "network";
     const params = new URLSearchParams({category, range_key: rangeKey});
     if (effectiveDeviceId != null) params.set("device_id", String(effectiveDeviceId));
-    if (category === "network" && selectedInterface) params.set("interface", selectedInterface);
+    if (category === "network" && selectedInterface === "__top6__") {
+      params.set("interface", "__top6__");
+    }
     if (rangeKey === "custom") {
       const startSec = Math.floor(new Date(`${customStartDate}T00:00:00`).getTime() / 1000);
       const endSec = Math.floor(new Date(`${customEndDate}T23:59:59`).getTime() / 1000);
@@ -154,7 +424,15 @@ function TelemetryContent() {
       }
     }
     return `/monitoring/telemetry?${params.toString()}`;
-  }, [customEndDate, customStartDate, effectiveDevice, effectiveDeviceId, isAdmin, rangeKey, selectedInterface]);
+  }, [
+    customEndDate,
+    customStartDate,
+    effectiveDevice,
+    effectiveDeviceId,
+    isAdmin,
+    rangeKey,
+    selectedInterface,
+  ]);
 
   const {data, loading, refreshing, error, refreshNow} = useLiveTelemetry({
     endpoint,
@@ -162,27 +440,6 @@ function TelemetryContent() {
     liveEnabled,
     enabled: Boolean(endpoint),
   });
-
-  const trafficExtremes = useMemo(() => {
-    const trafficPanels = (data?.panels ?? []).filter((p) => p.id.includes("snmp-traffic"));
-    let dlMax: number | null = null;
-    let dlMin: number | null = null;
-    let ulMax: number | null = null;
-    let ulMin: number | null = null;
-    for (const panel of trafficPanels) {
-      for (const s of panel.series) {
-        if (s.label.startsWith("Masuk · ")) {
-          if (s.max != null) dlMax = dlMax == null ? s.max : Math.max(dlMax, s.max);
-          if (s.min != null) dlMin = dlMin == null ? s.min : Math.min(dlMin, s.min);
-        } else if (s.label.startsWith("Keluar · ")) {
-          if (s.max != null) ulMax = ulMax == null ? s.max : Math.max(ulMax, s.max);
-          if (s.min != null) ulMin = ulMin == null ? s.min : Math.min(ulMin, s.min);
-        }
-      }
-    }
-    if (dlMax == null && ulMax == null) return null;
-    return {dlMax, dlMin, ulMax, ulMin};
-  }, [data?.panels]);
 
   function updateQuery(next: {range?: TelemetryRangeKey; device?: number | null}) {
     const params = new URLSearchParams(searchParams.toString());
@@ -195,6 +452,15 @@ function TelemetryContent() {
     }
     const qs = params.toString();
     router.replace(qs ? `/telemetri?${qs}` : "/telemetri", {scroll: false});
+  }
+
+  function handlePickPortPill(deviceId: number | null, portValue: string) {
+    if (effectiveDeviceId != null || snmpDeviceCount <= 1 || deviceId == null) {
+      setPerDevicePortOverride({});
+      setSelectedInterface(portValue);
+      return;
+    }
+    setPerDevicePortOverride((prev) => ({...prev, [deviceId]: portValue}));
   }
 
   const shouldGroupNetworkByDevice = isAdmin && effectiveDeviceId === null;
@@ -210,15 +476,27 @@ function TelemetryContent() {
     const knownIds = new Set(sortedNetworkDevices.map((d) => d.id));
 
     const sections: GroupedTelemetrySection[] = sortedNetworkDevices.map((dev) => {
-      const panels = slicePanelsForSection(
+      const sliced = slicePanelsForSection(
         sourcePanels,
         `net-${dev.id}`,
         (deviceId) => deviceId === dev.id,
       );
+      const panels = sliced.map(({originalId, panel}) => ({
+        originalId,
+        device: dev,
+        context: resolvePanelPortContext(
+          panel,
+          originalId,
+          dev,
+          selectedInterface,
+          perDevicePortOverride,
+        ),
+      }));
       const kindLabel = NETWORK_KIND_LABEL[dev.kind] ?? dev.kind;
       const metaParts = [kindLabel, dev.address, dev.location].filter(Boolean);
       return {
         key: `net-${dev.id}`,
+        device: dev,
         title: dev.name,
         description: metaParts.join(" · "),
         countLabel: `${panels.length} grafik`,
@@ -229,25 +507,108 @@ function TelemetryContent() {
       };
     });
 
-    const unmappedPanels = slicePanelsForSection(
+    const unmappedSliced = slicePanelsForSection(
       sourcePanels,
       "net-other",
       (deviceId) => deviceId == null || !knownIds.has(deviceId),
     );
-    if (unmappedPanels.length > 0) {
+    if (unmappedSliced.length > 0) {
+      const panels = unmappedSliced.map(({originalId, panel}) => ({
+        originalId,
+        device: null,
+        context: resolvePanelPortContext(
+          panel,
+          originalId,
+          null,
+          selectedInterface,
+          perDevicePortOverride,
+        ),
+      }));
       sections.push({
         key: "net-other",
+        device: null,
         title: "Perangkat Jaringan Lainnya",
         description: "Metrik target yang belum terpetakan ke daftar perangkat",
-        countLabel: `${unmappedPanels.length} grafik`,
+        countLabel: `${panels.length} grafik`,
         emptyTitle: "Belum ada data grafik",
         emptyDescription: "",
-        panels: unmappedPanels,
+        panels,
       });
     }
 
     return sections;
-  }, [data?.panels, filteredDevices, shouldGroupNetworkByDevice]);
+  }, [data, filteredDevices, perDevicePortOverride, selectedInterface, shouldGroupNetworkByDevice]);
+
+  const singleDevicePanels = useMemo(() => {
+    if (shouldGroupNetworkByDevice) return [];
+    return (data?.panels ?? []).map((panel) => ({
+      originalId: panel.id,
+      device: effectiveDevice,
+      context: resolvePanelPortContext(
+        panel,
+        panel.id,
+        effectiveDevice,
+        selectedInterface,
+        perDevicePortOverride,
+      ),
+    }));
+  }, [data, effectiveDevice, perDevicePortOverride, selectedInterface, shouldGroupNetworkByDevice]);
+
+  const trafficContexts = useMemo(() => {
+    if (shouldGroupNetworkByDevice) {
+      return groupedTelemetrySections.flatMap((section) =>
+        section.panels
+          .filter((item) => item.originalId === "network-snmp-traffic")
+          .map((item) => item.context),
+      );
+    }
+    return singleDevicePanels
+      .filter((item) => item.originalId === "network-snmp-traffic")
+      .map((item) => item.context);
+  }, [groupedTelemetrySections, shouldGroupNetworkByDevice, singleDevicePanels]);
+
+  const trafficExtremes = useMemo(() => {
+    let dlMax: number | null = null;
+    let dlMin: number | null = null;
+    let ulMax: number | null = null;
+    let ulMin: number | null = null;
+    for (const ctx of trafficContexts) {
+      for (const s of ctx.filteredPanel.series) {
+        if (s.label.startsWith("Masuk · ")) {
+          if (s.max != null) dlMax = dlMax == null ? s.max : Math.max(dlMax, s.max);
+          if (s.min != null) dlMin = dlMin == null ? s.min : Math.min(dlMin, s.min);
+        } else if (s.label.startsWith("Keluar · ")) {
+          if (s.max != null) ulMax = ulMax == null ? s.max : Math.max(ulMax, s.max);
+          if (s.min != null) ulMin = ulMin == null ? s.min : Math.min(ulMin, s.min);
+        }
+      }
+    }
+    if (dlMax == null && ulMax == null) return null;
+    const singleMode =
+      trafficContexts.length === 1 ? trafficContexts[0].portMode : "all";
+    const labels =
+      singleMode === "wan"
+        ? {
+            inMax: "Download (Masuk ISP) Tertinggi",
+            inMin: "Download (Masuk ISP) Terendah",
+            outMax: "Upload (Keluar ISP) Tertinggi",
+            outMin: "Upload (Keluar ISP) Terendah",
+          }
+        : singleMode === "lan"
+          ? {
+              inMax: "Masuk Router (Upload LAN) Tertinggi",
+              inMin: "Masuk Router (Upload LAN) Terendah",
+              outMax: "Keluar Router (Download LAN) Tertinggi",
+              outMin: "Keluar Router (Download LAN) Terendah",
+            }
+          : {
+              inMax: "Trafik Masuk (Rx) Tertinggi",
+              inMin: "Trafik Masuk (Rx) Terendah",
+              outMax: "Trafik Keluar (Tx) Tertinggi",
+              outMin: "Trafik Keluar (Tx) Terendah",
+            };
+    return {dlMax, dlMin, ulMax, ulMin, labels};
+  }, [trafficContexts]);
 
   if (user && !isAdmin) {
     return (
@@ -311,12 +672,16 @@ function TelemetryContent() {
       >
         <div className="flex flex-wrap items-center gap-2.5 max-[640px]:w-full">
           <select
-            className={cn(inputClasses, "w-auto min-w-[220px] max-w-[300px] max-[640px]:w-full max-[640px]:min-w-0 max-[640px]:max-w-none bg-surface")}
+            className={cn(
+              inputClasses,
+              "w-auto min-w-[220px] max-w-[300px] max-[640px]:w-full max-[640px]:min-w-0 max-[640px]:max-w-none bg-surface",
+            )}
             aria-label="Filter perangkat jaringan"
             value={effectiveDeviceId ?? ""}
             onChange={(e) => {
               const val = e.target.value;
-              setSelectedInterface("");
+              setPerDevicePortOverride({});
+              setSelectedInterface("__auto__");
               updateQuery({device: val ? Number(val) : null});
             }}
           >
@@ -329,12 +694,19 @@ function TelemetryContent() {
           </select>
 
           <select
-            className={cn(inputClasses, "w-auto min-w-[196px] max-[640px]:w-full max-[640px]:min-w-0 bg-surface")}
+            className={cn(
+              inputClasses,
+              "w-auto min-w-[224px] max-[640px]:w-full max-[640px]:min-w-0 bg-surface",
+            )}
             aria-label="Interface SNMP"
             value={selectedInterface}
-            onChange={(e) => setSelectedInterface(e.target.value)}
+            onChange={(e) => {
+              setPerDevicePortOverride({});
+              setSelectedInterface(e.target.value);
+            }}
           >
-            <option value="">Semua interface</option>
+            <option value="__auto__">Otomatis · Port utama (WAN/ISP)</option>
+            <option value="__all__">Semua interface aktif</option>
             <option value="__top6__">Top 6 interface tersibuk</option>
             {(data?.available_interfaces ?? []).map((iface) => (
               <option key={iface} value={iface}>
@@ -345,7 +717,11 @@ function TelemetryContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3 max-[640px]:w-full">
-          <div className={cn(segmentedTrackClasses, "max-w-full flex-nowrap overflow-x-auto")} role="group" aria-label="Rentang waktu">
+          <div
+            className={cn(segmentedTrackClasses, "max-w-full flex-nowrap overflow-x-auto")}
+            role="group"
+            aria-label="Rentang waktu"
+          >
             {RANGE_OPTIONS.map((opt) => (
               <button
                 key={opt.key}
@@ -416,29 +792,40 @@ function TelemetryContent() {
 
       {trafficExtremes && (
         <section
-          className={cn(panelClasses, "mb-5 grid grid-cols-4 max-[820px]:grid-cols-2 divide-x divide-line max-[820px]:divide-x-0 max-[820px]:gap-px max-[820px]:bg-line")}
-          aria-label="Ringkasan Upload dan Download Tertinggi Terendah"
+          className={cn(
+            panelClasses,
+            "mb-5 grid grid-cols-4 max-[820px]:grid-cols-2 divide-x divide-line max-[820px]:divide-x-0 max-[820px]:gap-px max-[820px]:bg-line",
+          )}
+          aria-label="Ringkasan Trafik Tertinggi dan Terendah"
         >
           <div className="p-3.5 bg-surface">
-            <span className="block text-[11.5px] text-ink-500">Download (Masuk) Tertinggi</span>
+            <span className="block text-[11.5px] text-ink-500">
+              {trafficExtremes.labels.inMax}
+            </span>
             <strong className="mt-1 block text-[18px] font-semibold font-mono tabular-nums text-emerald-700">
               {trafficExtremes.dlMax != null ? formatBytes(trafficExtremes.dlMax) : "—"}
             </strong>
           </div>
           <div className="p-3.5 bg-surface">
-            <span className="block text-[11.5px] text-ink-500">Download (Masuk) Terendah</span>
+            <span className="block text-[11.5px] text-ink-500">
+              {trafficExtremes.labels.inMin}
+            </span>
             <strong className="mt-1 block text-[18px] font-semibold font-mono tabular-nums text-ink-800">
               {trafficExtremes.dlMin != null ? formatBytes(trafficExtremes.dlMin) : "—"}
             </strong>
           </div>
           <div className="p-3.5 bg-surface">
-            <span className="block text-[11.5px] text-ink-500">Upload (Keluar) Tertinggi</span>
+            <span className="block text-[11.5px] text-ink-500">
+              {trafficExtremes.labels.outMax}
+            </span>
             <strong className="mt-1 block text-[18px] font-semibold font-mono tabular-nums text-orange-700">
               {trafficExtremes.ulMax != null ? formatBytes(trafficExtremes.ulMax) : "—"}
             </strong>
           </div>
           <div className="p-3.5 bg-surface">
-            <span className="block text-[11.5px] text-ink-500">Upload (Keluar) Terendah</span>
+            <span className="block text-[11.5px] text-ink-500">
+              {trafficExtremes.labels.outMin}
+            </span>
             <strong className="mt-1 block text-[18px] font-semibold font-mono tabular-nums text-ink-800">
               {trafficExtremes.ulMin != null ? formatBytes(trafficExtremes.ulMin) : "—"}
             </strong>
@@ -477,24 +864,16 @@ function TelemetryContent() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 max-[980px]:grid-cols-1 gap-5">
-                    {section.panels.map(({originalId, panel}) => (
-                      <div
-                        key={panel.id}
-                        className={cn(
-                          panelClasses,
-                          FULL_WIDTH_PANELS.has(originalId) && "col-span-full",
-                        )}
-                      >
-                        <div className={panelHeaderClasses}>
-                          <div>
-                            <h3 className={panelTitleClasses}>{panel.title}</h3>
-                            <p className={panelSubtitleClasses}>{panel.subtitle}</p>
-                          </div>
-                        </div>
-                        <div className={panelBodyClasses}>
-                          <UPlotChart panel={panel} height={240} syncKey="telemetri-network" />
-                        </div>
-                      </div>
+                    {section.panels.map(({originalId, device, context}) => (
+                      <TelemetryPanelCard
+                        key={context.filteredPanel.id}
+                        originalId={originalId}
+                        device={device}
+                        context={context}
+                        selectedInterface={selectedInterface}
+                        headingLevel="h3"
+                        onPickPort={handlePickPortPill}
+                      />
                     ))}
                   </div>
                 )}
@@ -504,21 +883,16 @@ function TelemetryContent() {
         )
       ) : (
         <div className="grid grid-cols-2 max-[980px]:grid-cols-1 gap-5">
-          {data?.panels.map((panel) => (
-            <section
-              key={panel.id}
-              className={cn(panelClasses, FULL_WIDTH_PANELS.has(panel.id) && "col-span-full")}
-            >
-              <div className={panelHeaderClasses}>
-                <div>
-                  <h2 className={panelTitleClasses}>{panel.title}</h2>
-                  <p className={panelSubtitleClasses}>{panel.subtitle}</p>
-                </div>
-              </div>
-              <div className={panelBodyClasses}>
-                <UPlotChart panel={panel} height={240} syncKey="telemetri-network" />
-              </div>
-            </section>
+          {singleDevicePanels.map(({originalId, device, context}) => (
+            <TelemetryPanelCard
+              key={context.filteredPanel.id}
+              originalId={originalId}
+              device={device}
+              context={context}
+              selectedInterface={selectedInterface}
+              headingLevel="h2"
+              onPickPort={handlePickPortPill}
+            />
           ))}
 
           {data && data.available && data.panels.length === 0 && (

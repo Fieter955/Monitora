@@ -223,3 +223,86 @@ def test_ai_system_tools_propose_and_confirm(admin_client, tmp_path: Path):
         cancelled = cancel_pending_action(db, admin, cancel_id)
         assert cancelled.mutated is False
         assert cancelled.action.status == "cancelled"
+
+
+def test_builtin_rag_auto_reindexes_when_content_hash_is_stale(admin_client):
+    import hashlib
+    from unittest.mock import AsyncMock
+
+    from models.ai_rag import RagDocument
+    from services.ai_rag import _BUILTIN_KB_PATH
+
+    fake_vector = [0.01] * 1536
+    fake_llm_response = MagicMock()
+    fake_llm_response.content = "Halaman Pengaturan terdiri dari 3 tab sederhana."
+    fake_llm_response.tool_calls = []
+
+    fake_llm = MagicMock()
+    fake_llm.bind_tools = MagicMock(return_value=fake_llm)
+    fake_llm.ainvoke = AsyncMock(return_value=fake_llm_response)
+
+    with (
+        patch(
+            "ai.vectorstore.embed_texts",
+            AsyncMock(side_effect=lambda texts: [fake_vector for _ in texts]),
+        ),
+        patch(
+            "services.ai_rag.embed_texts",
+            AsyncMock(side_effect=lambda texts: [fake_vector for _ in texts]),
+        ),
+        patch("ai.agent_graph.embed_query", AsyncMock(return_value=fake_vector)),
+        patch("ai.agent_graph.get_chat_llm", return_value=fake_llm),
+        patch("services.ai_live_context.get_alerts", return_value=[]),
+        patch(
+            "services.ai_live_context.get_monitoring_summary",
+            side_effect=RuntimeError("prometheus off"),
+        ),
+    ):
+        first = admin_client.post(
+            "/api/v1/ai/chat/ask",
+            json={"question": "Apa saja tab di halaman pengaturan?"},
+        )
+        assert first.status_code == 200
+
+        with SessionLocal() as db:
+            builtin = (
+                db.query(RagDocument).filter(RagDocument.source_type == "builtin").one()
+            )
+            builtin.content_hash = "stale-hash"
+            db.commit()
+
+        second = admin_client.post(
+            "/api/v1/ai/chat/ask",
+            json={
+                "question": "Saya bingung sama tampilan pengaturan, ada saran?",
+                "page_context": {"page": "/pengaturan"},
+            },
+        )
+        assert second.status_code == 200
+
+        expected_hash = hashlib.sha256(_BUILTIN_KB_PATH.read_bytes()).hexdigest()
+        with SessionLocal() as db:
+            refreshed = (
+                db.query(RagDocument).filter(RagDocument.source_type == "builtin").one()
+            )
+            assert refreshed.content_hash == expected_hash
+
+
+def test_live_context_for_pengaturan_page_includes_settings_and_disk(admin_client):
+    from schemas.ai_rag import AiPageContextInput
+    from services.ai_live_context import build_live_monitora_context
+
+    with (
+        patch("services.ai_live_context.get_alerts", return_value=[]),
+        patch(
+            "services.ai_live_context.get_monitoring_summary",
+            side_effect=RuntimeError("prometheus off"),
+        ),
+    ):
+        with SessionLocal() as db:
+            ctx = build_live_monitora_context(db, AiPageContextInput(page="/pengaturan"))
+
+    assert "Pengaturan Sistem Monitora" in ctx
+    assert "Penyimpanan Riwayat (Prometheus & Thanos)" in ctx
+    assert "Ruang Disk Server" in ctx
+    assert "Pantauan IP di Balik Hub" in ctx

@@ -18,6 +18,19 @@ import type {
   AiSourceChunk,
 } from "@/lib/types";
 
+const PAGE_LABELS: Record<string, string> = {
+  "/": "Ringkasan",
+  "/website": "Website & VM",
+  "/telemetri": "Telemetri Jaringan",
+  "/peta": "Denah Lokasi",
+  "/perangkat": "Perangkat",
+  "/alert": "Alert",
+  "/laporan": "Laporan",
+  "/pengguna": "Pengguna",
+  "/pengaturan": "Pengaturan Sistem",
+  "/asisten": "Asisten AI",
+};
+
 const QUICK_PROMPTS = [
   {
     icon: "alerts" as const,
@@ -52,6 +65,48 @@ const QUICK_PROMPTS = [
       "Buatkan Laporan Piket Harian (24 jam terakhir) yang ringkas dan siap disalin ke WhatsApp/Telegram termasuk status ISP, akar masalah, performa website, dan stok cadangan.",
   },
 ];
+
+const SETTINGS_QUICK_PROMPTS = [
+  {
+    icon: "info" as const,
+    accent: "bg-blue-50 text-blue-700 border-blue-600/20",
+    title: "Jelaskan halaman pengaturan ini",
+    subtitle: "Ringkasan 3 tab dengan bahasa sederhana",
+    prompt:
+      "Saya sedang membuka halaman Pengaturan (/pengaturan) dan bingung dengan istilah teknisnya. Tolong jelaskan fungsi tiap tab dengan bahasa sederhana serta beri saran pengaturan apa saja yang sebaiknya saya pakai.",
+  },
+  {
+    icon: "archive" as const,
+    accent: "bg-success-bg text-success border-success/20",
+    title: "Rekomendasi paket penyimpanan",
+    subtitle: "Sesuaikan masa simpan riwayat dengan sisa disk",
+    prompt:
+      "Periksa sisa ruang disk server dan pengaturan penyimpanan saat ini, lalu sarankan paket penyimpanan paling pas untuk kebutuhan laporan 3 bulan dan arsip tahunan.",
+  },
+  {
+    icon: "topology" as const,
+    accent: "bg-blue-100/70 text-navy-800 border-navy-800/15",
+    title: "Saran port pantauan IP Hub",
+    subtitle: "Pilih port MikroTik yang perlu dicentang",
+    prompt:
+      "Periksa daftar port MikroTik saya saat ini dan beri saran port mana saja yang sebaiknya diaktifkan pantauan IP-nya agar laporan bersih dari Wi-Fi tamu dan jalur ISP.",
+  },
+  {
+    icon: "check" as const,
+    accent: "bg-warning-bg text-warning border-warning/20",
+    title: "Cek status mesin penyimpanan",
+    subtitle: "Pastikan aturan sudah aktif di Prometheus & Thanos",
+    prompt:
+      "Jalankan verifikasi pengaturan penyimpanan di mesin Prometheus dan Thanos saat ini, lalu tunjukkan hasilnya beserta langkah cek mandiri.",
+  },
+];
+
+function getPageLabel(rawPage?: string): string {
+  const cleaned = (rawPage || "").trim();
+  if (!cleaned) return "";
+  const basePath = cleaned.split("?")[0].replace(/\/+$/, "") || "/";
+  return PAGE_LABELS[basePath] ?? cleaned;
+}
 
 const LOADING_PHRASES = [
   "Melacak akar masalah & topologi jaringan…",
@@ -363,16 +418,17 @@ export function AssistantChatPanel({
   }
 
   const firstName = userName?.trim().split(/\s+/)[0] || "";
+  const activeQuickPrompts = pageContext?.page?.startsWith("/pengaturan")
+    ? SETTINGS_QUICK_PROMPTS
+    : QUICK_PROMPTS;
 
   const contextParts: string[] = [];
-  if (pageContext?.page) contextParts.push(pageContext.page);
+  if (pageContext?.page) contextParts.push(getPageLabel(pageContext.page));
   if (pageContext?.device_name) contextParts.push(pageContext.device_name);
   else if (pageContext?.device_id) contextParts.push(`ID #${pageContext.device_id}`);
   if (pageContext?.alert_code) contextParts.push(pageContext.alert_code);
   else if (pageContext?.alert_name) contextParts.push(pageContext.alert_name);
-  const showContextChip =
-    Boolean(pageContext?.device_name || pageContext?.device_id || pageContext?.alert_code || pageContext?.alert_name || pageContext?.location_name) &&
-    contextParts.length > 0;
+  const showContextChip = contextParts.length > 0;
 
   return (
     <div
@@ -437,7 +493,7 @@ export function AssistantChatPanel({
                   Coba tanyakan
                 </div>
                 <div className="grid grid-cols-1 gap-2">
-                  {QUICK_PROMPTS.map((item) => (
+                  {activeQuickPrompts.map((item) => (
                     <button
                       key={item.prompt}
                       type="button"
@@ -546,7 +602,7 @@ export function AssistantChatPanel({
                   Pilih topik untuk mulai cepat, atau ketik pertanyaan di bawah:
                 </div>
                 <div className="grid grid-cols-2 max-[640px]:grid-cols-1 gap-3">
-                  {QUICK_PROMPTS.map((item) => (
+                  {activeQuickPrompts.map((item) => (
                     <button
                       key={item.prompt}
                       type="button"
