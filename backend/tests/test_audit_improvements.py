@@ -4,10 +4,12 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 from db.session import SessionLocal
+from models.device import Device
 from models.incident import IncidentRecord
+from models.ip_discovery import ConnectivityOutageEvent
 from schemas.monitoring import AlertRead
 from services.probes import ProbeResult
-from services.prometheus import prometheus_client
+from services.prometheus import _build_device_metric, prometheus_client
 from services.telemetry_cards import _classify_service
 from tests.conftest import seed_test_host
 
@@ -108,7 +110,34 @@ def test_p1_external_website_and_dual_layer_diagnosis(admin_client, monkeypatch)
         storage_pct=None,
         web_latency_ms=40.0,
     )
-    assert (level, scope, label) == ("down", "vm_down", "Agent VM Bermasalah")
+    assert (level, scope, label) == ("busy", "vm_down", "Agent VM Bermasalah")
+
+    vm_device = Device(
+        id=901,
+        name="vm-aktif",
+        kind="linux_server",
+        address="10.10.0.99",
+        prometheus_job="node",
+        prometheus_target="10.10.0.99:9100",
+        web_url="https://aktif.btp.go.id",
+    )
+    vm_metric = _build_device_metric(
+        vm_device,
+        {
+            "up": {"10.10.0.99:9100": 0.0},
+            "probe": {"https://aktif.btp.go.id": 1.0},
+            "cpu": {},
+            "memory": {},
+            "disk": {},
+            "uptime": {},
+            "receive": {},
+            "transmit": {},
+        },
+    )
+    assert vm_metric.status == "online"
+    assert vm_metric.diagnosis_scope == "vm_down"
+    assert vm_metric.web_online is True
+    assert vm_metric.vm_online is False
 
     level, _, scope, label = _classify_service(
         host_up=True,
@@ -292,6 +321,64 @@ def test_p3_period_sla_reports_and_csv(admin_client, monkeypatch):
     assert fallback.status_code == 200
     assert fallback.json()["prometheus_available"] is False
     assert fallback.json()["total_incidents"] == 1
+
+
+def test_viewer_reports_keep_service_name_and_use_layperson_csv(admin_client, monkeypatch):
+    infra = seed_test_host(admin_client)
+    vm = admin_client.post(
+        "/api/v1/devices",
+        json={
+            "name": "vm-rahasia-01",
+            "web_name": "Portal Layanan Publik",
+            "web_url": "https://publik.btp.go.id",
+            "kind": "linux_server",
+            "address": "10.99.0.10",
+            "prometheus_job": "node",
+            "prometheus_target": "10.99.0.10:9100",
+            "parent_device_id": infra["host_id"],
+        },
+    ).json()
+
+    now = datetime.now(UTC)
+    with SessionLocal() as db:
+        db.add(
+            ConnectivityOutageEvent(
+                scope="device",
+                device_id=vm["id"],
+                device_name="vm-rahasia-01",
+                cause_code="web_down",
+                summary="HTTP 502 pada 10.99.0.10",
+                status="resolved",
+                started_at=now - timedelta(hours=3),
+                resolved_at=now - timedelta(hours=2, minutes=50),
+                duration_seconds=600,
+            )
+        )
+        db.commit()
+
+    monkeypatch.setattr(prometheus_client, "query", lambda _expr: [])
+    login_viewer = admin_client.post(
+        "/api/v1/auth/login",
+        json={"username": "viewer", "password": "viewer-password"},
+    )
+    assert login_viewer.status_code == 200
+
+    res = admin_client.get("/api/v1/reports/summary?period=7d")
+    assert res.status_code == 200
+    outages = res.json()["device_outages"]
+    assert len(outages) == 1
+    assert outages[0]["device_name"] == "Portal Layanan Publik"
+    assert "10.99.0.10" not in outages[0]["summary"]
+    assert "Portal Layanan Publik" in outages[0]["summary"]
+
+    csv_res = admin_client.get("/api/v1/reports/status.csv?period=7d")
+    assert csv_res.status_code == 200
+    decoded = csv_res.content.decode("utf-8-sig")
+    assert "Nama Layanan Website" in decoded
+    assert "Kategori Stabilitas" in decoded
+    assert "Portal Layanan Publik" in decoded
+    assert "Download Maks (bps)" not in decoded
+    assert "10.99.0.10" not in decoded
 
 
 def test_p4_soft_archive_restore_permanent_delete_and_maintenance(admin_client, monkeypatch):

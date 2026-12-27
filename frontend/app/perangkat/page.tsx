@@ -35,7 +35,7 @@ import { cn } from "@/lib/cn";
 import { useMonitoraDataRefresh } from "@/lib/events";
 import { locationPathForId } from "@/lib/location-map";
 import { formatRemainingMaintenance } from "@/lib/telemetry-ui";
-import type { Device, Location, SystemCapabilities, User } from "@/lib/types";
+import type { Device, Location, User } from "@/lib/types";
 
 const NETWORK_PORT_KINDS = new Set(["router", "switch", "access_point", "hub"]);
 
@@ -93,22 +93,19 @@ export default function DevicesPage() {
   const [message, setMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [selectedDevice, setSelectedDevice] = useState<Device | null>(null);
-  const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async (quiet = false) => {
     if (quiet) setRefreshing(true);
     try {
       const me = await api<User>("/auth/me");
-      const [deviceData, locationData, capabilityData] = await Promise.all([
+      const [deviceData, locationData] = await Promise.all([
         api<Device[]>(me.role === "admin" ? "/devices?include_archived=true" : "/devices"),
         api<Location[]>("/locations"),
-        api<SystemCapabilities>("/system/capabilities"),
       ]);
       setDevices(deviceData);
       setUser(me);
       setLocations(locationData);
-      setCapabilities(capabilityData);
       if (!quiet) {
         const requested = Number(new URLSearchParams(window.location.search).get("device"));
         if (requested) setSelectedDevice(deviceData.find((item) => item.id === requested) ?? null);
@@ -266,7 +263,7 @@ export default function DevicesPage() {
     const hostedVms = vmCountByHost.get(device.id) ?? 0;
     if (device.kind === "hypervisor" && hostedVms > 0) {
       setErrorMessage(
-        `Server fisik ${device.name} masih memiliki ${hostedVms} VM aktif. Hapus seluruh VM di menu Website terlebih dahulu.`,
+        `Server fisik ${device.name} masih memiliki ${hostedVms} Mesin Virtual (VM) aktif. Hapus seluruh Mesin Virtual (VM) di menu Website terlebih dahulu.`,
       );
       return;
     }
@@ -335,7 +332,7 @@ export default function DevicesPage() {
           tone="warning"
           mark="!"
           title="Akses terbatas untuk Administrator"
-          description="Gunakan menu Website atau Telemetri untuk memantau status layanan web"
+          description="Gunakan menu Website atau Ringkasan untuk memantau status layanan web"
         />
         <div className="mt-4">
           <Link className={buttonClasses({ variant: "primary" })} href="/website">
@@ -351,8 +348,8 @@ export default function DevicesPage() {
     <>
       <PageHeader
         eyebrow="Inventaris Fisik"
-        title="Perangkat"
-        description="Daftarkan seluruh perangkat fisik jaringan (router, switch, access point, hub, CCTV) serta server fisik penampung VM"
+        title="Inventaris Perangkat"
+        description="Daftarkan seluruh perangkat fisik jaringan (router, switch, access point, hub, CCTV) serta server fisik penampung Mesin Virtual (VM)"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -397,10 +394,76 @@ export default function DevicesPage() {
           description="Perangkat yang kabelnya terlepas atau dicabut otomatis memicu alert resmi. Klik Edit pada perangkat terkait untuk mencolokkan kabel kembali."
           action={
             <Link className={buttonClasses({ size: "sm" })} href="/alert">
-              Lihat di Alert →
+              Lihat di Gangguan →
             </Link>
           }
         />
+      )}
+
+      {!loading && (!hasBuilding || physicalDevices.length === 0) && (
+        <section
+          className={cn(panelClasses, "mb-5 p-5 max-[640px]:p-4")}
+          aria-label="Panduan 3 langkah mulai cepat"
+        >
+          <div className="mb-3">
+            <h2 className="m-0 text-[15px] font-semibold text-ink-900">
+              Alur Mulai Cepat (3 Langkah)
+            </h2>
+            <p className="mt-1 mb-0 text-[12.5px] text-ink-600">
+              Ikuti urutan ini agar perangkat, kabel, dan layanan website saling terhubung otomatis.
+            </p>
+          </div>
+          <div className="grid grid-cols-3 max-[820px]:grid-cols-1 gap-3">
+            <Link
+              href="/peta"
+              className={cn(
+                "p-3.5 rounded-lg border no-underline transition-colors",
+                hasBuilding
+                  ? "border-success/30 bg-success-bg/45 text-ink-900"
+                  : "border-blue-600/35 bg-blue-50/60 text-ink-900 hover:bg-blue-50",
+              )}
+            >
+              <strong className="block text-[13px] font-semibold">
+                {hasBuilding ? "✓ " : "1. "}Buat Gedung &amp; Ruangan
+              </strong>
+              <span className="block mt-1 text-[12px] text-ink-600 leading-4">
+                {hasBuilding
+                  ? "Sudah tersedia — lanjut ke langkah 2"
+                  : "Buka Denah Interaktif untuk membuat gedung pertama"}
+              </span>
+            </Link>
+            <div
+              className={cn(
+                "p-3.5 rounded-lg border",
+                physicalDevices.length > 0
+                  ? "border-success/30 bg-success-bg/45 text-ink-900"
+                  : hasBuilding
+                    ? "border-blue-600/35 bg-blue-50/60 text-ink-900"
+                    : "border-line bg-surface-subtle/60 text-ink-600",
+              )}
+            >
+              <strong className="block text-[13px] font-semibold">
+                {physicalDevices.length > 0 ? "✓ " : "2. "}Daftarkan Perangkat / Server Fisik
+              </strong>
+              <span className="block mt-1 text-[12px] leading-4">
+                {physicalDevices.length > 0
+                  ? `${physicalDevices.length} perangkat fisik sudah terdaftar`
+                  : "Tambahkan router, switch, atau server fisik penampung Mesin Virtual (VM)"}
+              </span>
+            </div>
+            <Link
+              href="/website"
+              className="p-3.5 rounded-lg border border-line bg-surface-subtle/60 text-ink-700 no-underline hover:bg-surface-subtle"
+            >
+              <strong className="block text-[13px] font-semibold text-ink-900">
+                3. Daftarkan Website &amp; Mesin Virtual (VM)
+              </strong>
+              <span className="block mt-1 text-[12px] text-ink-600 leading-4">
+                Pantau aplikasi web &amp; mesin virtual (VM) melalui menu Website
+              </span>
+            </Link>
+          </div>
+        </section>
       )}
 
       {!loading && !hasBuilding && (
@@ -415,13 +478,6 @@ export default function DevicesPage() {
               Buat Gedung di Peta
             </Link>
           }
-        />
-      )}
-
-      {capabilities?.deployment_profile === "windows_native" && (
-        <Notice
-          title="Mode Windows native"
-          description="Monitoring host, website, ICMP, SNMP, ISP, dan Telemetri aktif"
         />
       )}
 
@@ -560,9 +616,9 @@ export default function DevicesPage() {
               value={monitoringFilter}
               onChange={(e) => setMonitoringFilter(e.target.value as MonitoringFilter)}
             >
-              <option value="all">Semua</option>
-              <option value="monitored">Monitoring</option>
-              <option value="unmonitored">Tidak dimonitoring</option>
+              <option value="all">Semua perangkat</option>
+              <option value="monitored">Dipantau otomatis</option>
+              <option value="unmonitored">Hanya catatan aset</option>
             </select>
           </div>
         </div>
@@ -897,7 +953,7 @@ export default function DevicesPage() {
           <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
             {device.kind === "hypervisor" && (
               <span className="inline-block px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[11px] font-semibold">
-                {hostedVms > 0 ? `${hostedVms} VM aktif` : "Wadah VM"}
+                {hostedVms > 0 ? `${hostedVms} Mesin Virtual (VM) aktif` : "Penampung Mesin Virtual (VM)"}
               </span>
             )}
             {isNetworkPortDevice && device.port_count != null && (
@@ -921,6 +977,7 @@ export default function DevicesPage() {
             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[12px] font-semibold">
               ISP (Internet Utama)
               <span
+                title={device.uplink_media === "fiber" ? "Kabel Fiber Optik" : "Kabel LAN (Tembaga)"}
                 className={cn(
                   "px-1 py-0.5 rounded text-[10px] font-bold",
                   device.uplink_media === "fiber"
@@ -928,7 +985,7 @@ export default function DevicesPage() {
                     : "bg-red-100 text-red-700",
                 )}
               >
-                {device.uplink_media === "fiber" ? "FO" : "LAN"}
+                {device.uplink_media === "fiber" ? "Fiber" : "LAN"}
               </span>
             </span>
           ) : uplinkDevice ? (
@@ -939,6 +996,7 @@ export default function DevicesPage() {
                   {device.uplink_port_number ? `Port ${device.uplink_port_number}` : "Terhubung"}
                 </span>
                 <span
+                  title={device.uplink_media === "fiber" ? "Kabel Fiber Optik" : "Kabel LAN (Tembaga)"}
                   className={cn(
                     "px-1 py-0.5 rounded text-[10px] font-bold",
                     device.uplink_media === "fiber"
@@ -946,7 +1004,7 @@ export default function DevicesPage() {
                       : "bg-red-100 text-red-700",
                   )}
                 >
-                  {device.uplink_media === "fiber" ? "FO" : "LAN"}
+                  {device.uplink_media === "fiber" ? "Fiber" : "LAN"}
                 </span>
               </span>
             </div>
@@ -1115,7 +1173,7 @@ export default function DevicesPage() {
               <span className="inline-flex flex-wrap gap-1 mt-0.5">
                 {device.kind === "hypervisor" && (
                   <span className="inline-block px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 text-[11px] font-semibold">
-                    {hostedVms > 0 ? `${hostedVms} VM aktif` : "Wadah VM"}
+                    {hostedVms > 0 ? `${hostedVms} Mesin Virtual (VM) aktif` : "Penampung Mesin Virtual (VM)"}
                   </span>
                 )}
                 {isNetworkPortDevice && device.port_count != null && (
@@ -1157,6 +1215,7 @@ export default function DevicesPage() {
                 <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 text-[12px] font-semibold">
                   ISP (Internet Utama)
                   <span
+                    title={device.uplink_media === "fiber" ? "Kabel Fiber Optik" : "Kabel LAN (Tembaga)"}
                     className={cn(
                       "px-1 py-0.5 rounded text-[10px] font-bold",
                       device.uplink_media === "fiber"
@@ -1164,7 +1223,7 @@ export default function DevicesPage() {
                         : "bg-red-100 text-red-700",
                     )}
                   >
-                    {device.uplink_media === "fiber" ? "FO" : "LAN"}
+                    {device.uplink_media === "fiber" ? "Fiber" : "LAN"}
                   </span>
                 </span>
               ) : uplinkDevice ? (
@@ -1174,6 +1233,7 @@ export default function DevicesPage() {
                     {device.uplink_port_number ? `Port ${device.uplink_port_number}` : "Terhubung"}
                   </span>
                   <span
+                    title={device.uplink_media === "fiber" ? "Kabel Fiber Optik" : "Kabel LAN (Tembaga)"}
                     className={cn(
                       "px-1 py-0.5 rounded text-[10px] font-bold",
                       device.uplink_media === "fiber"
@@ -1181,7 +1241,7 @@ export default function DevicesPage() {
                         : "bg-red-100 text-red-700",
                     )}
                   >
-                    {device.uplink_media === "fiber" ? "FO" : "LAN"}
+                    {device.uplink_media === "fiber" ? "Fiber" : "LAN"}
                   </span>
                 </span>
               ) : isUnplugged ? (

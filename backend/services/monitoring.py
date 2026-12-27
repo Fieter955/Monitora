@@ -1,10 +1,11 @@
+import re
 from urllib.parse import urlparse
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from models.device import Device, DeviceKind
-from schemas.monitoring import AlertRead, MonitoringSummary
+from schemas.monitoring import AlertRead, InternetHealth, MonitoringSummary
 from services.alert_validation import (
     is_alert_validated,
     list_alert_validations,
@@ -46,6 +47,35 @@ def _is_unplugged_on_map(device: Device) -> bool:
     )
 
 
+def _sanitize_internet_health_for_viewer(
+    inet: InternetHealth | None,
+) -> InternetHealth | None:
+    """Menyusun ringkasan status internet kantor ramah awam tanpa nama perangkat/IP."""
+    if inet is None:
+        return None
+    if inet.status == "healthy":
+        plain_summary = "Jalur internet utama kantor berjalan lancar."
+    elif inet.cause == "isp_upstream":
+        plain_summary = (
+            "Sambungan internet dari penyedia layanan (ISP) sedang gangguan, "
+            "namun aplikasi internal di jaringan kantor tetap dapat digunakan."
+        )
+    elif inet.cause == "wan_link":
+        plain_summary = "Kabel jalur internet utama kantor terdeteksi terputus."
+    elif inet.cause == "lan_or_router":
+        plain_summary = "Perangkat penghubung internet utama kantor sedang tidak merespons."
+    elif inet.cause == "dns":
+        plain_summary = (
+            "Jalur internet aktif, namun pembacaan nama alamat website (DNS) "
+            "sedang bermasalah."
+        )
+    elif inet.cause == "https":
+        plain_summary = "Koneksi aman (HTTPS) menuju website luar kantor sedang terhambat."
+    else:
+        plain_summary = "Kondisi sambungan internet utama kantor sedang diperiksa."
+    return inet.model_copy(update={"gateway_device_id": None, "summary": plain_summary})
+
+
 def get_monitoring_summary(db: Session, *, is_admin: bool = True) -> MonitoringSummary:
     query = (
         select(Device)
@@ -61,9 +91,45 @@ def get_monitoring_summary(db: Session, *, is_admin: bool = True) -> MonitoringS
         query = query.where(Device.kind.in_(SERVICE_KINDS))
     devices = list(db.scalars(query))
     summary = prometheus_client.summary(devices)
+    if not is_admin and not summary.available:
+        summary.message = (
+            "Sistem pengumpul data pemantauan sedang memuat ulang atau belum terhubung. "
+            "Daftar layanan tetap aman dan akan diperbarui otomatis."
+        )
     maintenance_ids = {d.id for d in devices if is_in_maintenance(d)}
     if not is_admin:
-        summary.internet_health = None
+        if summary.available:
+            try:
+                if summary.internet_health is not None:
+                    summary.internet_health = _sanitize_internet_health_for_viewer(
+                        summary.internet_health
+                    )
+                else:
+                    gateways = list(
+                        db.scalars(
+                            select(Device).where(
+                                Device.is_active.is_(True),
+                                Device.archived_at.is_(None),
+                                Device.network_role == "gateway",
+                            )
+                        )
+                    )
+                    if gateways:
+                        raw_inet = prometheus_client.internet_health(
+                            gateways, summary.checked_at
+                        )
+                        summary.internet_health = _sanitize_internet_health_for_viewer(
+                            raw_inet
+                        )
+            except Exception:
+                summary.internet_health = None
+            try:
+                viewer_alerts = get_alerts(db, state="firing", is_admin=False)
+                summary.firing_alerts = len(viewer_alerts)
+            except Exception:
+                pass
+        else:
+            summary.internet_health = None
     else:
         unplugged_devices = list(
             db.scalars(
@@ -150,6 +216,86 @@ def _resolve_alert_device(
     return host_matches[0]
 
 
+_IP_PORT_RE = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b")
+_LINUX_PATH_RE = re.compile(r"(?:\s+/[A-Za-z0-9._/\-]+)+")
+
+
+def _humanize_alert_for_viewer(
+    item: AlertRead,
+    device: Device | None,
+) -> tuple[str, str]:
+    """Menyusun judul dan keterangan bebas IP/path Linux bagi akun Pengamat (non-IT)."""
+    target_label = (device.web_name or device.name) if device is not None else "Layanan kantor"
+    code = (item.alert_code or "").strip()
+
+    title_templates = {
+        "TargetTidakTerjangkau": "Mesin Virtual (VM) atau layanan tidak merespons",
+        "WebsiteTidakTersedia": "Halaman website tidak bisa dibuka",
+        "SertifikatSegeraBerakhir": "Keamanan HTTPS website segera berakhir",
+        "PenggunaanCPUtinggi": "Beban prosesor server layanan mulai padat",
+        "PenggunaanCPUKritis": "Beban prosesor server layanan sangat penuh",
+        "PenggunaanMemoriTinggi": "Memori kerja (RAM) server layanan mulai padat",
+        "PenggunaanMemoriKritis": "Memori kerja (RAM) server layanan hampir habis",
+        "RuangDiskMenipis": "Ruang penyimpanan server layanan mulai menipis",
+        "RuangDiskKritis": "Ruang penyimpanan server layanan hampir penuh",
+        "ServiceWindowsBerhenti": "Program pendukung di server layanan berhenti",
+        "GangguanISP": "Jalur internet utama kantor (ISP) sedang gangguan",
+        "LinkWANPutus": "Kabel jalur internet utama kantor terputus",
+        "GangguanDNS": "Pembacaan alamat website internet (DNS) bermasalah",
+    }
+    title = title_templates.get(code, item.name)
+
+    templates = {
+        "TargetTidakTerjangkau": (
+            f"Pemantauan mesin virtual (VM) pada {target_label} tidak merespons "
+            "selama lebih dari 1 menit."
+        ),
+        "WebsiteTidakTersedia": (
+            f"Halaman website {target_label} tidak dapat dibuka selama lebih dari 2 menit."
+        ),
+        "SertifikatSegeraBerakhir": (
+            f"Masa berlaku keamanan HTTPS pada {target_label} tersisa kurang dari 14 hari."
+        ),
+        "PenggunaanCPUtinggi": (
+            f"Beban prosesor (CPU) mesin virtual (VM) {target_label} melewati 80%."
+        ),
+        "PenggunaanCPUKritis": (
+            f"Beban prosesor (CPU) mesin virtual (VM) {target_label} sangat penuh "
+            "(di atas 95%)."
+        ),
+        "PenggunaanMemoriTinggi": (
+            f"Pemakaian memori (RAM) mesin virtual (VM) {target_label} melewati 85%."
+        ),
+        "PenggunaanMemoriKritis": (
+            f"Pemakaian memori (RAM) mesin virtual (VM) {target_label} sangat penuh "
+            "(di atas 95%)."
+        ),
+        "RuangDiskMenipis": (
+            f"Sisa ruang penyimpanan mesin virtual (VM) {target_label} kurang dari 15%."
+        ),
+        "RuangDiskKritis": (
+            f"Sisa ruang penyimpanan mesin virtual (VM) {target_label} kritis "
+            "(kurang dari 5%)."
+        ),
+        "ServiceWindowsBerhenti": (
+            f"Salah satu program pendukung pada mesin virtual (VM) {target_label} "
+            "berhenti berjalan."
+        ),
+        "GangguanISP": (
+            "Jalur internet utama kantor (ISP) sedang terputus sementara "
+            "jaringan lokal tetap aktif."
+        ),
+        "GangguanDNS": "Pembacaan alamat domain internet (DNS) sedang bermasalah.",
+    }
+    if code in templates:
+        return title, templates[code]
+
+    cleaned = _IP_PORT_RE.sub(target_label, item.summary or "")
+    cleaned = _LINUX_PATH_RE.sub("", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+    return title, cleaned or f"Terdeteksi gangguan pada {target_label}."
+
+
 def get_alerts(
     db: Session | None = None,
     state: str | None = None,
@@ -172,21 +318,16 @@ def get_alerts(
         device = _resolve_alert_device(item, devices, devices_by_id)
         if device is not None and is_in_maintenance(device):
             continue
-        if not is_admin:
-            if device is not None and device.kind not in SERVICE_KINDS:
-                continue
-            instance_value = (
-                (device.web_name or device.name) if device is not None else "Layanan internal"
-            )
-        else:
-            instance_value = item.instance
+        if not is_admin and device is not None and device.kind not in SERVICE_KINDS:
+            continue
 
-        alert_read = AlertRead(
+        # Cek validasi menggunakan instance dan summary asli sebelum disederhanakan untuk viewer.
+        raw_alert = AlertRead(
             name=item.name,
             alert_code=item.alert_code,
             severity=item.severity,
             state=item.state,
-            instance=instance_value,
+            instance=item.instance,
             summary=item.summary,
             active_since=item.active_since,
             device_id=device.id if device is not None else item.device_id,
@@ -195,9 +336,22 @@ def get_alerts(
             device_kind=device.kind if device is not None else None,
             requires_human_validation=requires_human_validation(item.alert_code),
         )
-        if is_alert_validated(alert_read, validations):
+        if is_alert_validated(raw_alert, validations):
             continue
-        enriched.append(alert_read)
+
+        if not is_admin:
+            instance_value = (
+                (device.web_name or device.name) if device is not None else "Layanan internal"
+            )
+            human_title, human_summary = _humanize_alert_for_viewer(item, device)
+            raw_alert = raw_alert.model_copy(
+                update={
+                    "name": human_title,
+                    "instance": instance_value,
+                    "summary": human_summary,
+                }
+            )
+        enriched.append(raw_alert)
     if is_admin and state in {None, "firing"}:
         seen_unplugged = {
             item.device_id

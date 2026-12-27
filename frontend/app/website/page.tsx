@@ -5,10 +5,12 @@ import {useRouter, useSearchParams} from "next/navigation";
 import {Suspense, useCallback, useEffect, useMemo, useState} from "react";
 import {PageHeader} from "@/components/app-shell";
 import {Icon} from "@/components/icons";
+import {InfoTip} from "@/components/info-tip";
 import {MaintenanceModal} from "@/components/maintenance-modal";
 import {EmptyState, MetricBar} from "@/components/status";
 import {ServiceDetailView} from "@/components/telemetry/service-detail-view";
 import {
+  CopyFeedbackIcon,
   Notice,
   SectionDividerHeader,
   buttonClasses,
@@ -21,9 +23,21 @@ import {
 import {WebServiceDrawer} from "@/components/web-service-drawer";
 import {ApiError, api} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import {useMonitoraDataRefresh} from "@/lib/events";
+import {useMonitoraDataRefresh, useSimpleViewMode} from "@/lib/events";
 import {groupByPhysicalHost} from "@/lib/hypervisor-groups";
-import {LOAD_BADGE_MAP, formatGb, formatRemainingMaintenance} from "@/lib/telemetry-ui";
+import {
+  buildWhatsAppIssueText,
+  formatSystemNoticeMessage,
+  summarizeDeviceCapacity,
+} from "@/lib/layperson-ui";
+import {
+  LOAD_BADGE_MAP,
+  formatDiagnosisLabel,
+  formatGb,
+  formatRemainingMaintenance,
+  formatServiceStatusSummary,
+  formatWebResponseBadge,
+} from "@/lib/telemetry-ui";
 import type {
   Device,
   HypervisorFilter,
@@ -50,6 +64,8 @@ function WebsitePageContent() {
   const [maintenanceTarget, setMaintenanceTarget] = useState<Device | null>(null);
   const [message, setMessage] = useState("");
   const [actionError, setActionError] = useState("");
+  const [copiedCardId, setCopiedCardId] = useState<number | null>(null);
+  const [simpleView] = useSimpleViewMode();
   const rawDeviceParam = searchParams.get("device");
   const initialDeviceParam =
     rawDeviceParam && /^\d+$/.test(rawDeviceParam) ? Number(rawDeviceParam) : null;
@@ -83,6 +99,7 @@ function WebsitePageContent() {
   });
 
   const isAdmin = user?.role === "admin";
+  const isTechView = isAdmin && !simpleView;
   const activeDevices = useMemo(() => devices.filter((d) => !d.archived_at), [devices]);
   const archivedWebDevices = useMemo(
     () => devices.filter((d) => Boolean(d.archived_at) && isServiceDevice(d)),
@@ -105,13 +122,13 @@ function WebsitePageContent() {
   const endpoint = useMemo(() => {
     if (!user) return null;
     const params = new URLSearchParams({category: "services", range_key: "1h"});
-    if (isAdmin && selectedParentDeviceId != null) {
+    if (isTechView && selectedParentDeviceId != null) {
       params.set("parent_device_id", String(selectedParentDeviceId));
-    } else if (isAdmin && hypervisor !== "all") {
+    } else if (isTechView && hypervisor !== "all") {
       params.set("hypervisor", hypervisor);
     }
     return `/monitoring/telemetry?${params.toString()}`;
-  }, [hypervisor, isAdmin, selectedParentDeviceId, user]);
+  }, [hypervisor, isTechView, selectedParentDeviceId, user]);
 
   const {data, loading, refreshing, error, refreshNow} = useLiveTelemetry({
     endpoint,
@@ -132,9 +149,9 @@ function WebsitePageContent() {
 
     for (const dev of activeDevices) {
       if (!isServiceDevice(dev) || seenIds.has(dev.id)) continue;
-      if (isAdmin && selectedParentDeviceId != null) {
+      if (isTechView && selectedParentDeviceId != null) {
         if (dev.parent_device_id !== selectedParentDeviceId) continue;
-      } else if (isAdmin && hypervisor !== "all") {
+      } else if (isTechView && hypervisor !== "all") {
         if (hypervisor === "other" && (dev.hypervisor_host || dev.parent_device_id != null)) continue;
         if (hypervisor !== "other" && dev.hypervisor_host !== hypervisor) continue;
       }
@@ -167,7 +184,7 @@ function WebsitePageContent() {
         hypervisor_host: isAdmin ? dev.hypervisor_host : null,
         parent_device_id: isAdmin ? dev.parent_device_id : null,
         address: isAdmin ? dev.address : null,
-        web_url: isAdmin ? dev.web_url : null,
+        web_url: dev.web_url || null,
         partitions: [],
       });
     }
@@ -177,14 +194,14 @@ function WebsitePageContent() {
     if (!query) return combined;
     return combined.filter((card) => {
       if (card.service_name.toLowerCase().includes(query)) return true;
-      if (isAdmin && card.address?.toLowerCase().includes(query)) return true;
-      if (isAdmin && card.web_url?.toLowerCase().includes(query)) return true;
-      if (isAdmin && card.vm_name?.toLowerCase().includes(query)) return true;
+      if (isTechView && card.address?.toLowerCase().includes(query)) return true;
+      if (isTechView && card.web_url?.toLowerCase().includes(query)) return true;
+      if (isTechView && card.vm_name?.toLowerCase().includes(query)) return true;
       return false;
     });
-  }, [activeDevices, data?.services, hypervisor, isAdmin, search, selectedParentDeviceId]);
+  }, [activeDevices, data?.services, hypervisor, isAdmin, isTechView, search, selectedParentDeviceId]);
 
-  const shouldGroupByHost = isAdmin && hostFilter === "all";
+  const shouldGroupByHost = isTechView && hostFilter === "all";
 
   const groupedCards = useMemo(() => {
     if (!shouldGroupByHost) return [];
@@ -243,8 +260,30 @@ function WebsitePageContent() {
     }
   }
 
+  async function handleCopyCardWa(card: TelemetryServiceCard, summaryText: string) {
+    const text = buildWhatsAppIssueText({
+      serviceName: card.service_name,
+      issueTitle:
+        formatDiagnosisLabel(card.diagnosis_label) || LOAD_BADGE_MAP[card.load_level].label,
+      severity: card.load_level,
+      detail: summaryText,
+      webUrl: card.web_url,
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCardId(card.device_id);
+      window.setTimeout(
+        () => setCopiedCardId((prev) => (prev === card.device_id ? null : prev)),
+        1800,
+      );
+    } catch {
+      // Abaikan jika clipboard tidak tersedia
+    }
+  }
+
   function renderServiceCard(card: TelemetryServiceCard) {
     const badge = LOAD_BADGE_MAP[card.load_level];
+    const isAgentWarn = card.diagnosis_scope === "vm_down" && card.web_online === true;
     const storageLabel =
       card.storage_total_gb != null
         ? `Penyimpanan (${formatGb(card.storage_used_gb)}/${formatGb(card.storage_total_gb)} GB)`
@@ -262,17 +301,34 @@ function WebsitePageContent() {
           ? "Windows"
           : "Web Eksternal";
     const dev = deviceById.get(card.device_id);
-    const isExternal = card.os_kind === "website" || dev?.kind === "website";
+    const hasServerMetrics =
+      card.vm_online !== null ||
+      card.cpu_percent !== null ||
+      card.memory_percent !== null ||
+      card.storage_used_percent !== null;
+    const isExternal = isTechView
+      ? card.os_kind === "website" || dev?.kind === "website"
+      : !hasServerMetrics;
+    const openUrl = (card.web_url || dev?.web_url || "").trim();
+    const canOpenUrl = /^https?:\/\//i.test(openUrl);
     const hasWebProbe =
       Boolean(card.web_url) ||
       Boolean(dev?.web_url) ||
       card.web_online !== null ||
       isExternal;
-    const metaLine = isAdmin
+    const capacity = !isTechView && hasServerMetrics
+      ? summarizeDeviceCapacity(
+          card.cpu_percent,
+          card.memory_percent,
+          card.storage_used_percent,
+        )
+      : null;
+    const displayStatusSummary = formatServiceStatusSummary(card.status_summary, isTechView);
+    const metaLine = isTechView
       ? isExternal
         ? [osLabel, card.web_url || card.address].filter(Boolean).join(" · ")
         : [hostLabel, osLabel, card.address].filter(Boolean).join(" · ")
-      : card.status_summary;
+      : displayStatusSummary;
     const hasIssue =
       card.load_level === "down" ||
       card.load_level === "full" ||
@@ -290,29 +346,28 @@ function WebsitePageContent() {
             card.diagnosis_scope === "vm_down" ||
             card.diagnosis_scope === "external_down" ||
             card.diagnosis_scope === "ssl_expiring"
-          ? card.diagnosis_label || badge.label
+          ? formatDiagnosisLabel(card.diagnosis_label) || badge.label
           : badge.label;
+    const webBadge = formatWebResponseBadge(
+      card.web_online,
+      card.web_http_status,
+      card.web_latency_ms,
+      isTechView,
+    );
 
     return (
       <article
         key={card.device_id}
-        role={hasIssue ? "link" : undefined}
-        tabIndex={hasIssue ? 0 : undefined}
-        onClick={hasIssue ? () => router.push(alertHref) : undefined}
-        onKeyDown={
-          hasIssue
-            ? (e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  router.push(alertHref);
-                }
-              }
-            : undefined
-        }
-        className={cn(
-          "min-w-0 overflow-hidden p-5 max-[640px]:p-4 rounded-card border border-line bg-surface shadow-card grid grid-cols-[minmax(0,1fr)] gap-4 content-between transition-colors duration-150 hover:border-[#b8c4d0]",
-          hasIssue && "cursor-pointer",
-        )}
+        role="button"
+        tabIndex={0}
+        onClick={() => setSelectedChartDeviceId(card.device_id)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setSelectedChartDeviceId(card.device_id);
+          }
+        }}
+        className="min-w-0 overflow-hidden p-5 max-[640px]:p-4 rounded-card border border-line bg-surface shadow-card grid grid-cols-[minmax(0,1fr)] gap-4 content-between transition-colors duration-150 hover:border-[#b8c4d0] cursor-pointer"
       >
         <div className="min-w-0 grid grid-cols-[minmax(0,1fr)] gap-3">
           <div className="flex items-start justify-between gap-2.5">
@@ -323,13 +378,13 @@ function WebsitePageContent() {
               <p
                 className={cn(
                   "m-0 text-[12px] leading-4 text-ink-500 mt-1 truncate",
-                  isAdmin && "font-mono tabular-nums",
+                  isTechView && "font-mono tabular-nums",
                 )}
                 title={card.vm_name ?? card.status_summary}
               >
                 {metaLine}
               </p>
-              {(hasIssue || card.load_level === "maintenance") && isAdmin && (
+              {(hasIssue || card.load_level === "maintenance") && isTechView && (
                 <p
                   className={cn(
                     "m-0 text-[12px] leading-4 mt-1 font-medium truncate",
@@ -340,14 +395,14 @@ function WebsitePageContent() {
                         : "text-warning",
                   )}
                 >
-                  {card.status_summary}
+                  {displayStatusSummary}
                 </p>
               )}
             </div>
             <span
               className={cn(
                 "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11.5px] font-medium leading-4 whitespace-nowrap shrink-0",
-                badge.classes,
+                isAgentWarn ? LOAD_BADGE_MAP.busy.classes : badge.classes,
               )}
             >
               <span aria-hidden="true" className="size-1.5 rounded-full bg-current shrink-0" />
@@ -355,24 +410,35 @@ function WebsitePageContent() {
             </span>
           </div>
 
-          {/* Indikator pemisahan diagnosis 2 lapis: VM/Server vs Aplikasi Web + SSL */}
+          {/* Indikator pemisahan diagnosis 2 lapis: Mesin Virtual (VM) vs Aplikasi Web + HTTPS */}
           <div className="flex flex-wrap items-center gap-1.5">
-            {!isExternal && (
+            {isTechView && !isExternal && (
               <span
+                title="Mesin Virtual (VM): sistem komputer virtual di dalam Server Fisik tempat layanan website ini dijalankan"
                 className={cn(
                   "inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11.5px] font-medium",
                   card.vm_online === true
                     ? "bg-success-bg/70 text-success border-success/25"
-                    : card.vm_online === false
-                      ? "bg-danger-bg text-danger border-danger/30"
-                      : "bg-surface-subtle text-ink-600 border-line",
+                    : isAgentWarn
+                      ? "bg-warning-bg text-warning border-warning/30"
+                      : card.vm_online === false
+                        ? "bg-danger-bg text-danger border-danger/30"
+                        : "bg-surface-subtle text-ink-600 border-line",
                 )}
               >
-                VM: {card.vm_online === true ? "Aktif" : card.vm_online === false ? "Mati" : "—"}
+                Mesin Virtual (VM):{" "}
+                {card.vm_online === true
+                  ? "Aktif"
+                  : isAgentWarn
+                    ? "Pantauan Terputus"
+                    : card.vm_online === false
+                      ? "Mati"
+                      : "—"}
               </span>
             )}
             {hasWebProbe ? (
               <span
+                title={webBadge.title}
                 className={cn(
                   "inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11.5px] font-medium tabular-nums",
                   card.web_online === true
@@ -382,51 +448,87 @@ function WebsitePageContent() {
                       : "bg-surface-subtle text-ink-600 border-line",
                 )}
               >
-                Web:{" "}
-                {card.web_online === true
-                  ? `${card.web_http_status ? `HTTP ${card.web_http_status}` : "OK"}${
-                      card.web_latency_ms != null ? ` · ${card.web_latency_ms} ms` : ""
-                    }`
-                  : card.web_online === false
-                    ? card.web_http_status
-                      ? `Gagal (${card.web_http_status})`
-                      : "Mati"
-                    : "Menunggu"}
+                {webBadge.text}
               </span>
             ) : (
-              isAdmin && (
+              isTechView && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-dashed border-line-strong text-[11px] text-ink-500">
                   URL Web belum diisi
                 </span>
               )
             )}
-            {card.ssl_expiry_days != null && (
+            {!isTechView && !isExternal && (
+              <span
+                title={capacity?.detail}
+                className={cn(
+                  "inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11.5px] font-medium",
+                  isAgentWarn || capacity?.level === "warning"
+                    ? "bg-warning-bg text-warning border-warning/30"
+                    : card.vm_online === false || capacity?.level === "danger"
+                      ? "bg-danger-bg text-danger border-danger/30"
+                      : card.vm_online === true || capacity?.level === "normal"
+                        ? "bg-success-bg/70 text-success border-success/25"
+                        : "bg-surface-subtle text-ink-600 border-line",
+                )}
+              >
+                {isAgentWarn
+                  ? "Pantauan Mesin Virtual (VM): Terputus"
+                  : card.vm_online === false
+                    ? "Mesin Virtual (VM): Tidak Merespons"
+                    : capacity?.label || "Mesin Virtual (VM): Aktif"}
+              </span>
+            )}
+            {card.ssl_expiry_days != null && card.ssl_expiry_days <= 30 && (
               <span
                 className={cn(
                   "inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11.5px] font-medium tabular-nums",
                   card.ssl_expiry_days <= 0
                     ? "bg-danger-bg text-danger border-danger/30"
-                    : card.ssl_expiry_days < 14
-                      ? "bg-warning-bg text-warning border-warning/30"
-                      : "bg-surface-subtle text-ink-600 border-line",
+                    : "bg-warning-bg text-warning border-warning/30",
                 )}
               >
-                SSL: {card.ssl_expiry_days <= 0 ? "Kedaluwarsa" : `${Math.floor(card.ssl_expiry_days)} hari`}
+                Keamanan HTTPS: {card.ssl_expiry_days <= 0 ? "Kedaluwarsa" : `sisa ${Math.floor(card.ssl_expiry_days)} hari`}
               </span>
             )}
           </div>
 
-          {!isExternal && (
-            <div className="min-w-0 grid grid-cols-[minmax(0,1fr)] gap-2.5">
-              <MetricBar compact label="CPU" value={card.cpu_percent} />
-              <MetricBar compact label="Memori" value={card.memory_percent} />
-              <MetricBar compact label={storageLabel} value={card.storage_used_percent} />
-            </div>
-          )}
+          {!isExternal &&
+            (isTechView || card.load_level === "busy" || card.load_level === "full" ? (
+              <div className="min-w-0 grid grid-cols-[minmax(0,1fr)] gap-2.5">
+                <MetricBar compact label="Prosesor (CPU)" value={card.cpu_percent} />
+                <MetricBar compact label="Memori (RAM)" value={card.memory_percent} />
+                <MetricBar compact label={storageLabel} value={card.storage_used_percent} />
+              </div>
+            ) : (
+              <details
+                onClick={(e) => e.stopPropagation()}
+                className="rounded-lg border border-line bg-surface-subtle/40 px-3 py-2"
+              >
+                <summary className="text-[12px] font-medium text-ink-700 cursor-pointer select-none hover:text-ink-900">
+                  Lihat rincian kapasitas Mesin Virtual (VM)
+                </summary>
+                <div className="mt-2.5 min-w-0 grid grid-cols-[minmax(0,1fr)] gap-2.5">
+                  <MetricBar compact label="Prosesor (CPU)" value={card.cpu_percent} />
+                  <MetricBar compact label="Memori (RAM)" value={card.memory_percent} />
+                  <MetricBar compact label={storageLabel} value={card.storage_used_percent} />
+                </div>
+              </details>
+            ))}
         </div>
 
         <div className="min-w-0 flex items-center justify-between gap-2 pt-3 border-t border-line">
           <div className="flex items-center gap-3 flex-wrap">
+            {canOpenUrl && (
+              <a
+                href={openUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1 py-1.5 -my-1.5 text-[13px] font-medium text-ink-900 no-underline hover:text-blue-700 hover:underline hover:underline-offset-4"
+              >
+                <span>Buka Website ↗</span>
+              </a>
+            )}
             {hasIssue && (
               <Link
                 href={alertHref}
@@ -437,6 +539,23 @@ function WebsitePageContent() {
                 <Icon name="arrow-right" />
               </Link>
             )}
+            {hasIssue && !isTechView && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleCopyCardWa(card, displayStatusSummary);
+                }}
+                className={buttonClasses({size: "sm"}, "h-7 px-2 text-[11.5px]")}
+                title="Salin info gangguan untuk dikirim ke WhatsApp Tim IT"
+              >
+                <CopyFeedbackIcon
+                  copied={copiedCardId === card.device_id}
+                  className="w-3 h-3"
+                />
+                <span>{copiedCardId === card.device_id ? "Tersalin" : "Salin ke WA"}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={(e) => {
@@ -445,11 +564,11 @@ function WebsitePageContent() {
               }}
               className="inline-flex items-center gap-1.5 py-1.5 -my-1.5 text-[13px] font-medium text-blue-700 bg-transparent border-0 p-0 cursor-pointer hover:underline hover:underline-offset-4"
             >
-              <span>Lihat Grafik</span>
+              <span>Lihat Detail &amp; Grafik</span>
               {!hasIssue && <Icon name="arrow-right" />}
             </button>
           </div>
-          {isAdmin && dev && (
+          {isTechView && dev && (
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
@@ -472,6 +591,7 @@ function WebsitePageContent() {
                 type="button"
                 className={iconButtonClasses("size-8 max-[640px]:size-10")}
                 aria-label={`Edit ${card.service_name}`}
+                title="Ubah pengaturan website"
                 onClick={(e) => {
                   e.stopPropagation();
                   setEditing(dev);
@@ -483,7 +603,7 @@ function WebsitePageContent() {
                 type="button"
                 className={iconButtonClasses("size-8 max-[640px]:size-10")}
                 aria-label={`Arsipkan ${card.service_name}`}
-                title="Arsipkan"
+                title="Arsipkan website (tetap bisa dipulihkan)"
                 onClick={(e) => {
                   e.stopPropagation();
                   void archiveWebsite(card);
@@ -504,9 +624,9 @@ function WebsitePageContent() {
         eyebrow="Layanan Aplikasi"
         title="Layanan Website"
         description={
-          isAdmin
-            ? "Pantau kesehatan VM & aplikasi web (HTTP/SSL) secara terpisah agar akar gangguan langsung jelas"
-            : "Pantau ketersediaan dan beban kapasitas setiap layanan website kantor"
+          isTechView
+            ? "Pantau kesehatan Mesin Virtual (VM) dan keterbukaan halaman website secara terpisah agar penyebab gangguan langsung jelas"
+            : "Pantau apakah setiap layanan website kantor dapat dibuka dengan lancar beserta beban kapasitas Mesin Virtual (VM)"
         }
         actions={
           <>
@@ -520,7 +640,7 @@ function WebsitePageContent() {
             >
               <Icon name="refresh" className={refreshing ? "animate-spin" : undefined} />
             </button>
-            {isAdmin && (
+            {isTechView && (
               <button
                 type="button"
                 className={buttonClasses({variant: "primary"})}
@@ -546,8 +666,8 @@ function WebsitePageContent() {
           tone="warning"
           mark="!"
           role="status"
-          title="Prometheus belum dapat dihubungi"
-          description={data.message ?? "Daftar website tetap ditampilkan, menunggu koneksi metrik"}
+          title="Mesin pemantau belum terhubung"
+          description={formatSystemNoticeMessage(data.message, isTechView)}
         />
       )}
 
@@ -558,12 +678,12 @@ function WebsitePageContent() {
             deviceById.get(selectedChartDeviceId)?.web_name ||
             deviceById.get(selectedChartDeviceId)?.name
           }
-          isAdmin={isAdmin}
+          isAdmin={isTechView}
           onClose={closeChartDetail}
         />
       ) : (
         <>
-          {isAdmin && (
+          {isTechView && (
             <div className={tabBarClasses} role="tablist" aria-label="Status layanan website">
               <button
                 type="button"
@@ -586,7 +706,7 @@ function WebsitePageContent() {
             </div>
           )}
 
-          {activeTab === "archived" && isAdmin ? (
+          {activeTab === "archived" && isTechView ? (
             archivedWebDevices.length === 0 ? (
               <section className={panelClasses}>
                 <EmptyState
@@ -659,11 +779,11 @@ function WebsitePageContent() {
                       aria-label="Cari layanan website"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
-                      placeholder={isAdmin ? "Cari nama, URL, VM, atau IP" : "Cari nama layanan"}
+                      placeholder={isTechView ? "Cari nama, URL, Mesin Virtual (VM), atau IP" : "Cari nama layanan"}
                     />
                   </div>
 
-                  {isAdmin && (
+                  {isTechView && (
                     <select
                       className={cn(
                         inputClasses,
@@ -683,8 +803,13 @@ function WebsitePageContent() {
                   )}
                 </div>
 
-                <p className="m-0 text-[13px] text-ink-500 tabular-nums">
-                  {mergedCards.length} layanan · urut prioritas gangguan
+                <p className="m-0 inline-flex items-center gap-1.5 text-[13px] text-ink-500 tabular-nums">
+                  <span>{mergedCards.length} layanan · urut prioritas gangguan</span>
+                  <InfoTip
+                    label="status Mesin Virtual (VM) dan Web"
+                    align="right"
+                    content="Pemantauan 2 lapis: Mesin Virtual (VM) menunjukkan kondisi komputer virtual di dalam Server Fisik, sedangkan Web menunjukkan apakah halaman website dapat dibuka dari browser. Hijau (<75%) normal, Kuning (75–89%) padat, Merah (≥90%) kritis."
+                  />
                 </p>
               </section>
 
@@ -697,8 +822,8 @@ function WebsitePageContent() {
                   <EmptyState
                     title="Belum ada layanan website"
                     description={
-                      isAdmin
-                        ? 'Klik "Tambah Website" untuk mendaftarkan VM website atau website eksternal pertama'
+                      isTechView
+                        ? 'Klik "Tambah Website" untuk mendaftarkan Mesin Virtual (VM) website atau website eksternal pertama'
                         : "Belum ada layanan website yang terdaftar atau cocok dengan pencarian"
                     }
                   />

@@ -3,6 +3,7 @@
 import csv
 import io
 import math
+import re
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -268,6 +269,17 @@ def _resolve_device_sla_row(
     )
 
 
+_IP_PORT_RE = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b")
+
+_ISP_CAUSE_SUMMARIES = {
+    "isp_upstream": "Jalur internet utama dari penyedia layanan (ISP) sempat terputus",
+    "wan_link": "Kabel jalur internet utama kantor sempat terputus",
+    "lan_or_router": "Perangkat penghubung internet utama kantor sempat tidak merespons",
+    "dns": "Pembacaan alamat website internet (DNS) sempat bermasalah",
+    "https": "Koneksi aman (HTTPS) menuju internet luar sempat terhambat",
+}
+
+
 def _fetch_outages(
     db: Session,
     period_start: datetime,
@@ -275,6 +287,7 @@ def _fetch_outages(
     *,
     is_admin: bool,
     visible_ids: set[int],
+    devices_by_id: dict[int, Device],
 ) -> tuple[list[OutageReportRow], list[OutageReportRow]]:
     rows = list(
         db.scalars(
@@ -294,18 +307,45 @@ def _fetch_outages(
     for ev in rows:
         if not is_admin and ev.scope == "device" and ev.device_id not in visible_ids:
             continue
+        if is_admin:
+            display_name = ev.device_name
+            display_interface = ev.interface_name
+            display_summary = ev.summary
+        elif ev.scope == "isp":
+            display_name = "Jalur Internet Utama (ISP)"
+            display_interface = ""
+            if ev.summary and not _IP_PORT_RE.search(ev.summary):
+                display_summary = ev.summary
+            else:
+                display_summary = _ISP_CAUSE_SUMMARIES.get(
+                    ev.cause_code, "Gangguan jalur internet utama kantor (ISP)"
+                )
+        else:
+            dev = devices_by_id.get(ev.device_id) if ev.device_id is not None else None
+            display_name = (
+                (dev.web_name or dev.name) if dev is not None else "Layanan Website"
+            )
+            display_interface = ""
+            if ev.cause_code == "web_down":
+                display_summary = (
+                    f"Halaman website {display_name} sempat tidak dapat dibuka"
+                )
+            elif ev.cause_code == "vm_down":
+                display_summary = (
+                    f"Mesin Virtual (VM) {display_name} sempat tidak merespons"
+                )
+            else:
+                display_summary = (
+                    f"Gangguan konektivitas pada layanan {display_name}"
+                )
         item = OutageReportRow(
             id=ev.id,
             scope="isp" if ev.scope == "isp" else "device",
             device_id=ev.device_id if is_admin else None,
-            device_name=ev.device_name if (is_admin or ev.scope == "isp") else "Layanan",
-            interface_name=ev.interface_name if is_admin else "",
+            device_name=display_name,
+            interface_name=display_interface,
             cause_code=ev.cause_code,
-            summary=(
-                ev.summary
-                if (is_admin or ev.scope == "isp")
-                else "Gangguan konektivitas layanan"
-            ),
+            summary=display_summary,
             status="open" if ev.status == "open" else "resolved",
             started_at=_aware_utc(ev.started_at) or period_start,
             resolved_at=_aware_utc(ev.resolved_at),
@@ -366,8 +406,14 @@ def generate_report_summary(
         )
         for device in devices
     ]
+    dev_by_id = {d.id: d for d in devices}
     isp_outages, device_outages = _fetch_outages(
-        db, period_start, period_end, is_admin=is_admin, visible_ids=visible_ids
+        db,
+        period_start,
+        period_end,
+        is_admin=is_admin,
+        visible_ids=visible_ids,
+        devices_by_id=dev_by_id,
     )
 
     sla_vals = [r.uptime_percent for r in rows if r.uptime_percent is not None]
@@ -381,7 +427,6 @@ def generate_report_summary(
         for i in incidents
         if i.status == "resolved" and i.duration_seconds is not None and i.duration_seconds >= 0
     ]
-    dev_by_id = {d.id: d for d in devices}
 
     def _public_dev_label(dev_id: int | None) -> str:
         dev = dev_by_id.get(dev_id) if dev_id is not None else None
@@ -452,6 +497,66 @@ def generate_status_csv(
     )
     output = io.StringIO()
     writer = csv.writer(output)
+    if not is_admin:
+        writer.writerow(
+            [
+                "Nama Layanan Website",
+                "Status Kondisi",
+                f"Ketersediaan / Uptime {period} (%)",
+                "Kategori Stabilitas",
+                f"Waktu Buka Rata-rata ({period})",
+                f"Rata-rata Beban Mesin Virtual (VM) ({period})",
+                "Penyimpanan Terpakai (%)",
+                f"Jumlah Gangguan ({period})",
+            ]
+        )
+        for row in report.devices:
+            if row.in_maintenance:
+                condition_label = "Pemeliharaan"
+                stability_label = "Pemeliharaan"
+            elif not row.is_active:
+                condition_label = "Tidak Aktif"
+                stability_label = "Menunggu Data"
+            elif row.uptime_percent is None:
+                condition_label = "Menunggu Data"
+                stability_label = "Menunggu Data"
+            elif row.uptime_percent >= 99.0:
+                condition_label = "Normal"
+                stability_label = "Stabil"
+            elif row.uptime_percent >= 95.0:
+                condition_label = "Sempat Terganggu"
+                stability_label = "Sempat Terganggu"
+            else:
+                condition_label = "Perlu Evaluasi"
+                stability_label = "Perlu Evaluasi"
+
+            latency_text = (
+                f"{row.avg_web_latency_ms / 1000:.2f} detik"
+                if row.avg_web_latency_ms is not None
+                else "—"
+            )
+            vm_load_text = (
+                f"CPU {row.avg_cpu_percent or 0}% / RAM {row.avg_memory_percent or 0}%"
+                if (row.avg_cpu_percent is not None or row.avg_memory_percent is not None)
+                else "Website Eksternal (Tanpa VM Internal)"
+            )
+            disk_text = f"{row.disk_percent}%" if row.disk_percent is not None else "—"
+
+            writer.writerow(
+                [
+                    sanitize_csv_cell(row.name),
+                    sanitize_csv_cell(condition_label),
+                    row.uptime_percent if row.uptime_percent is not None else "",
+                    sanitize_csv_cell(stability_label),
+                    sanitize_csv_cell(latency_text),
+                    sanitize_csv_cell(vm_load_text),
+                    sanitize_csv_cell(disk_text),
+                    row.incident_count,
+                ]
+            )
+        filename = f"laporan-layanan-monitora-{period}-{datetime.now(UTC):%Y-%m-%d}.csv"
+        return "\ufeff" + output.getvalue(), filename
+
     writer.writerow(
         [
             "Nama", "Jenis", "Alamat", "Lokasi", "Status",

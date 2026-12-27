@@ -23,7 +23,7 @@ export const ROOT_CAUSE_OPTIONS: Array<{value: RootCauseCategory; label: string}
   {value: "hardware_fault", label: "Kerusakan Perangkat"},
   {value: "software_load", label: "Beban Layanan / OS"},
   {value: "planned_maintenance", label: "Pemeliharaan Terjadwal"},
-  {value: "false_positive", label: "False Positive / Wajar"},
+  {value: "false_positive", label: "Bukan Gangguan (Kondisi Wajar)"},
 ];
 
 export function rootCauseLabel(code: string): string {
@@ -80,7 +80,7 @@ export function PostmortemModal({target, onClose, onSaved}: PostmortemModalProps
       onClose();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Gagal menyimpan catatan Post-Mortem.",
+        err instanceof ApiError ? err.message : "Gagal menyimpan catatan penyebab dan solusi.",
       );
     } finally {
       setSaving(false);
@@ -89,7 +89,7 @@ export function PostmortemModal({target, onClose, onSaved}: PostmortemModalProps
 
   return (
     <>
-      <DrawerScrim label="Tutup modal Post-Mortem" onClick={onClose} />
+      <DrawerScrim label="Tutup catatan penyebab dan solusi" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
@@ -103,7 +103,7 @@ export function PostmortemModal({target, onClose, onSaved}: PostmortemModalProps
           <div className="shrink-0 px-4 sm:px-5 py-4 border-b border-line flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-blue-700">
-                Memori Insiden (Post-Mortem)
+                Catatan Penyebab &amp; Solusi Gangguan
               </p>
               <h2 id="postmortem-title" className="m-0 mt-0.5 text-[16px] font-semibold text-ink-950 truncate">
                 {target.title}

@@ -186,22 +186,7 @@ export function DeviceHealthDrawer({
                   onClick={() => setDoctorOpen(true)}
                 >
                   <Icon name="check" className="w-4 h-4" />
-                  <span>Diagnosa Setup &amp; SNMP</span>
-                </button>
-              )}
-              {isAdmin && (
-                <button
-                  type="button"
-                  className={buttonClasses(
-                    {variant: "default"},
-                    maintLeft
-                      ? "border-blue-300 text-blue-800 bg-blue-100/70 hover:bg-blue-100"
-                      : "border-line-strong text-ink-800 bg-surface hover:bg-surface-subtle",
-                  )}
-                  onClick={() => setMaintenanceOpen(true)}
-                >
-                  <Icon name="wrench" className="w-4 h-4" />
-                  <span>{maintLeft ? `Pemeliharaan (${maintLeft})` : "Mode Pemeliharaan"}</span>
+                  <span>Cek Koneksi &amp; Pengaturan</span>
                 </button>
               )}
               {isAdmin && (
@@ -227,7 +212,7 @@ export function DeviceHealthDrawer({
                   }}
                 >
                   <Icon name="sparkles" className="w-4 h-4" />
-                  <span>Diagnosa &amp; Uji Live (AI)</span>
+                  <span>Diagnosa Otomatis (AI)</span>
                 </button>
               )}
             </div>
@@ -241,7 +226,7 @@ export function DeviceHealthDrawer({
                 </h3>
                 <p className="mt-0.5 mb-0 text-ink-500 text-[12px]">
                   Platform: {hypervisorPlatformLabel(device.hypervisor_host)} ·{" "}
-                  {hostedVms.length} VM tertaut
+                  {hostedVms.length} Mesin Virtual (VM) tertaut
                 </p>
               </div>
               <div className="grid grid-cols-3 gap-2.5 p-3 bg-surface-subtle border border-line rounded-lg text-center">
@@ -267,11 +252,11 @@ export function DeviceHealthDrawer({
 
               <div className="mt-4">
                 <h4 className="m-0 mb-2 text-[13px] font-semibold text-ink-900">
-                  VM di server fisik ini ({hostedVms.length})
+                  Mesin Virtual (VM) di server fisik ini ({hostedVms.length})
                 </h4>
                 {hostedVms.length === 0 ? (
                   <p className={cn(mutedClasses, "text-[12px]")}>
-                    Belum ada VM yang ditautkan ke server fisik ini. Tautkan melalui menu Website.
+                    Belum ada mesin virtual (VM) yang ditautkan ke server fisik ini. Tautkan melalui menu Website.
                   </p>
                 ) : (
                   <div className="grid gap-1.5">
@@ -321,7 +306,7 @@ export function DeviceHealthDrawer({
                 Tren performa (1 jam · Live 15 dtk)
               </h3>
               <p className="mt-0.5 mb-0 text-ink-500 text-[12px]">
-                Grafik historis singkat langsung dari Prometheus
+                Performa 1 jam terakhir (diperbarui tiap 15 detik)
               </p>
             </div>
             {telemetryLoading && !telemetry ? (
@@ -329,7 +314,7 @@ export function DeviceHealthDrawer({
             ) : !telemetry?.available || telemetry.panels.length === 0 ? (
               <EmptyState
                 title="Grafik belum tersedia"
-                description={telemetry?.message || "Prometheus belum merekam sampel untuk perangkat ini"}
+                description={telemetry?.message || "Belum ada data performa yang terekam untuk perangkat ini"}
               />
             ) : (
               <div className="grid gap-4">
@@ -420,7 +405,7 @@ export function DeviceHealthDrawer({
                   Port dan koneksi
                 </h3>
                 <p className="mt-0.5 mb-0 text-ink-500 text-[13px]">
-                  {health.ports.length} interface ditemukan
+                  {health.ports.length} lubang port / jalur terdeteksi
                 </p>
               </div>
               <div className="grid border border-line rounded-lg overflow-hidden">
@@ -437,7 +422,7 @@ export function DeviceHealthDrawer({
               onClick={() => setAdvanced((value) => !value)}
               aria-expanded={advanced}
             >
-              <span>Detail lanjutan</span>
+              <span>Rincian Teknis (Tim IT)</span>
               <span aria-hidden="true">{advanced ? "−" : "+"}</span>
             </button>
             {advanced && (
@@ -502,9 +487,9 @@ export function DeviceHealthDrawer({
 function PortRow({port}: {port: NetworkPort}) {
   const conditionLabels: Record<string, string> = {
     healthy: "Aktif",
-    normal_empty: "Kosong normal",
+    normal_empty: "Kosong (Normal)",
     disconnected: "Terputus",
-    unexpected_active: "Asing aktif",
+    unexpected_active: "Tercolok (Belum Terdaftar)",
     unknown: "Belum diketahui",
   };
   return (

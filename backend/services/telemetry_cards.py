@@ -150,7 +150,7 @@ def _classify_service(
             )
         if host_up is False and web_online is True:
             return (
-                "down",
+                "busy",
                 "Website masih merespons, namun agent exporter/VM tidak terjangkau",
                 "vm_down",
                 "Agent VM Bermasalah",
@@ -308,6 +308,7 @@ def fetch_service_cards(
             web_latency_ms=web_latency,
         )
 
+        viewer_web_url = web_target if web_target.startswith(("http://", "https://")) else None
         cards.append(
             TelemetryServiceCardRead(
                 device_id=device.id,
@@ -333,7 +334,7 @@ def fetch_service_cards(
                 hypervisor_host=(device.hypervisor_host or "") if is_admin else None,  # type: ignore[arg-type]
                 parent_device_id=device.parent_device_id if is_admin else None,
                 address=device.address if is_admin else None,
-                web_url=(web_target or "") if is_admin else None,
+                web_url=(web_target or "") if is_admin else viewer_web_url,
                 partitions=partitions_by_id.get(device.id, []) if is_admin else [],
             )
         )

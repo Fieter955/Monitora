@@ -213,7 +213,7 @@ export function WebServiceDrawer({
               {device ? "Edit Layanan Website" : "Tambah Layanan Website"}
             </h2>
             <p className={drawerSubtitleClasses(true)}>
-              Pantau 2 lapis (VM Exporter + HTTP/SSL) agar bisa membedakan VM mati vs aplikasi web
+              Pantau 2 lapis (Mesin Virtual (VM) + HTTP/SSL) agar bisa membedakan mesin virtual (VM) mati vs aplikasi web
               mati, atau pantau URL website eksternal saja.
             </p>
           </div>
@@ -249,10 +249,10 @@ export function WebServiceDrawer({
                   )}
                 >
                   <strong className="block text-[13.5px] font-semibold text-ink-900">
-                    VM di Server Fisik Kantor
+                    Pantau Lengkap Server VM + Website
                   </strong>
                   <small className="block mt-0.5 text-[12px] text-ink-600">
-                    Pantau CPU/RAM/Disk VM + URL HTTP/SSL sekaligus
+                    Pantau CPU, RAM &amp; Penyimpanan server sekaligus alamat web (wajib sudah terpasang agen Node/Windows Exporter di server)
                   </small>
                 </button>
                 <button
@@ -266,10 +266,10 @@ export function WebServiceDrawer({
                   )}
                 >
                   <strong className="block text-[13.5px] font-semibold text-ink-900">
-                    Website Eksternal / Hosting Luar
+                    Pantau Alamat Website Saja (Paling Mudah)
                   </strong>
                   <small className="block mt-0.5 text-[12px] text-ink-600">
-                    cPanel / cloud tanpa Server Fisik lokal (HTTP &amp; SSL)
+                    Cukup masukkan alamat http:// atau https:// (tanpa perlu pasang program agen apa pun di server)
                   </small>
                 </button>
               </div>
@@ -323,7 +323,7 @@ export function WebServiceDrawer({
                 </div>
                 <small className={fieldHintClasses}>
                   {hostingMode === "vm"
-                    ? "Isi URL ini agar Monitora dapat membedakan apakah aplikasi web yang mati (HTTP 502/500) atau VM-nya yang mati."
+                    ? "Isi URL ini agar Monitora dapat membedakan apakah aplikasi web yang mati (HTTP 502/500) atau mesin virtual (VM)-nya yang mati."
                     : "Monitora akan memeriksa kode HTTP, latensi respon (ms), dan sisa masa berlaku sertifikat SSL."}
                 </small>
                 {probeError && (
@@ -352,7 +352,7 @@ export function WebServiceDrawer({
                 <>
                   <div className={fieldClasses}>
                     <label htmlFor="ws-kind" className={fieldLabelClasses}>
-                      Tipe Hosting / OS VM
+                      Sistem Operasi Mesin Virtual (VM)
                     </label>
                     <select
                       id="ws-kind"
@@ -360,8 +360,8 @@ export function WebServiceDrawer({
                       value={kind}
                       onChange={(e) => setKind(e.target.value as WebRuntimeKind)}
                     >
-                      <option value="linux_server">VM Linux (Node Exporter)</option>
-                      <option value="windows_server">VM Windows (Windows Exporter)</option>
+                      <option value="linux_server">Mesin Virtual (VM) Linux (Node Exporter)</option>
+                      <option value="windows_server">Mesin Virtual (VM) Windows (Windows Exporter)</option>
                     </select>
                   </div>
 
@@ -411,7 +411,7 @@ export function WebServiceDrawer({
 
                   <div className={cn(fieldClasses, fieldFullClasses)}>
                     <label htmlFor="ws-ip" className={fieldLabelClasses}>
-                      Alamat IP VM
+                      Alamat IP Mesin Virtual (VM)
                     </label>
                     <input
                       id="ws-ip"
@@ -455,7 +455,7 @@ export function WebServiceDrawer({
                   Aktifkan pemantauan
                 </label>
                 <small className="text-ink-500 text-[12px] leading-4">
-                  Masukkan layanan website ini ke pemeriksaan berkala Prometheus &amp; Blackbox
+                  Masukkan layanan website ini ke pemeriksaan otomatis berkala
                 </small>
               </div>
             </div>

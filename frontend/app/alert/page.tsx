@@ -11,8 +11,10 @@ import {PlaybookCatalog} from "@/components/alerts/playbook-catalog";
 import {PostmortemModal} from "@/components/alerts/postmortem-modal";
 import {PageHeader} from "@/components/app-shell";
 import {Icon} from "@/components/icons";
+import {InfoTip} from "@/components/info-tip";
 import {EmptyState, StatusBadge} from "@/components/status";
 import {
+  CopyFeedbackIcon,
   Notice,
   buttonClasses,
   dataTableClasses,
@@ -30,7 +32,12 @@ import {
 } from "@/components/ui";
 import {ApiError, api} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import {openMonitoraAssistant, useMonitoraDataRefresh} from "@/lib/events";
+import {openMonitoraAssistant, useMonitoraDataRefresh, useSimpleViewMode} from "@/lib/events";
+import {
+  VIEWER_RELEVANT_ALERT_CODES,
+  buildWhatsAppIssueText,
+  getLaypersonAlertGuide,
+} from "@/lib/layperson-ui";
 import type {
   AlertItem,
   AlertProblemType,
@@ -77,8 +84,31 @@ function AlertsContent() {
   const [validateAlertTarget, setValidateAlertTarget] = useState<AlertItem | null>(null);
   const [revokingId, setRevokingId] = useState<number | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [copiedAlertKey, setCopiedAlertKey] = useState<string | null>(null);
+  const [simpleView] = useSimpleViewMode();
   const firstFocusedRowRef = useRef<HTMLTableRowElement | null>(null);
   const firstFocusedCardRef = useRef<HTMLElement | null>(null);
+
+  async function handleCopyAlertInfo(alertKey: string, alert: AlertItem) {
+    const targetTitle = alert.web_name || alert.device_name || alert.instance || "Layanan Kantor";
+    const summaryText = buildWhatsAppIssueText({
+      serviceName: targetTitle,
+      issueTitle: alert.name,
+      severity: alert.severity,
+      detail: alert.summary,
+      activeSince: alert.active_since,
+    });
+    try {
+      await navigator.clipboard.writeText(summaryText);
+      setCopiedAlertKey(alertKey);
+      window.setTimeout(
+        () => setCopiedAlertKey((prev) => (prev === alertKey ? null : prev)),
+        1800,
+      );
+    } catch {
+      // Abaikan jika clipboard tidak tersedia
+    }
+  }
 
   const focusedDevice =
     focusedDeviceId != null && focusedContext?.deviceId === focusedDeviceId
@@ -169,16 +199,43 @@ function AlertsContent() {
     };
   }, [focusedDeviceId]);
 
+  const isAdmin = user?.role === "admin";
+  const isTechView = isAdmin && !simpleView;
+
+  const visibleAlerts = useMemo(() => {
+    if (isTechView) return alerts;
+    return alerts
+      .filter((item) => {
+        if (!item.alert_code) return true;
+        return (
+          VIEWER_RELEVANT_ALERT_CODES.has(item.alert_code) ||
+          item.device_kind === "website" ||
+          item.device_kind === "linux_server" ||
+          item.device_kind === "windows_server" ||
+          Boolean(item.web_name)
+        );
+      })
+      .map((item) => {
+        if (!isAdmin) return item;
+        const guide = getLaypersonAlertGuide(item.alert_code, item.name);
+        return {
+          ...item,
+          name: guide.plainTitle,
+          instance: item.web_name || item.device_name || "Layanan Website",
+        };
+      });
+  }, [alerts, isAdmin, isTechView]);
+
   const orderedAlerts = useMemo(() => {
-    if (focusedDeviceId == null) return alerts;
+    if (focusedDeviceId == null) return visibleAlerts;
     const matching: AlertItem[] = [];
     const others: AlertItem[] = [];
-    for (const item of alerts) {
+    for (const item of visibleAlerts) {
       if (item.device_id === focusedDeviceId) matching.push(item);
       else others.push(item);
     }
     return [...matching, ...others];
-  }, [alerts, focusedDeviceId]);
+  }, [visibleAlerts, focusedDeviceId]);
 
   const hasFocusedAlert = useMemo(
     () =>
@@ -196,20 +253,31 @@ function AlertsContent() {
     }
   }, [loading, activeTab, hasFocusedAlert]);
 
-  const isAdmin = user?.role === "admin";
-  const critical = alerts.filter((item) => item.severity === "critical").length;
+  const visiblePlaybooks = useMemo(
+    () =>
+      isTechView
+        ? playbooks
+        : playbooks.filter((item) => VIEWER_RELEVANT_ALERT_CODES.has(item.alert_code)),
+    [isTechView, playbooks],
+  );
+  const critical = visibleAlerts.filter((item) => item.severity === "critical").length;
+  const effectiveTab: AlertPageTab =
+    !isTechView && (activeTab === "validations" || activeTab === "history")
+      ? "active"
+      : activeTab;
   const focusedLabel = focusedDevice
     ? focusedDevice.web_name || focusedDevice.name
     : focusedDeviceId != null
       ? `Layanan #${focusedDeviceId}`
       : "";
+  const isFocusedCritical = focusedHealth?.status === "critical";
 
   return (
     <>
       <PageHeader
         eyebrow="Tindak lanjut"
-        title="Alert"
-        description="Kondisi yang melewati ambang batas beserta panduan langkah penanganannya"
+        title="Gangguan & Peringatan"
+        description="Daftar layanan atau perangkat yang melewati batas normal beserta panduan langkah penanganannya"
         actions={
           <button
             className={buttonClasses()}
@@ -227,7 +295,7 @@ function AlertsContent() {
           tone="danger"
           mark="!"
           role="alert"
-          title={`${critical} alert kritis aktif`}
+          title={`${critical} gangguan kritis perlu segera ditangani`}
           description="Dahulukan pemeriksaan layanan yang tidak tersedia dan kapasitas disk yang menipis"
         />
       )}
@@ -236,60 +304,67 @@ function AlertsContent() {
         <button
           type="button"
           role="tab"
-          aria-selected={activeTab === "active"}
-          className={tabItemClasses(activeTab === "active")}
+          aria-selected={effectiveTab === "active"}
+          className={tabItemClasses(effectiveTab === "active")}
           onClick={() => setActiveTab("active")}
         >
-          Alert Aktif
+          Gangguan Aktif
           <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-surface-subtle border border-line text-[11px] font-semibold text-ink-700 tabular-nums">
-            {alerts.length}
+            {visibleAlerts.length}
           </span>
         </button>
 
         <button
           type="button"
           role="tab"
-          aria-selected={activeTab === "playbooks"}
-          className={tabItemClasses(activeTab === "playbooks")}
+          aria-selected={effectiveTab === "playbooks"}
+          className={tabItemClasses(effectiveTab === "playbooks")}
           onClick={() => setActiveTab("playbooks")}
         >
-          Panduan &amp; Opsi Penyelesaian
+          {isTechView ? "Panduan & Opsi Penyelesaian" : "Kamus Arti Peringatan"}
           <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-surface-subtle border border-line text-[11px] font-semibold text-ink-700 tabular-nums">
-            {playbooks.length}
+            {visiblePlaybooks.length}
           </span>
         </button>
 
-        {isAdmin && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "validations"}
-            className={tabItemClasses(activeTab === "validations")}
-            onClick={() => setActiveTab("validations")}
-          >
-            Validasi Wajar
-            <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-surface-subtle border border-line text-[11px] font-semibold text-ink-700 tabular-nums">
-              {validations.length}
-            </span>
-          </button>
+        {isTechView && (
+          <span className="inline-flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveTab === "validations"}
+              className={tabItemClasses(effectiveTab === "validations")}
+              onClick={() => setActiveTab("validations")}
+            >
+              Ditandai Wajar
+              <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-surface-subtle border border-line text-[11px] font-semibold text-ink-700 tabular-nums">
+                {validations.length}
+              </span>
+            </button>
+            <InfoTip
+              label="Ditandai Wajar"
+              content="Berisi peringatan yang sudah diperiksa manusia dan dinyatakan normal atau disengaja agar tidak memenuhi daftar gangguan aktif."
+              className="mb-2.5"
+            />
+          </span>
         )}
 
-        {isAdmin && (
+        {isTechView && (
           <button
             type="button"
             role="tab"
-            aria-selected={activeTab === "history"}
-            className={tabItemClasses(activeTab === "history")}
+            aria-selected={effectiveTab === "history"}
+            className={tabItemClasses(effectiveTab === "history")}
             onClick={() => setActiveTab("history")}
           >
-            Riwayat Insiden
+            Riwayat Gangguan
           </button>
         )}
       </div>
 
-      {activeTab === "active" && (
+      {effectiveTab === "active" && (
         <>
-          {isAdmin && triage && triage.incidents.length > 0 && (
+          {isTechView && triage && triage.incidents.length > 0 && (
             <AutoTriageBanner
               snapshot={triage}
               refreshing={refreshingTriage}
@@ -307,24 +382,73 @@ function AlertsContent() {
           )}
           {focusedDeviceId != null && !loading && !hasFocusedAlert && (
             <section
-              className="mb-5 p-4 rounded-card border-2 border-[#efbdb8] bg-danger-bg/45 shadow-card grid gap-3"
+              className={cn(
+                "mb-5 p-4 rounded-card border-2 shadow-card grid gap-3",
+                isFocusedCritical
+                  ? "border-[#efbdb8] bg-danger-bg/45"
+                  : "border-[#ead09a] bg-warning-bg/55",
+              )}
               aria-label="Diagnosis layanan terpilih"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="m-0 text-[12px] font-semibold uppercase tracking-wide text-danger">
-                    Masalah Terdeteksi · {focusedLabel}
+                  <p
+                    className={cn(
+                      "m-0 text-[12px] font-semibold uppercase tracking-wide",
+                      isFocusedCritical ? "text-danger" : "text-warning",
+                    )}
+                  >
+                    {isFocusedCritical ? "Masalah Terdeteksi" : "Perhatian Awal"} · {focusedLabel}
                   </p>
                   <h2 className="mt-1 mb-0 text-[15px] font-semibold text-ink-900">
                     {focusedHealth?.reason ||
-                      "Layanan mengalami gangguan atau beban tinggi pada pemeriksaan terbaru"}
+                      (isFocusedCritical
+                        ? "Layanan mengalami gangguan pada pemeriksaan terbaru"
+                        : "Layanan ini sedang mulai padat atau memerlukan perhatian awal")}
                   </h2>
                   <p className="mt-1 mb-0 text-[13px] text-ink-700">
-                    Belum ada rule alert Prometheus yang berstatus firing untuk layanan ini (masih
-                    dalam durasi evaluasi atau gangguan baru terjadi).
+                    {isFocusedCritical
+                      ? "Gangguan baru saja terdeteksi dan sedang diverifikasi otomatis oleh sistem pemantau."
+                      : "Kondisi ini belum melewati ambang alarm gangguan kritis sehingga tidak tercantum pada tabel alarm aktif di bawah."}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className={buttonClasses({size: "sm"})}
+                    onClick={async () => {
+                      const text = buildWhatsAppIssueText({
+                        serviceName: focusedLabel,
+                        issueTitle: isFocusedCritical
+                          ? "Masalah Terdeteksi"
+                          : "Perhatian Awal Kapasitas Layanan",
+                        severity: isFocusedCritical ? "critical" : "warning",
+                        detail:
+                          focusedHealth?.reason ||
+                          "Layanan perlu diperhatikan berdasarkan pemeriksaan terbaru.",
+                        webUrl: focusedDevice?.web_url,
+                      });
+                      try {
+                        await navigator.clipboard.writeText(text);
+                        setCopiedAlertKey("focused-device");
+                        window.setTimeout(
+                          () =>
+                            setCopiedAlertKey((prev) =>
+                              prev === "focused-device" ? null : prev,
+                            ),
+                          1800,
+                        );
+                      } catch {
+                        // Abaikan jika clipboard tidak tersedia
+                      }
+                    }}
+                  >
+                    <CopyFeedbackIcon
+                      copied={copiedAlertKey === "focused-device"}
+                      className="w-3.5 h-3.5"
+                    />
+                    {copiedAlertKey === "focused-device" ? "Tersalin" : "Salin ke WA Tim IT"}
+                  </button>
                   <Link
                     className={buttonClasses({size: "sm", variant: "primary"})}
                     href={`/website?device=${focusedDeviceId}`}
@@ -357,14 +481,14 @@ function AlertsContent() {
             <div className={panelHeaderClasses}>
               <div>
                 <h2 id="alert-list-title" className={panelTitleClasses}>
-                  Daftar alert aktif
+                  Daftar gangguan &amp; peringatan aktif
                 </h2>
                 <p className={panelSubtitleClasses}>
-                  Aturan dievaluasi Prometheus setiap 15 detik
+                  Diperiksa otomatis setiap 15 detik
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {isAdmin && orderedAlerts.length >= 2 && (
+                {isTechView && orderedAlerts.length >= 2 && (
                   <button
                     type="button"
                     className={buttonClasses({size: "sm", variant: "primary"})}
@@ -398,12 +522,20 @@ function AlertsContent() {
                 className="min-h-32 flex items-center justify-center gap-3 p-6 text-ink-600 text-left"
                 aria-live="polite"
               >
-                Memuat alert…
+                Memuat daftar gangguan…
               </div>
             ) : orderedAlerts.length === 0 ? (
               <EmptyState
-                title="Tidak ada alert aktif"
-                description="Semua target berada dalam kondisi yang ditetapkan"
+                title={
+                  focusedDeviceId != null && !hasFocusedAlert
+                    ? "Tidak ada alarm gangguan kritis lainnya"
+                    : "Tidak ada gangguan aktif"
+                }
+                description={
+                  focusedDeviceId != null && !hasFocusedAlert
+                    ? "Selain kondisi layanan yang disorot di atas, seluruh layanan lain berjalan normal"
+                    : "Seluruh layanan dan perangkat yang dipantau berada dalam kondisi normal"
+                }
               />
             ) : (
               <>
@@ -412,19 +544,19 @@ function AlertsContent() {
                     <thead>
                       <tr>
                         <th scope="col" className={thClasses}>
-                          Alert
+                          Jenis Gangguan
                         </th>
                         <th scope="col" className={thClasses}>
-                          Target
+                          Layanan / Perangkat
                         </th>
                         <th scope="col" className={thClasses}>
-                          Ringkasan
+                          Keterangan
                         </th>
                         <th scope="col" className={thClasses}>
                           Prioritas
                         </th>
                         <th scope="col" className={thClasses}>
-                          Aktif sejak
+                          Mulai Terjadi
                         </th>
                         <th scope="col" className={thClasses}>
                           <span className="sr-only">Tindakan</span>
@@ -479,16 +611,18 @@ function AlertsContent() {
                               {targetTitle ? (
                                 <div>
                                   <span className={tablePrimaryClasses}>{targetTitle}</span>
-                                  {alert.instance && alert.instance !== targetTitle && (
+                                  {isTechView && alert.instance && alert.instance !== targetTitle && (
                                     <code className="block font-mono text-[12px] tabular-nums text-ink-500 mt-0.5">
                                       {alert.instance}
                                     </code>
                                   )}
                                 </div>
-                              ) : (
+                              ) : isTechView ? (
                                 <code className="font-mono text-[13px] tabular-nums text-ink-900">
                                   {alert.instance}
                                 </code>
+                              ) : (
+                                <span className={tablePrimaryClasses}>Layanan Kantor</span>
                               )}
                             </td>
                             <td className={tdClasses}>
@@ -508,8 +642,8 @@ function AlertsContent() {
                               </span>
                             </td>
                             <td className={tdClasses}>
-                              <div className="flex justify-end gap-2 flex-wrap">
-                                {isAdmin && (
+                              <div className="flex justify-end gap-1.5 flex-wrap items-center">
+                                {isTechView && (
                                   <button
                                     type="button"
                                     className={buttonClasses(
@@ -535,13 +669,13 @@ function AlertsContent() {
                                     Diagnosa AI
                                   </button>
                                 )}
-                                {isAdmin && alert.requires_human_validation && (
+                                {isTechView && alert.requires_human_validation && (
                                   <button
                                     type="button"
                                     className={buttonClasses({size: "sm", variant: "primary"})}
                                     onClick={() => setValidateAlertTarget(alert)}
                                   >
-                                    Validasi Wajar
+                                    Tandai Wajar
                                   </button>
                                 )}
                                 <button
@@ -549,24 +683,94 @@ function AlertsContent() {
                                   className={buttonClasses({size: "sm"})}
                                   onClick={() => setGuideAlert(alert)}
                                 >
-                                  Panduan
+                                  {isTechView ? "Panduan" : "Apa Artinya?"}
                                 </button>
-                                {alert.device_id &&
-                                  (isService || !isAdmin ? (
-                                    <Link
+                                {!isTechView ? (
+                                  <>
+                                    <button
+                                      type="button"
                                       className={buttonClasses({size: "sm"})}
-                                      href={`/website?device=${alert.device_id}`}
+                                      title="Salin ringkasan gangguan untuk diteruskan ke WhatsApp tim IT"
+                                      onClick={() =>
+                                        void handleCopyAlertInfo(
+                                          `${alert.name}-${alert.instance}-${index}`,
+                                          alert,
+                                        )
+                                      }
                                     >
-                                      Lihat Grafik
-                                    </Link>
-                                  ) : (
-                                    <Link
-                                      className={buttonClasses({size: "sm"})}
-                                      href={`/peta?device=${alert.device_id}`}
+                                      <CopyFeedbackIcon
+                                        copied={
+                                          copiedAlertKey ===
+                                          `${alert.name}-${alert.instance}-${index}`
+                                        }
+                                        className="w-3.5 h-3.5"
+                                      />
+                                      {copiedAlertKey ===
+                                      `${alert.name}-${alert.instance}-${index}`
+                                        ? "Tersalin"
+                                        : "Salin ke WA Tim IT"}
+                                    </button>
+                                    {alert.device_id && (
+                                      <Link
+                                        className={buttonClasses({size: "sm"})}
+                                        href={`/website?device=${alert.device_id}`}
+                                      >
+                                        Lihat Grafik
+                                      </Link>
+                                    )}
+                                  </>
+                                ) : (
+                                  <details className="relative">
+                                    <summary
+                                      className={cn(
+                                        buttonClasses({size: "sm"}),
+                                        "list-none cursor-pointer select-none",
+                                      )}
                                     >
-                                      Temukan
-                                    </Link>
-                                  ))}
+                                      Lainnya ▾
+                                    </summary>
+                                    <div className="absolute right-0 top-full mt-1 z-30 min-w-[170px] p-1.5 rounded-lg border border-line bg-surface shadow-lg grid gap-1">
+                                      <button
+                                        type="button"
+                                        className="w-full px-2.5 py-1.5 rounded-md text-left text-[12.5px] font-medium text-ink-800 bg-transparent border-0 hover:bg-surface-subtle inline-flex items-center gap-2 cursor-pointer"
+                                        onClick={() =>
+                                          void handleCopyAlertInfo(
+                                            `${alert.name}-${alert.instance}-${index}`,
+                                            alert,
+                                          )
+                                        }
+                                      >
+                                        <CopyFeedbackIcon
+                                          copied={
+                                            copiedAlertKey ===
+                                            `${alert.name}-${alert.instance}-${index}`
+                                          }
+                                          className="w-3.5 h-3.5"
+                                        />
+                                        {copiedAlertKey ===
+                                        `${alert.name}-${alert.instance}-${index}`
+                                          ? "Tersalin"
+                                          : "Salin Info ke WA"}
+                                      </button>
+                                      {alert.device_id &&
+                                        (isService ? (
+                                          <Link
+                                            className="w-full px-2.5 py-1.5 rounded-md text-left text-[12.5px] font-medium text-ink-800 no-underline hover:bg-surface-subtle"
+                                            href={`/website?device=${alert.device_id}`}
+                                          >
+                                            Lihat Grafik
+                                          </Link>
+                                        ) : (
+                                          <Link
+                                            className="w-full px-2.5 py-1.5 rounded-md text-left text-[12.5px] font-medium text-ink-800 no-underline hover:bg-surface-subtle"
+                                            href={`/peta?device=${alert.device_id}`}
+                                          >
+                                            Lihat di Denah
+                                          </Link>
+                                        ))}
+                                    </div>
+                                  </details>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -625,22 +829,26 @@ function AlertsContent() {
                         </div>
 
                         <div className="min-w-0 text-[13px]">
-                          <span className="block text-[11.5px] font-medium text-ink-500">Target</span>
+                          <span className="block text-[11.5px] font-medium text-ink-500">
+                            Layanan / Perangkat
+                          </span>
                           {targetTitle ? (
                             <div>
                               <span className="font-medium text-ink-900 break-words">
                                 {targetTitle}
                               </span>
-                              {alert.instance && alert.instance !== targetTitle && (
+                              {isTechView && alert.instance && alert.instance !== targetTitle && (
                                 <code className="block font-mono text-[12px] tabular-nums text-ink-500 break-all">
                                   {alert.instance}
                                 </code>
                               )}
                             </div>
-                          ) : (
+                          ) : isTechView ? (
                             <code className="font-mono text-[12.5px] tabular-nums text-ink-900 break-all">
                               {alert.instance}
                             </code>
+                          ) : (
+                            <span className="font-medium text-ink-900">Layanan Kantor</span>
                           )}
                         </div>
 
@@ -649,7 +857,7 @@ function AlertsContent() {
                         </p>
 
                         <div className="text-[12px] text-ink-500 tabular-nums">
-                          Aktif sejak:{" "}
+                          Mulai terjadi:{" "}
                           <span className="text-ink-700 font-medium">
                             {alert.active_since
                               ? new Intl.DateTimeFormat("id-ID", {
@@ -661,7 +869,7 @@ function AlertsContent() {
                         </div>
 
                         <div className="flex flex-wrap gap-2 pt-2 border-t border-line/70">
-                          {isAdmin && (
+                          {isTechView && (
                             <button
                               type="button"
                               className={buttonClasses(
@@ -687,24 +895,49 @@ function AlertsContent() {
                               Diagnosa AI
                             </button>
                           )}
-                          {isAdmin && alert.requires_human_validation && (
+                          {isTechView && alert.requires_human_validation && (
                             <button
                               type="button"
                               className={buttonClasses({size: "sm", variant: "primary"})}
                               onClick={() => setValidateAlertTarget(alert)}
                             >
-                              Validasi Wajar
+                              Tandai Wajar
                             </button>
                           )}
                           <button
                             type="button"
                             className={buttonClasses({size: "sm"})}
+                            title="Salin ringkasan gangguan untuk diteruskan ke WhatsApp tim IT"
+                            onClick={() =>
+                              void handleCopyAlertInfo(
+                                `mobile-${alert.name}-${alert.instance}-${index}`,
+                                alert,
+                              )
+                            }
+                          >
+                            <CopyFeedbackIcon
+                              copied={
+                                copiedAlertKey ===
+                                `mobile-${alert.name}-${alert.instance}-${index}`
+                              }
+                              className="w-3.5 h-3.5"
+                            />
+                            {copiedAlertKey ===
+                            `mobile-${alert.name}-${alert.instance}-${index}`
+                              ? "Tersalin"
+                              : isTechView
+                                ? "Salin Info"
+                                : "Salin ke WA Tim IT"}
+                          </button>
+                          <button
+                            type="button"
+                            className={buttonClasses({size: "sm"})}
                             onClick={() => setGuideAlert(alert)}
                           >
-                            Panduan
+                            {isTechView ? "Panduan" : "Apa Artinya?"}
                           </button>
                           {alert.device_id &&
-                            (isService || !isAdmin ? (
+                            (isService || !isTechView ? (
                               <Link
                                 className={buttonClasses({size: "sm"})}
                                 href={`/website?device=${alert.device_id}`}
@@ -716,7 +949,7 @@ function AlertsContent() {
                                 className={buttonClasses({size: "sm"})}
                                 href={`/peta?device=${alert.device_id}`}
                               >
-                                Temukan
+                                Lihat di Denah
                               </Link>
                             ))}
                         </div>
@@ -730,25 +963,25 @@ function AlertsContent() {
         </>
       )}
 
-      {activeTab === "playbooks" && (
+      {effectiveTab === "playbooks" && (
         <PlaybookCatalog
-          playbooks={playbooks}
+          playbooks={visiblePlaybooks}
           loading={loading}
-          isAdmin={isAdmin}
+          isAdmin={isTechView}
           onChanged={() => void refreshPlaybooks()}
         />
       )}
 
-      {activeTab === "validations" && isAdmin && (
+      {effectiveTab === "validations" && isTechView && (
         <section className={panelClasses} aria-labelledby="validation-list-title">
           <div className={panelHeaderClasses}>
             <div>
-              <h2 id="validation-list-title" className={panelTitleClasses}>
-                Daftar alert yang divalidasi wajar
-              </h2>
-              <p className={panelSubtitleClasses}>
-                Alert di bawah ini disembunyikan dari daftar aktif karena telah dikonfirmasi wajar oleh operator
-              </p>
+                <h2 id="validation-list-title" className={panelTitleClasses}>
+                  Daftar peringatan yang ditandai wajar
+                </h2>
+                <p className={panelSubtitleClasses}>
+                  Peringatan di bawah ini disembunyikan dari daftar aktif karena kondisinya memang disengaja atau sudah dikonfirmasi wajar
+                </p>
             </div>
           </div>
 
@@ -760,8 +993,8 @@ function AlertsContent() {
 
           {validations.length === 0 ? (
             <EmptyState
-              title="Belum ada alert yang divalidasi wajar"
-              description="Gunakan tombol Validasi Wajar pada alert yang memerlukan konfirmasi manusia"
+              title="Belum ada peringatan yang ditandai wajar"
+              description="Gunakan tombol Tandai Wajar pada peringatan yang sudah diperiksa dan memang normal"
             />
           ) : (
             <>
@@ -920,7 +1153,7 @@ function AlertsContent() {
         </section>
       )}
 
-      {activeTab === "history" && isAdmin && (
+      {effectiveTab === "history" && isTechView && (
         <IncidentHistoryPanel
           refreshSignal={historyRefreshSeq}
           onEditPostmortem={(item) =>
@@ -938,7 +1171,7 @@ function AlertsContent() {
       <AlertGuideModal
         alert={guideAlert}
         playbooks={playbooks}
-        isAdmin={isAdmin}
+        isAdmin={isTechView}
         onClose={() => setGuideAlert(null)}
         onManagePlaybooks={() => setActiveTab("playbooks")}
       />
@@ -965,7 +1198,7 @@ function AlertsContent() {
 export default function AlertsPage() {
   return (
     <Suspense
-      fallback={<div className="p-8 text-ink-600">Memuat halaman alert…</div>}
+      fallback={<div className="p-8 text-ink-600">Memuat daftar gangguan…</div>}
     >
       <AlertsContent />
     </Suspense>

@@ -4,6 +4,7 @@ import {useCallback, useEffect, useMemo, useState} from "react";
 import Link from "next/link";
 import {PageHeader} from "@/components/app-shell";
 import {Icon} from "@/components/icons";
+import {InfoTip} from "@/components/info-tip";
 import {EmptyState} from "@/components/status";
 import {
   Notice,
@@ -28,7 +29,13 @@ import {
 } from "@/components/ui";
 import {ApiError, api, formatBits} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import {openMonitoraAssistant} from "@/lib/events";
+import {openMonitoraAssistant, useSimpleViewMode} from "@/lib/events";
+import {
+  formatLaypersonLatency,
+  formatLaypersonUptimeContext,
+  formatOutageCause,
+  formatSystemNoticeMessage,
+} from "@/lib/layperson-ui";
 import type {
   ConnectionReportResponse,
   IpActivityReportResponse,
@@ -127,7 +134,9 @@ function OutageTable({
                   <td className={cn(tdClasses, "text-[12px] tabular-nums whitespace-nowrap")}>{formatDateTime(ev.started_at)}</td>
                   <td className={cn(tdClasses, "text-[12px] tabular-nums whitespace-nowrap")}>{formatDateTime(ev.resolved_at)}</td>
                   <td className={cn(tdClasses, "tabular-nums")}>{formatDuration(ev.duration_seconds)}</td>
-                  <td className={cn(tdClasses, "text-[12px] text-ink-700")}>{ev.summary || ev.cause_code}</td>
+                  <td className={cn(tdClasses, "text-[12px] text-ink-700")}>
+                    {formatOutageCause(ev.summary, ev.cause_code)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -156,6 +165,7 @@ export default function ReportsPage() {
   const [mountedArchives, setMountedArchives] = useState<MountedArchiveSummaryResponse | null>(
     null,
   );
+  const [simpleView] = useSimpleViewMode();
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -174,6 +184,64 @@ export default function ReportsPage() {
 
   const today = new Intl.DateTimeFormat("id-ID", {dateStyle: "long"}).format(new Date());
   const isAdmin = user?.role === "admin";
+  const isTechView = isAdmin && !simpleView;
+  const effectiveTab: ReportTab =
+    !isTechView && (tab === "connections" || tab === "ip_activity") ? "sla" : tab;
+
+  const visibleReportDevices = useMemo(() => {
+    const list = report?.devices ?? [];
+    if (isTechView) return list;
+    return list.filter((row) =>
+      ["website", "linux_server", "windows_server"].includes(row.kind),
+    );
+  }, [isTechView, report?.devices]);
+
+  const stableServiceCount = useMemo(
+    () =>
+      visibleReportDevices.filter(
+        (row) => row.uptime_percent != null && row.uptime_percent >= 99.0,
+      ).length,
+    [visibleReportDevices],
+  );
+  const periodLabel = useMemo(() => {
+    if (period === "custom") return `${startDate} s.d. ${endDate}`;
+    return PERIOD_OPTIONS.find((opt) => opt.key === period)?.label ?? period;
+  }, [endDate, period, startDate]);
+  const customDays = useMemo(() => {
+    const startMs = new Date(`${startDate}T00:00:00`).getTime();
+    const endMs = new Date(`${endDate}T00:00:00`).getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return 30;
+    return Math.max(1, Math.round((endMs - startMs) / 86_400_000) + 1);
+  }, [endDate, startDate]);
+  const avgUptimeCtx = useMemo(
+    () => formatLaypersonUptimeContext(report?.average_uptime_percent, period, customDays),
+    [customDays, period, report?.average_uptime_percent],
+  );
+
+  const executiveSummary = useMemo(() => {
+    if (!report) return null;
+    const avgUp = report.average_uptime_percent;
+    const ispCount = report.isp_outages?.length ?? 0;
+    const devCount = report.device_outages?.length ?? 0;
+    const parts: string[] = [];
+    if (avgUp != null) {
+      const verdict = avgUp >= 99 ? "sangat stabil" : avgUp >= 95 ? "cukup baik namun sempat terganggu" : "memerlukan evaluasi perbaikan";
+      parts.push(`Rata-rata ketersediaan layanan tercatat ${formatPct(avgUp)} (${verdict}).`);
+    } else {
+      parts.push("Persentase ketersediaan layanan belum tersedia dari data grafik historis.");
+    }
+    if (ispCount === 0 && devCount === 0) {
+      parts.push("Tidak ada kejadian terputus baik pada jalur internet utama (ISP) maupun perangkat/layanan internal.");
+    } else {
+      parts.push(
+        `Tercatat ${ispCount} kejadian putus jalur internet utama (ISP) dan ${devCount} kejadian putus pada perangkat/layanan internal.`,
+      );
+    }
+    if (report.mttr_seconds != null) {
+      parts.push(`Rata-rata waktu pemulihan hingga kembali normal adalah ${formatDuration(report.mttr_seconds)}.`);
+    }
+    return parts.join(" ");
+  }, [report]);
 
   const periodQueryString = useMemo(() => {
     const params = new URLSearchParams({period});
@@ -226,7 +294,7 @@ export default function ReportsPage() {
       setMessage(res.message);
       await loadData();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal menjalankan scan ARP.");
+      setError(err instanceof ApiError ? err.message : "Gagal menjalankan pemindaian jaringan.");
     } finally {
       setScanning(false);
     }
@@ -244,18 +312,18 @@ export default function ReportsPage() {
   }, [connReport?.rows, connSearch]);
 
   const activeCsvHref =
-    tab === "connections"
+    effectiveTab === "connections"
       ? "/api/v1/reports/connections.csv"
-      : tab === "ip_activity"
+      : effectiveTab === "ip_activity"
         ? `/api/v1/reports/ip-activity.csv?${periodQueryString}&event_type=${ipEventFilter}`
         : `/api/v1/reports/status.csv?${periodQueryString}`;
 
   const printTitle =
-    tab === "connections"
+    effectiveTab === "connections"
       ? "Laporan Pemetaan Koneksi Fisik (Tiap Perangkat Terhubung ke Mana)"
-      : tab === "ip_activity"
+      : effectiveTab === "ip_activity"
         ? "Laporan Deteksi IP Baru & Kehilangan IP Lama di Balik Hub"
-        : "Laporan SLA, Bandwidth & Riwayat Terputus (ISP vs Perangkat)";
+        : "Laporan Ketersediaan Layanan, Bandwidth & Riwayat Gangguan";
 
   return (
     <>
@@ -271,7 +339,7 @@ export default function ReportsPage() {
         <PageHeader
           eyebrow="Dokumentasi & Evaluasi"
           title="Pusat Laporan Monitora"
-          description="Evaluasi SLA/uptime, puncak Upload/Download, riwayat putus ISP vs perangkat, pemetaan colokan kabel, dan deteksi IP di balik Hub (CSV & PDF)"
+          description="Ringkasan ketersediaan layanan, pemakaian internet tertinggi, riwayat waktu putus ISP vs perangkat kantor, serta pemetaan kabel (CSV & PDF)"
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" className={buttonClasses()} onClick={() => window.print()}>
@@ -287,22 +355,22 @@ export default function ReportsPage() {
         />
 
         <div className={cn(tabBarClasses, "mb-4")} role="tablist" aria-label="Jenis laporan">
-          <button type="button" role="tab" aria-selected={tab === "sla"} className={tabItemClasses(tab === "sla")} onClick={() => setTab("sla")}>
-            SLA, Bandwidth &amp; Riwayat Putus
+          <button type="button" role="tab" aria-selected={effectiveTab === "sla"} className={tabItemClasses(effectiveTab === "sla")} onClick={() => setTab("sla")}>
+            Ketersediaan &amp; Riwayat Putus
           </button>
-          {isAdmin && (
-            <button type="button" role="tab" aria-selected={tab === "connections"} className={tabItemClasses(tab === "connections")} onClick={() => setTab("connections")}>
+          {isTechView && (
+            <button type="button" role="tab" aria-selected={effectiveTab === "connections"} className={tabItemClasses(effectiveTab === "connections")} onClick={() => setTab("connections")}>
               Pemetaan Koneksi Kabel
             </button>
           )}
-          {isAdmin && (
-            <button type="button" role="tab" aria-selected={tab === "ip_activity"} className={tabItemClasses(tab === "ip_activity")} onClick={() => setTab("ip_activity")}>
-              Deteksi IP Baru &amp; Hilang (Hub)
+          {isTechView && (
+            <button type="button" role="tab" aria-selected={effectiveTab === "ip_activity"} className={tabItemClasses(effectiveTab === "ip_activity")} onClick={() => setTab("ip_activity")}>
+              Perangkat Keluar-Masuk (Hub)
             </button>
           )}
         </div>
 
-        {tab !== "connections" && (
+        {effectiveTab !== "connections" && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <div className={segmentedTrackClasses} role="group" aria-label="Pilih periode laporan">
@@ -333,67 +401,175 @@ export default function ReportsPage() {
 
       {error && <Notice tone="danger" mark="!" role="alert" title="Gagal memuat laporan" description={error} />}
       {message && <Notice tone="info" mark="✓" role="status" title="Berhasil" description={message} />}
-      {mountedArchives && mountedArchives.mounted_count > 0 && (
+      {isTechView && mountedArchives && mountedArchives.mounted_count > 0 && (
         <Notice
           tone="info"
           mark="i"
           role="status"
-          title={`${mountedArchives.mounted_count} arsip historis NAS sedang aktif (di-mount)`}
+          title={`${mountedArchives.mounted_count} paket data arsip lama sedang digabungkan`}
           description={
             <>
               Data arsip tergabung otomatis ke laporan ini:{" "}
               {mountedArchives.archives.map((a) => a.label).join(", ")}.{" "}
-              {isAdmin && (
-                <Link href="/pengaturan?tab=archives" className="underline font-medium">
-                  Kelola atau lepas di Pengaturan
-                </Link>
-              )}
+              <Link href="/pengaturan?tab=archives" className="underline font-medium">
+                Kelola atau lepas di Pengaturan
+              </Link>
             </>
           }
         />
       )}
 
-      {tab === "sla" && (
+      {effectiveTab === "sla" && (
         <>
           {report && !report.prometheus_available && (
-            <Notice tone="warning" mark="!" role="status" title="Data historis Prometheus sementara tidak tersedia" description={report.message ?? "Daftar perangkat & riwayat putus dari database tetap ditampilkan."} />
+            <Notice
+              tone="warning"
+              mark="!"
+              role="status"
+              title="Data grafik historis sementara belum terhubung"
+              description={formatSystemNoticeMessage(
+                report.message ?? "Daftar perangkat & riwayat putus dari database tetap ditampilkan.",
+                isTechView,
+              )}
+            />
+          )}
+
+          {executiveSummary && (
+            <section
+              className="mb-5 px-5 py-4 rounded-card border border-[#c4dff2] bg-[#f2f8fd] text-[#123f5c]"
+              aria-label="Kesimpulan laporan"
+            >
+              <strong className="block text-[14px] font-semibold">
+                Kesimpulan Periode {periodLabel}
+              </strong>
+              <p className="mt-1 mb-0 text-[13px] leading-relaxed">{executiveSummary}</p>
+            </section>
           )}
 
           <section className={cn(panelClasses, "mb-5 grid grid-cols-4 max-[820px]:grid-cols-2 divide-x divide-line max-[820px]:divide-x-0 max-[820px]:gap-px max-[820px]:bg-line")}>
             <div className="p-4 bg-surface">
-              <span className="block text-[12px] text-ink-600">Rata-rata SLA Uptime</span>
+              <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-600">
+                <span>Rata-rata Waktu Aktif (Uptime)</span>
+                <InfoTip
+                  label="Uptime"
+                  align="left"
+                  content="Persentase waktu perangkat atau website menyala normal tanpa gangguan. Idealnya ≥ 99%."
+                />
+              </span>
               <strong className="mt-1.5 block text-[24px] font-semibold tabular-nums text-ink-900">
                 {loading ? "—" : formatPct(report?.average_uptime_percent)}
               </strong>
-              {report?.resolution_used && (
+              {!loading && avgUptimeCtx && (
+                <small
+                  className={cn(
+                    "mt-0.5 block text-[11.5px] font-medium",
+                    avgUptimeCtx.tone === "success"
+                      ? "text-success"
+                      : avgUptimeCtx.tone === "warning"
+                        ? "text-warning"
+                        : "text-danger",
+                  )}
+                >
+                  {avgUptimeCtx.badgeLabel} · {avgUptimeCtx.downtimeText}
+                </small>
+              )}
+              {isTechView && report?.resolution_used && (
                 <small className="block text-[11px] text-ink-500">Resolusi: {report.resolution_used}</small>
               )}
             </div>
+            {isTechView ? (
+              <>
+                <div className="p-4 bg-surface">
+                  <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-600">
+                    <span>Puncak Pemakaian Download</span>
+                    <InfoTip
+                      label="Puncak Pemakaian Download"
+                      align="left"
+                      content="Angka pemakaian data masuk tersibuk di kantor (bukan hasil tes batas kecepatan paket internet ISP)."
+                    />
+                  </span>
+                  <strong className="mt-1.5 block text-[18px] font-semibold tabular-nums text-emerald-700">
+                    {report?.wan_download_max_bps != null ? formatBits(report.wan_download_max_bps) : "—"}
+                  </strong>
+                  <small className="block text-[11.5px] text-ink-500 tabular-nums">
+                    {report?.wan_download_min_bps != null
+                      ? `Saat kantor sepi: ${formatBits(report.wan_download_min_bps)}`
+                      : "Trafik unduh tersibuk kantor"}
+                  </small>
+                </div>
+                <div className="p-4 bg-surface">
+                  <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-600">
+                    <span>Puncak Pemakaian Upload</span>
+                    <InfoTip
+                      label="Puncak Pemakaian Upload"
+                      align="right"
+                      content="Angka pemakaian data keluar tersibuk di kantor seperti unggah dokumen atau rapat video (bukan batas kecepatan ISP)."
+                    />
+                  </span>
+                  <strong className="mt-1.5 block text-[18px] font-semibold tabular-nums text-orange-700">
+                    {report?.wan_upload_max_bps != null ? formatBits(report.wan_upload_max_bps) : "—"}
+                  </strong>
+                  <small className="block text-[11.5px] text-ink-500 tabular-nums">
+                    {report?.wan_upload_min_bps != null
+                      ? `Saat kantor sepi: ${formatBits(report.wan_upload_min_bps)}`
+                      : "Trafik kirim tersibuk kantor"}
+                  </small>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="p-4 bg-surface">
+                  <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-600">
+                    <span>Layanan Stabil (≥ 99%)</span>
+                    <InfoTip
+                      label="Layanan Stabil"
+                      align="left"
+                      content="Jumlah layanan website yang menyala lancar minimal 99% selama periode laporan ini."
+                    />
+                  </span>
+                  <strong className="mt-1.5 block text-[24px] font-semibold tabular-nums text-success">
+                    {loading ? "—" : `${stableServiceCount} / ${visibleReportDevices.length}`}
+                  </strong>
+                  <small className="block text-[11.5px] text-ink-500">
+                    Memenuhi target kelancaran
+                  </small>
+                </div>
+                <div className="p-4 bg-surface">
+                  <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-600">
+                    <span>Total Kejadian Terputus</span>
+                    <InfoTip
+                      label="Total Kejadian Terputus"
+                      align="right"
+                      content="Total catatan berapa kali jalur internet kantor (ISP) atau layanan website sempat terputus pada periode ini."
+                    />
+                  </span>
+                  <strong className="mt-1.5 block text-[24px] font-semibold tabular-nums text-ink-900">
+                    {loading
+                      ? "—"
+                      : `${(report?.isp_outages?.length ?? 0) + (report?.device_outages?.length ?? 0)} kali`}
+                  </strong>
+                  <small className="block text-[11.5px] text-ink-500">
+                    Internet ISP: {report?.isp_outages?.length ?? 0}x · Layanan Web: {report?.device_outages?.length ?? 0}x
+                  </small>
+                </div>
+              </>
+            )}
             <div className="p-4 bg-surface">
-              <span className="block text-[12px] text-ink-600">Download Maks / Min</span>
-              <strong className="mt-1.5 block text-[18px] font-semibold tabular-nums text-emerald-700">
-                {report?.wan_download_max_bps != null ? formatBits(report.wan_download_max_bps) : "—"}
-              </strong>
-              <small className="block text-[11.5px] text-ink-500 tabular-nums">
-                Min: {report?.wan_download_min_bps != null ? formatBits(report.wan_download_min_bps) : "—"}
-              </small>
-            </div>
-            <div className="p-4 bg-surface">
-              <span className="block text-[12px] text-ink-600">Upload Maks / Min</span>
-              <strong className="mt-1.5 block text-[18px] font-semibold tabular-nums text-orange-700">
-                {report?.wan_upload_max_bps != null ? formatBits(report.wan_upload_max_bps) : "—"}
-              </strong>
-              <small className="block text-[11.5px] text-ink-500 tabular-nums">
-                Min: {report?.wan_upload_min_bps != null ? formatBits(report.wan_upload_min_bps) : "—"}
-              </small>
-            </div>
-            <div className="p-4 bg-surface">
-              <span className="block text-[12px] text-ink-600">Rata-rata Pulih (MTTR)</span>
+              <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-600">
+                <span>Rata-rata Waktu Pulih</span>
+                <InfoTip
+                  label="Rata-rata Waktu Pulih"
+                  align="right"
+                  content="Rata-rata durasi yang dibutuhkan sejak layanan atau perangkat terputus hingga kembali aktif normal."
+                />
+              </span>
               <strong className="mt-1.5 block text-[24px] font-semibold tabular-nums text-ink-900">
                 {loading ? "—" : formatDuration(report?.mttr_seconds)}
               </strong>
               <small className="block text-[11px] text-ink-500">
-                ISP: {report?.isp_outages?.length ?? 0}x · Perangkat: {report?.device_outages?.length ?? 0}x
+                {isTechView
+                  ? `ISP: ${report?.isp_outages?.length ?? 0}x · Perangkat: ${report?.device_outages?.length ?? 0}x`
+                  : "Durasi rata-rata hingga kembali normal"}
               </small>
             </div>
           </section>
@@ -401,13 +577,13 @@ export default function ReportsPage() {
           <section className={cn(panelClasses, "mb-5")}>
             <div className={panelHeaderClasses}>
               <div>
-                <h2 className={panelTitleClasses}>SLA, Beban &amp; Bandwidth Tertinggi/Terendah</h2>
+                <h2 className={panelTitleClasses}>Ketersediaan Layanan, Beban &amp; Pemakaian Internet</h2>
                 <p className={panelSubtitleClasses}>
-                  Angka upload/download dihitung dari laju trafik interface SNMP perangkat pada rentang terpilih
+                  Persentase waktu layanan aktif (uptime) serta pemakaian sumber daya pada periode terpilih
                 </p>
               </div>
             </div>
-            {!report || report.devices.length === 0 ? (
+            {!report || visibleReportDevices.length === 0 ? (
               <EmptyState title="Belum ada target laporan" description="Tambahkan perangkat atau website terlebih dahulu" />
             ) : (
               <div className={tableWrapClasses}>
@@ -415,37 +591,88 @@ export default function ReportsPage() {
                   <thead>
                     <tr>
                       <th className={thClasses}>Layanan / Perangkat</th>
-                      <th className={thClasses}>SLA</th>
-                      <th className={thClasses}>CPU (Rata/Maks)</th>
-                      <th className={thClasses}>Memori / Disk</th>
-                      {isAdmin && <th className={thClasses}>Download (Min / Maks)</th>}
-                      {isAdmin && <th className={thClasses}>Upload (Min / Maks)</th>}
-                      <th className={cn(thClasses, "text-right")}>Insiden</th>
+                      <th className={thClasses}>Ketersediaan</th>
+                      <th className={thClasses}>Prosesor (Rata / Puncak)</th>
+                      <th className={thClasses}>Memori (RAM)</th>
+                      <th className={thClasses}>Penyimpanan (Disk)</th>
+                      {isTechView && <th className={thClasses}>Download (Min / Maks)</th>}
+                      {isTechView && <th className={thClasses}>Upload (Min / Maks)</th>}
+                      <th className={cn(thClasses, "text-right")}>Gangguan</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {report.devices.map((row) => (
-                      <tr key={row.device_id} className={tableRowClasses}>
-                        <td className={tdClasses}>
-                          <strong className={tablePrimaryClasses}>{row.name}</strong>
-                          {isAdmin && <span className="block text-[11px] text-ink-500">{row.address || row.kind}</span>}
-                        </td>
-                        <td className={tdClasses}>{row.in_maintenance ? "Pemeliharaan" : formatPct(row.uptime_percent)}</td>
-                        <td className={cn(tdClasses, "tabular-nums")}>{formatPct(row.avg_cpu_percent)} / {formatPct(row.max_cpu_percent)}</td>
-                        <td className={cn(tdClasses, "tabular-nums")}>{formatPct(row.avg_memory_percent)} / {formatPct(row.disk_percent)}</td>
-                        {isAdmin && (
-                          <td className={cn(tdClasses, "tabular-nums text-[12px]")}>
-                            {row.max_download_bps != null ? `${formatBits(row.min_download_bps ?? 0)} / ${formatBits(row.max_download_bps)}` : "—"}
+                    {visibleReportDevices.map((row) => {
+                      const uptimeCtx = row.in_maintenance
+                        ? null
+                        : formatLaypersonUptimeContext(row.uptime_percent, period, customDays);
+                      const hasResourceRow =
+                        row.avg_cpu_percent != null ||
+                        row.max_cpu_percent != null ||
+                        row.avg_memory_percent != null ||
+                        row.disk_percent != null;
+                      return (
+                        <tr key={row.device_id} className={tableRowClasses}>
+                          <td className={tdClasses}>
+                            <strong className={tablePrimaryClasses}>{row.name}</strong>
+                            {isTechView ? (
+                              <span className="block text-[11px] text-ink-500">{row.address || row.kind}</span>
+                            ) : (
+                              row.avg_web_latency_ms != null && (
+                                <span className="block text-[11.5px] text-ink-500">
+                                  Rata-rata buka {formatLaypersonLatency(row.avg_web_latency_ms)}
+                                </span>
+                              )
+                            )}
                           </td>
-                        )}
-                        {isAdmin && (
-                          <td className={cn(tdClasses, "tabular-nums text-[12px]")}>
-                            {row.max_upload_bps != null ? `${formatBits(row.min_upload_bps ?? 0)} / ${formatBits(row.max_upload_bps)}` : "—"}
+                          <td className={tdClasses}>
+                            {row.in_maintenance ? (
+                              "Pemeliharaan"
+                            ) : (
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="tabular-nums font-medium">{formatPct(row.uptime_percent)}</span>
+                                {uptimeCtx && (
+                                  <span
+                                    title={uptimeCtx.downtimeText}
+                                    className={cn(
+                                      "inline-flex px-1.5 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap",
+                                      uptimeCtx.tone === "success"
+                                        ? "bg-success-bg text-success"
+                                        : uptimeCtx.tone === "warning"
+                                          ? "bg-warning-bg text-warning"
+                                          : "bg-danger-bg text-danger",
+                                    )}
+                                  >
+                                    {uptimeCtx.badgeLabel}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </td>
-                        )}
-                        <td className={cn(tdClasses, "text-right tabular-nums")}>{row.incident_count}</td>
-                      </tr>
-                    ))}
+                          {!hasResourceRow && !isTechView ? (
+                            <td colSpan={3} className={cn(tdClasses, "text-[12px] text-ink-600")}>
+                              Dipantau melalui akses alamat web &amp; keamanan HTTPS
+                            </td>
+                          ) : (
+                            <>
+                              <td className={cn(tdClasses, "tabular-nums")}>{formatPct(row.avg_cpu_percent)} / {formatPct(row.max_cpu_percent)}</td>
+                              <td className={cn(tdClasses, "tabular-nums")}>{formatPct(row.avg_memory_percent)}</td>
+                              <td className={cn(tdClasses, "tabular-nums")}>{formatPct(row.disk_percent)}</td>
+                            </>
+                          )}
+                          {isTechView && (
+                            <td className={cn(tdClasses, "tabular-nums text-[12px]")}>
+                              {row.max_download_bps != null ? `${formatBits(row.min_download_bps ?? 0)} / ${formatBits(row.max_download_bps)}` : "—"}
+                            </td>
+                          )}
+                          {isTechView && (
+                            <td className={cn(tdClasses, "tabular-nums text-[12px]")}>
+                              {row.max_upload_bps != null ? `${formatBits(row.min_upload_bps ?? 0)} / ${formatBits(row.max_upload_bps)}` : "—"}
+                            </td>
+                          )}
+                          <td className={cn(tdClasses, "text-right tabular-nums")}>{row.incident_count}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -453,20 +680,20 @@ export default function ReportsPage() {
           </section>
 
           <OutageTable
-            title="Riwayat Terputus dari ISP"
-            subtitle="Catatan akurat waktu putus & pulih jalur internet utama / WAN"
+            title="Riwayat Terputus Jalur Internet Utama (ISP)"
+            subtitle="Catatan akurat waktu putus & pulih jalur internet utama / penyedia layanan internet (ISP)"
             rows={report?.isp_outages ?? []}
-            emptyTitle="Tidak ada kejadian terputus dari ISP"
+            emptyTitle="Tidak ada kejadian terputus dari jalur internet utama (ISP)"
           />
 
           <OutageTable
-            title="Riwayat Terputus dari Perangkat Lain (Internal)"
-            subtitle="Catatan putus & pulih router, switch, AP, server, atau website internal"
+            title="Riwayat Terputus Perangkat & Layanan Internal"
+            subtitle="Catatan putus & pulih router, switch, Wi-Fi, server, Mesin Virtual (VM), atau website internal"
             rows={report?.device_outages ?? []}
-            emptyTitle="Tidak ada perangkat internal tercatat terputus"
+            emptyTitle="Tidak ada perangkat atau layanan internal tercatat terputus"
           />
 
-          {isAdmin && (
+          {isTechView && (
             <section className={cn(panelClasses, "print:hidden p-4 flex flex-wrap items-center justify-between gap-3")}>
               <div>
                 <h3 className="m-0 text-[15px] font-semibold text-ink-900">Ringkasan Piket &amp; Eksekutif (AI)</h3>
@@ -485,7 +712,7 @@ export default function ReportsPage() {
         </>
       )}
 
-      {tab === "connections" && isAdmin && (
+      {effectiveTab === "connections" && isTechView && (
         <section className={panelClasses}>
           <div className={panelHeaderClasses}>
             <div>
@@ -512,7 +739,7 @@ export default function ReportsPage() {
                     <th className={thClasses}>IP / Model</th>
                     <th className={thClasses}>Lokasi Ruangan</th>
                     <th className={thClasses}>Nyolok ke Induk / ISP</th>
-                    <th className={thClasses}>Port &amp; Nama SNMP</th>
+                    <th className={thClasses}>Lubang Port</th>
                     <th className={thClasses}>Media</th>
                     <th className={thClasses}>Status</th>
                   </tr>
@@ -545,7 +772,7 @@ export default function ReportsPage() {
         </section>
       )}
 
-      {tab === "ip_activity" && isAdmin && (
+      {effectiveTab === "ip_activity" && isTechView && (
         <div className="grid gap-5">
           <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
             <div className="flex flex-wrap items-center gap-2">
@@ -563,7 +790,7 @@ export default function ReportsPage() {
             </div>
             <button type="button" className={buttonClasses({variant: "primary", size: "sm"})} disabled={scanning} onClick={() => void handleScanIpNow()}>
               <Icon name="refresh" className={scanning ? "animate-spin" : undefined} />
-              {scanning ? "Memindai ARP…" : "Scan ARP Sekarang"}
+              {scanning ? "Memindai…" : "Pindai Jaringan Sekarang"}
             </button>
           </div>
 
@@ -591,20 +818,20 @@ export default function ReportsPage() {
               <div>
                 <h2 className={panelTitleClasses}>Riwayat Muncul &amp; Hilang IP di Balik Hub ({ipReport?.events.length ?? 0})</h2>
                 <p className={panelSubtitleClasses}>
-                  Dideteksi dari tabel ARP SNMP MikroTik + verifikasi ping ICMP. Hub unmanaged tidak melaporkan nomor lubang port fisiknya.
+                  Dideteksi otomatis dari daftar perangkat aktif pada router MikroTik. Hub biasa tidak melaporkan nomor lubang port fisiknya.
                 </p>
               </div>
             </div>
             {!ipReport || ipReport.events.length === 0 ? (
-              <EmptyState title="Belum ada perubahan IP tercatat" description="Pastikan port MikroTik sudah dicentang di menu Pengaturan lalu klik Scan ARP Sekarang" />
+              <EmptyState title="Belum ada perubahan IP tercatat" description="Pastikan port MikroTik sudah dicentang di menu Pengaturan → Pantauan IP per Port, lalu klik tombol Pindai Jaringan Sekarang" />
             ) : (
               <div className={tableWrapClasses}>
                 <table className={dataTableClasses}>
                   <thead>
                     <tr>
                       <th className={thClasses}>Waktu</th>
-                      <th className={thClasses}>Event</th>
-                      <th className={thClasses}>IP / MAC / Vendor</th>
+                      <th className={thClasses}>Perubahan</th>
+                      <th className={thClasses}>Alamat IP &amp; Perangkat</th>
                       <th className={thClasses}>Jalur Port &amp; Hub</th>
                       <th className={thClasses}>Keterangan</th>
                     </tr>
@@ -651,7 +878,7 @@ export default function ReportsPage() {
             </div>
             <div>
               <dt>Ekspor CSV</dt>
-              <dd>Format UTF-8 BOM yang langsung rapi saat dibuka di Microsoft Excel.</dd>
+              <dd>File tabel yang langsung tersusun rapi saat dibuka di Microsoft Excel.</dd>
             </div>
           </dl>
         </div>

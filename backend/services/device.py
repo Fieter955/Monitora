@@ -90,6 +90,12 @@ def redact_device_for_viewer(device: Device) -> DeviceRead:
         if device.kind in {DeviceKind.LINUX_SERVER.value, DeviceKind.WINDOWS_SERVER.value}
         else DeviceKind(device.kind)
     )
+    clean_web_url = (device.web_url or "").strip()
+    if not clean_web_url and device.kind == DeviceKind.WEBSITE.value:
+        cand = (device.prometheus_target or "").strip()
+        if cand.startswith(("http://", "https://")):
+            clean_web_url = cand
+    safe_web_url = clean_web_url if clean_web_url.startswith(("http://", "https://")) else ""
     return DeviceRead(
         id=device.id,
         name=service_name,
@@ -117,7 +123,7 @@ def redact_device_for_viewer(device: Device) -> DeviceRead:
         wan_if_name="",
         wan_if_index=None,
         web_name=service_name,
-        web_url="",
+        web_url=safe_web_url,
         hypervisor_host="",
         parent_device_id=None,
         port_count=None,

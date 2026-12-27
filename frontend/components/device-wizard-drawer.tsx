@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/icons";
+import { InfoTip } from "@/components/info-tip";
 import { DeviceImpactModal } from "@/components/perangkat/device-impact-modal";
 import { SnmpMismatchModal, type SnmpMismatchDiff } from "@/components/perangkat/snmp-mismatch-modal";
 import { EmptyState, StatusBadge } from "@/components/status";
@@ -43,9 +44,9 @@ import type {
 } from "@/lib/types";
 
 export const kindLabels: Record<DeviceKind, string> = {
-  hypervisor: "Server Fisik / Hypervisor",
-  linux_server: "Server VM (Linux)",
-  windows_server: "Server VM (Windows)",
+  hypervisor: "Server Fisik (Penampung Mesin Virtual / VM)",
+  linux_server: "Mesin Virtual (VM) Linux",
+  windows_server: "Mesin Virtual (VM) Windows",
   router: "Router / MikroTik",
   switch: "Switch",
   access_point: "Access Point",
@@ -607,9 +608,6 @@ export function DeviceWizardDrawer({
     if (form.name.trim().length < 2) {
       return "Nama unit perangkat minimal 2 karakter.";
     }
-    if (!(form.model_name ?? "").trim()) {
-      return "Model / Tipe perangkat wajib diisi.";
-    }
     if (!form.kind) {
       return "Jenis perangkat wajib diisi.";
     }
@@ -776,12 +774,28 @@ export function DeviceWizardDrawer({
         await onSaved(`${stored.name} tersimpan dan pemantauan telah diaktifkan.`, stored);
         return;
       }
+      const detectedModel = (result.detected_model ?? "").trim();
+      const userModel = (form.model_name ?? "").trim();
       const diff = detectSnmpMismatch(
-        form.model_name ?? "",
+        userModel,
         payload.port_count ?? null,
         form.kind,
         result,
       );
+      if (!userModel && detectedModel) {
+        const autoUpdated = await api<Device>(`/devices/${stored.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ model_name: detectedModel }),
+        }).catch(() => stored);
+        setSavedDevice(autoUpdated);
+        setForm((prev) => ({ ...prev, model_name: detectedModel }));
+        if (diff) {
+          setSnmpMismatch({ stored: autoUpdated, discovery: result, diff, isStock });
+          return;
+        }
+        await continueAfterDiscovery(autoUpdated, result, isStock);
+        return;
+      }
       if (diff) {
         setSnmpMismatch({ stored, discovery: result, diff, isStock });
         return;
@@ -1425,16 +1439,15 @@ function IdentityStep({
           </div>
           <div className={fieldClasses}>
             <label htmlFor="model-name" className={fieldLabelClasses}>
-              Model / Tipe perangkat
-              <span className="text-red-600 ml-0.5" aria-hidden="true">*</span>
+              Model / Tipe perangkat{" "}
+              <span className="text-ink-500 font-normal">(opsional)</span>
             </label>
             <input
               id="model-name"
               className={inputClasses}
-              required
               value={form.model_name ?? ""}
               onChange={(event) => setField("model_name", event.target.value)}
-              placeholder="Contoh: TP-Link EAP225 / MikroTik RB750Gr3"
+              placeholder="Contoh: TP-Link EAP225 (kosongkan bila belum tahu)"
             />
           </div>
           <div className={fieldClasses}>
@@ -1877,15 +1890,17 @@ function AccessStep({
                     onChange={(event) => changeMonitoringJob(event.target.value)}
                   >
                     <option value="node">
-                      Agent Linux / Proxmox (CPU, RAM, Storage, Jaringan — port 9100)
+                      Sistem Linux / Proxmox — Pantau CPU, RAM &amp; Penyimpanan (Agen port 9100)
                     </option>
                     <option value="snmp">
-                      SNMP — disarankan untuk VMware ESXi (CPU, RAM, Datastore, NIC)
+                      VMware ESXi — Pantau CPU, RAM &amp; Penyimpanan (via SNMP)
                     </option>
                     <option value="windows">
-                      Agent Windows / Hyper-V (CPU, RAM, Disk — port 9182)
+                      Sistem Windows / Hyper-V — Pantau CPU, RAM &amp; Penyimpanan (Agen port 9182)
                     </option>
-                    <option value="icmp">Cek Online / Offline saja (Ping)</option>
+                    <option value="icmp">
+                      Mudah — Cek Menyala / Mati saja (cukup alamat IP / Ping)
+                    </option>
                   </select>
                 </div>
               )}
@@ -2024,8 +2039,8 @@ function PortConfirmation({
   if (!discovery) {
     return (
       <EmptyState
-        title="Menunggu discovery"
-        description="Sistem sedang memeriksa kemampuan perangkat."
+        title="Memeriksa daftar port…"
+        description="Sistem sedang membaca informasi port dan kemampuan perangkat."
       />
     );
   }
@@ -2049,7 +2064,11 @@ function PortConfirmation({
       <Notice
         compact
         tone={discovery.state === "unavailable" ? "warning" : "info"}
-        title={discovery.state === "ready" ? "Discovery selesai" : "Discovery sebagian"}
+        title={
+          discovery.state === "ready"
+            ? "Pemeriksaan port selesai"
+            : "Pemeriksaan port sebagian"
+        }
         description={discovery.message}
       />
 
@@ -2075,7 +2094,7 @@ function PortConfirmation({
             </div>
             <div className={fieldClasses}>
               <label htmlFor="wan-interface" className={fieldLabelClasses}>
-                Interface penerima ISP
+                Port penerima jalur internet (ISP)
               </label>
               <select
                 id="wan-interface"
@@ -2092,7 +2111,7 @@ function PortConfirmation({
                   if (port) setWan(port);
                 }}
               >
-                <option value="">Pilih interface WAN</option>
+                <option value="">Pilih port jalur internet (WAN)</option>
                 {discovery.ports
                   .filter((port) => port.if_index != null)
                   .map((port) => {
@@ -2122,8 +2141,13 @@ function PortConfirmation({
         <section className="grid gap-[10px]" aria-labelledby="port-list-heading">
           <div className="flex items-baseline justify-between gap-3 flex-wrap">
             <div className="flex items-baseline gap-2 flex-wrap">
-              <h3 id="port-list-heading" className="m-0 text-ink-900 text-[14px] font-[750]">
-                Daftar port
+              <h3 id="port-list-heading" className="m-0 inline-flex items-center gap-1.5 text-ink-900 text-[14px] font-[750]">
+                <span>Daftar port</span>
+                <InfoTip
+                  label="fungsi port wajib dan cadangan"
+                  align="left"
+                  content="Port Wajib: peringatan berbunyi bila kabel terlepas. Port Cadangan: peringatan berbunyi bila tiba-tiba ada perangkat asing yang dicolok."
+                />
               </h3>
               <span className="text-ink-500 text-[12px] tabular-nums">
                 {discovery.ports.length} port · {activeCount} aktif · {downCount} kosong/down
@@ -2145,8 +2169,8 @@ function PortConfirmation({
               className="grid grid-cols-[minmax(0,1fr)_124px_156px] max-[620px]:hidden gap-3 items-center px-[14px] py-[9px] text-ink-600 bg-[#f2f5f7] border-b border-line-strong text-[11px] font-[750] tracking-[0.04em] uppercase"
               aria-hidden="true"
             >
-              <span>Interface</span>
-              <span>Status link</span>
+              <span>Nama Port</span>
+              <span>Status Kabel</span>
               <span>Fungsi port</span>
             </div>
             <div className="grid">
@@ -2298,7 +2322,7 @@ function detectSnmpMismatch(
   const diff: SnmpMismatchDiff = {};
   const detectedModel = (result.detected_model ?? "").trim();
   const userModel = formModel.trim();
-  if (detectedModel && detectedModel.toLowerCase() !== userModel.toLowerCase()) {
+  if (userModel && detectedModel && detectedModel.toLowerCase() !== userModel.toLowerCase()) {
     diff.model = { userValue: userModel, snmpValue: detectedModel };
   }
   if (

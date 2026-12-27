@@ -50,6 +50,12 @@ interface SeriesMeta {
   interfaceName: string;
 }
 
+function formatSeriesLabel(label: string): string {
+  return label
+    .replace(/^VM\s*·\s*/i, "Mesin Virtual (VM) · ")
+    .replace(/\bVM\b/g, "Mesin Virtual (VM)");
+}
+
 function parseSeriesMeta(seriesList: TelemetrySeries[]): SeriesMeta[] {
   const hasIn = seriesList.some((s) => s.label.startsWith("Masuk · "));
   const hasOut = seriesList.some((s) => s.label.startsWith("Keluar · "));
@@ -59,12 +65,27 @@ function parseSeriesMeta(seriesList: TelemetrySeries[]): SeriesMeta[] {
   let colorCursor = 0;
 
   return seriesList.map((s, idx) => {
-    const isIn = s.label.startsWith("Masuk · ") || s.label.startsWith("Error In · ") || s.label.startsWith("Discard In · ");
-    const isOut = s.label.startsWith("Keluar · ") || s.label.startsWith("Error Out · ") || s.label.startsWith("Discard Out · ");
+    const isIn =
+      s.label.startsWith("Masuk · ") ||
+      s.label.startsWith("Error In · ") ||
+      s.label.startsWith("Discard In · ") ||
+      s.label.startsWith("Paket Rusak Masuk · ") ||
+      s.label.startsWith("Paket Dibuang Masuk · ");
+    const isOut =
+      s.label.startsWith("Keluar · ") ||
+      s.label.startsWith("Error Out · ") ||
+      s.label.startsWith("Discard Out · ") ||
+      s.label.startsWith("Paket Rusak Keluar · ") ||
+      s.label.startsWith("Paket Dibuang Keluar · ");
     const direction: "in" | "out" | "other" = isIn ? "in" : isOut ? "out" : "other";
     const keyParts = s.key.split("|");
     const rawIface = keyParts.length >= 3 && keyParts[2] ? keyParts[2] : "";
-    const stripped = s.label.replace(/^(Masuk|Keluar|Error In|Error Out|Discard In|Discard Out|CPU|Memori|Storage|VM|Web)\s*·\s*/i, "").trim();
+    const stripped = s.label
+      .replace(
+        /^(Masuk|Keluar|Error In|Error Out|Discard In|Discard Out|Paket Rusak Masuk|Paket Rusak Keluar|Paket Dibuang Masuk|Paket Dibuang Keluar|CPU|Memori|Storage|VM|Web)\s*·\s*/i,
+        "",
+      )
+      .trim();
     const interfaceName = rawIface || stripped || s.label;
 
     if (isSingleTrafficPair) {
@@ -120,11 +141,11 @@ function formatAxisTick(value: number, unit: MetricUnit): string {
   if (unit === "ms") return `${Math.round(value)} ms`;
   if (unit === "seconds") {
     const days = Math.floor(value / 86400);
-    if (days >= 1) return `${days}h`;
+    if (days >= 1) return `${days} hr`;
     const hours = Math.floor(value / 3600);
-    return `${hours}j`;
+    return `${hours} jam`;
   }
-  if (unit === "state") return value >= 0.5 ? "Up" : "Down";
+  if (unit === "state") return value >= 0.5 ? "Aktif" : "Mati";
   return Math.abs(value) >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(Math.round(value));
 }
 
@@ -156,12 +177,14 @@ export function UPlotChart({
   height = 240,
   syncKey = "monitora-telemetry",
   compact = false,
+  collapsibleStats = false,
   directionLegend,
 }: {
   panel: TelemetryPanel;
   height?: number;
   syncKey?: string;
   compact?: boolean;
+  collapsibleStats?: boolean;
   directionLegend?: {inLabel: string; outLabel: string};
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -354,8 +377,8 @@ export function UPlotChart({
   if (panel.timestamps.length === 0 || panel.series.length === 0) {
     return (
       <EmptyState
-        title="Belum ada sampel metrik"
-        description="Prometheus belum memiliki data pada rentang waktu atau filter ini"
+        title="Data grafik belum tersedia"
+        description="Belum ada catatan data pemantauan pada rentang waktu atau filter yang dipilih"
       />
     );
   }
@@ -393,7 +416,11 @@ export function UPlotChart({
               {formatReadoutTime(activeTime)}
             </span>
           ) : (
-            <span>Arahkan mouse ke garis untuk melihat nama port Ethernet</span>
+            <span>
+              {hasTrafficPair
+                ? "Arahkan kursor ke garis untuk melihat nama port & laju data"
+                : "Arahkan kursor ke grafik untuk melihat nilai pada tiap waktu"}
+            </span>
           )}
           {hasTrafficPair && (
             <span className="inline-flex items-center gap-2 text-[11px] text-ink-600">
@@ -405,7 +432,7 @@ export function UPlotChart({
                       panel.series.length === 2 ? INBOUND_SINGLE_COLOR : "#334155",
                   }}
                 />
-                {directionLegend?.inLabel ?? "Masuk (Rx)"}
+                {directionLegend?.inLabel ?? "Masuk"}
               </span>
               <span className="inline-flex items-center gap-1">
                 <i
@@ -416,14 +443,14 @@ export function UPlotChart({
                     borderTopStyle: panel.series.length === 2 ? "solid" : "dashed",
                   }}
                 />
-                {directionLegend?.outLabel ?? "Keluar (Tx)"}
+                {directionLegend?.outLabel ?? "Keluar"}
               </span>
             </span>
           )}
         </div>
         {panel.series.length > 1 && (
           <span className="font-mono tabular-nums">
-            {panel.series.length - hiddenKeys.size}/{panel.series.length} seri
+            {panel.series.length - hiddenKeys.size}/{panel.series.length} garis tampil
           </span>
         )}
       </div>
@@ -458,7 +485,7 @@ export function UPlotChart({
                 style={{backgroundColor: seriesMeta[focusedIdx].color}}
               />
               <span className="font-semibold text-ink-900 truncate">
-                {seriesMeta[focusedIdx].interfaceName}
+                {formatSeriesLabel(seriesMeta[focusedIdx].interfaceName)}
               </span>
             </div>
             <div className="mt-1 font-mono text-[13px] font-bold text-ink-950 tabular-nums">
@@ -468,90 +495,84 @@ export function UPlotChart({
         )}
       </div>
 
-      <div
-        className={cn(
-          "mt-3 border border-line rounded-lg overflow-x-auto overflow-y-auto",
-          compact ? "max-h-32" : "max-h-56",
-        )}
-      >
-        <table className="w-full border-collapse bg-surface text-[12px]">
-          <thead className="sticky top-0 z-10 bg-surface-subtle border-b border-line">
-            <tr>
-              <th className="px-3 py-2 text-left font-medium text-ink-500 whitespace-nowrap">
-                Seri / Port
-              </th>
-              <th className="px-3 py-2 text-right font-medium text-ink-500 whitespace-nowrap">
-                Saat Ini
-              </th>
-              {!compact && (
-                <>
+      {collapsibleStats && !compact ? (
+        <details className="mt-3 rounded-lg border border-line bg-surface-subtle/35 px-3 py-2">
+          <summary className="text-[12px] font-medium text-ink-700 cursor-pointer select-none hover:text-ink-900">
+            Lihat tabel angka rata-rata &amp; puncak
+          </summary>
+          <div className="mt-2 border border-line rounded-lg overflow-x-auto overflow-y-auto max-h-56">
+            <table className="w-full border-collapse bg-surface text-[12px]">
+              <thead className="sticky top-0 z-10 bg-surface-subtle border-b border-line">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium text-ink-500 whitespace-nowrap">
+                    {hasTrafficPair ? "Port / Jalur" : "Indikator / Layanan"}
+                  </th>
+                  <th className="px-3 py-2 text-right font-medium text-ink-500 whitespace-nowrap">
+                    Saat Ini
+                  </th>
                   <th className="px-3 py-2 text-right font-medium text-ink-500 whitespace-nowrap max-[640px]:hidden">
-                    Min
+                    Terendah
                   </th>
                   <th className="px-3 py-2 text-right font-medium text-ink-500 whitespace-nowrap max-[560px]:hidden">
                     Rata-rata
                   </th>
                   <th className="px-3 py-2 text-right font-medium text-ink-500 whitespace-nowrap max-[560px]:hidden">
-                    Maks
+                    Tertinggi
                   </th>
-                </>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {panel.series.map((s, idx) => {
-              const meta = seriesMeta[idx];
-              const hidden = hiddenKeys.has(s.key);
-              const isFocused = focusedIdx === idx;
-              const hoveredVal =
-                hoverIdx != null && hoverIdx >= 0 && hoverIdx < s.values.length
-                  ? s.values[hoverIdx]
-                  : s.last;
-              return (
-                <tr
-                  key={s.key}
-                  onClick={() => toggleSeries(s.key)}
-                  className={cn(
-                    "border-b border-line last:border-b-0 cursor-pointer transition-colors duration-150 hover:bg-[#f8fafc]",
-                    isFocused && "bg-blue-50/80",
-                    hidden && "opacity-45",
-                  )}
-                  title="Klik untuk sembunyikan/tampilkan seri pada grafik"
-                >
-                  <td className="px-3 py-1.5 align-middle">
-                    <button
-                      type="button"
-                      aria-pressed={!hidden}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleSeries(s.key);
-                      }}
-                      className="flex items-center gap-2 w-full text-left bg-transparent border-0 p-0 cursor-pointer"
+                </tr>
+              </thead>
+              <tbody>
+                {panel.series.map((s, idx) => {
+                  const meta = seriesMeta[idx];
+                  const hidden = hiddenKeys.has(s.key);
+                  const isFocused = focusedIdx === idx;
+                  const hoveredVal =
+                    hoverIdx != null && hoverIdx >= 0 && hoverIdx < s.values.length
+                      ? s.values[hoverIdx]
+                      : s.last;
+                  return (
+                    <tr
+                      key={s.key}
+                      onClick={() => toggleSeries(s.key)}
+                      className={cn(
+                        "border-b border-line last:border-b-0 cursor-pointer transition-colors duration-150 hover:bg-[#f8fafc]",
+                        isFocused && "bg-blue-50/80",
+                        hidden && "opacity-45",
+                      )}
+                      title="Klik untuk sembunyikan/tampilkan seri pada grafik"
                     >
-                      <span
-                        aria-hidden="true"
-                        className="w-3.5 h-0 shrink-0 border-t-[3px]"
-                        style={{
-                          borderColor: meta.color,
-                          borderTopStyle: meta.dash ? "dashed" : "solid",
-                        }}
-                      />
-                      <span
-                        className={cn(
-                          "font-medium text-ink-700 break-words",
-                          isFocused && "text-ink-950 font-semibold",
-                          hidden && "line-through",
-                        )}
-                      >
-                        {s.label}
-                      </span>
-                    </button>
-                  </td>
-                  <td className="px-3 py-1.5 text-right font-mono tabular-nums font-medium text-ink-900 whitespace-nowrap align-middle">
-                    {formatMetricValue(hoveredVal, panel.unit)}
-                  </td>
-                  {!compact && (
-                    <>
+                      <td className="px-3 py-1.5 align-middle">
+                        <button
+                          type="button"
+                          aria-pressed={!hidden}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleSeries(s.key);
+                          }}
+                          className="flex items-center gap-2 w-full text-left bg-transparent border-0 p-0 cursor-pointer"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="w-3.5 h-0 shrink-0 border-t-[3px]"
+                            style={{
+                              borderColor: meta.color,
+                              borderTopStyle: meta.dash ? "dashed" : "solid",
+                            }}
+                          />
+                          <span
+                            className={cn(
+                              "font-medium text-ink-700 break-words",
+                              isFocused && "text-ink-950 font-semibold",
+                              hidden && "line-through",
+                            )}
+                          >
+                            {formatSeriesLabel(s.label)}
+                          </span>
+                        </button>
+                      </td>
+                      <td className="px-3 py-1.5 text-right font-mono tabular-nums font-medium text-ink-900 whitespace-nowrap align-middle">
+                        {formatMetricValue(hoveredVal, panel.unit)}
+                      </td>
                       <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-600 whitespace-nowrap align-middle max-[640px]:hidden">
                         {formatMetricValue(s.min, panel.unit)}
                       </td>
@@ -561,14 +582,128 @@ export function UPlotChart({
                       <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-600 whitespace-nowrap align-middle max-[560px]:hidden">
                         {formatMetricValue(s.max, panel.unit)}
                       </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {panel.series.length > 1 && (
+            <p className="mt-1.5 mb-0 text-[11px] text-ink-500">
+              Tips: Klik nama garis pada tabel di atas untuk menyembunyikan atau menampilkannya kembali di grafik.
+            </p>
+          )}
+        </details>
+      ) : (
+        <>
+          <div
+            className={cn(
+              "mt-3 border border-line rounded-lg overflow-x-auto overflow-y-auto",
+              compact ? "max-h-32" : "max-h-56",
+            )}
+          >
+            <table className="w-full border-collapse bg-surface text-[12px]">
+              <thead className="sticky top-0 z-10 bg-surface-subtle border-b border-line">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium text-ink-500 whitespace-nowrap">
+                    {hasTrafficPair ? "Port / Jalur" : "Indikator / Layanan"}
+                  </th>
+                  <th className="px-3 py-2 text-right font-medium text-ink-500 whitespace-nowrap">
+                    Saat Ini
+                  </th>
+                  {!compact && (
+                    <>
+                      <th className="px-3 py-2 text-right font-medium text-ink-500 whitespace-nowrap max-[640px]:hidden">
+                        Terendah
+                      </th>
+                      <th className="px-3 py-2 text-right font-medium text-ink-500 whitespace-nowrap max-[560px]:hidden">
+                        Rata-rata
+                      </th>
+                      <th className="px-3 py-2 text-right font-medium text-ink-500 whitespace-nowrap max-[560px]:hidden">
+                        Tertinggi
+                      </th>
                     </>
                   )}
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody>
+                {panel.series.map((s, idx) => {
+                  const meta = seriesMeta[idx];
+                  const hidden = hiddenKeys.has(s.key);
+                  const isFocused = focusedIdx === idx;
+                  const hoveredVal =
+                    hoverIdx != null && hoverIdx >= 0 && hoverIdx < s.values.length
+                      ? s.values[hoverIdx]
+                      : s.last;
+                  return (
+                    <tr
+                      key={s.key}
+                      onClick={() => toggleSeries(s.key)}
+                      className={cn(
+                        "border-b border-line last:border-b-0 cursor-pointer transition-colors duration-150 hover:bg-[#f8fafc]",
+                        isFocused && "bg-blue-50/80",
+                        hidden && "opacity-45",
+                      )}
+                      title="Klik untuk sembunyikan/tampilkan seri pada grafik"
+                    >
+                      <td className="px-3 py-1.5 align-middle">
+                        <button
+                          type="button"
+                          aria-pressed={!hidden}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleSeries(s.key);
+                          }}
+                          className="flex items-center gap-2 w-full text-left bg-transparent border-0 p-0 cursor-pointer"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="w-3.5 h-0 shrink-0 border-t-[3px]"
+                            style={{
+                              borderColor: meta.color,
+                              borderTopStyle: meta.dash ? "dashed" : "solid",
+                            }}
+                          />
+                          <span
+                            className={cn(
+                              "font-medium text-ink-700 break-words",
+                              isFocused && "text-ink-950 font-semibold",
+                              hidden && "line-through",
+                            )}
+                          >
+                            {formatSeriesLabel(s.label)}
+                          </span>
+                        </button>
+                      </td>
+                      <td className="px-3 py-1.5 text-right font-mono tabular-nums font-medium text-ink-900 whitespace-nowrap align-middle">
+                        {formatMetricValue(hoveredVal, panel.unit)}
+                      </td>
+                      {!compact && (
+                        <>
+                          <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-600 whitespace-nowrap align-middle max-[640px]:hidden">
+                            {formatMetricValue(s.min, panel.unit)}
+                          </td>
+                          <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-600 whitespace-nowrap align-middle max-[560px]:hidden">
+                            {formatMetricValue(s.mean, panel.unit)}
+                          </td>
+                          <td className="px-3 py-1.5 text-right font-mono tabular-nums text-ink-600 whitespace-nowrap align-middle max-[560px]:hidden">
+                            {formatMetricValue(s.max, panel.unit)}
+                          </td>
+                        </>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {!compact && panel.series.length > 1 && (
+            <p className="mt-1.5 mb-0 text-[11px] text-ink-500">
+              Tips: Klik nama garis pada tabel di atas untuk menyembunyikan atau menampilkannya kembali di grafik.
+            </p>
+          )}
+        </>
+      )}
     </div>
   );
 }

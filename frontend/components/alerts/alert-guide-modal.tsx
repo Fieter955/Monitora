@@ -1,9 +1,10 @@
 "use client";
 
-import {useEffect, useMemo} from "react";
+import {useEffect, useMemo, useState} from "react";
 import {Icon} from "@/components/icons";
 import {StatusBadge} from "@/components/status";
-import {DrawerScrim, Notice, buttonClasses, iconButtonClasses} from "@/components/ui";
+import {CopyFeedbackIcon, DrawerScrim, Notice, buttonClasses, iconButtonClasses} from "@/components/ui";
+import {buildWhatsAppIssueText, getLaypersonAlertGuide} from "@/lib/layperson-ui";
 import type {AlertItem, AlertProblemType} from "@/lib/types";
 
 interface AlertGuideModalProps {
@@ -22,6 +23,8 @@ export function AlertGuideModal({
   onClose,
   onManagePlaybooks,
 }: AlertGuideModalProps) {
+  const [copied, setCopied] = useState(false);
+
   const matchedPlaybook = useMemo(() => {
     if (!alert) return null;
     const code = (alert.alert_code || "").trim().toLowerCase();
@@ -38,6 +41,11 @@ export function AlertGuideModal({
     [matchedPlaybook],
   );
 
+  const laypersonGuide = useMemo(
+    () => (alert ? getLaypersonAlertGuide(alert.alert_code, alert.name) : null),
+    [alert],
+  );
+
   useEffect(() => {
     if (!alert) return;
     const handleKey = (event: KeyboardEvent) => {
@@ -51,6 +59,24 @@ export function AlertGuideModal({
 
   const targetTitle =
     alert.web_name || alert.device_name || alert.instance || "Target tidak diketahui";
+
+  async function handleCopyForIt() {
+    if (!alert) return;
+    const text = buildWhatsAppIssueText({
+      serviceName: targetTitle,
+      issueTitle: alert.name,
+      severity: alert.severity,
+      detail: alert.summary,
+      activeSince: alert.active_since,
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Abaikan jika clipboard tidak tersedia
+    }
+  }
 
   return (
     <>
@@ -66,7 +92,7 @@ export function AlertGuideModal({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <StatusBadge status={alert.severity} />
-                {alert.alert_code && (
+                {isAdmin && alert.alert_code && (
                   <code className="px-2 py-0.5 rounded bg-surface-subtle border border-line font-mono text-[11px] text-ink-600">
                     {alert.alert_code}
                   </code>
@@ -79,8 +105,10 @@ export function AlertGuideModal({
                 Panduan: {alert.name}
               </h2>
               <p className="mt-1 mb-0 text-[13px] text-ink-600">
-                Target: <strong className="text-ink-900">{targetTitle}</strong>
-                {alert.instance && alert.instance !== targetTitle ? ` (${alert.instance})` : ""}
+                Layanan / Perangkat: <strong className="text-ink-900">{targetTitle}</strong>
+                {isAdmin && alert.instance && alert.instance !== targetTitle
+                  ? ` (${alert.instance})`
+                  : ""}
               </p>
               {alert.summary && (
                 <p className="mt-1 mb-0 text-[12px] text-ink-500">{alert.summary}</p>
@@ -97,16 +125,50 @@ export function AlertGuideModal({
           </div>
 
           <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 grid gap-4">
-            {matchedPlaybook?.description && (
+            {laypersonGuide && (
+              <section className="rounded-xl border border-[#c4dff2] bg-[#f2f8fd] p-4 grid gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="m-0 text-[13px] font-semibold text-navy-900">
+                    Penjelasan Singkat
+                  </p>
+                  <button
+                    type="button"
+                    className={buttonClasses({size: "sm"}, "bg-surface")}
+                    onClick={() => void handleCopyForIt()}
+                  >
+                    <CopyFeedbackIcon copied={copied} className="w-3.5 h-3.5" />
+                    <span>{copied ? "Tersalin" : "Salin Info ke WA Tim IT"}</span>
+                  </button>
+                </div>
+                <p className="m-0 text-[13px] leading-relaxed text-ink-900">
+                  <strong>Apa artinya:</strong> {laypersonGuide.meaning}
+                </p>
+                <p className="m-0 text-[13px] leading-relaxed text-ink-800">
+                  <strong>Dampak ke layanan:</strong> {laypersonGuide.impact}
+                </p>
+                <div className="grid gap-1">
+                  <span className="text-[12.5px] font-semibold text-ink-900">
+                    Langkah awal yang disarankan:
+                  </span>
+                  <ul className="m-0 pl-5 grid gap-1 text-[12.5px] leading-relaxed text-ink-800">
+                    {laypersonGuide.laypersonSteps.map((step, idx) => (
+                      <li key={idx}>{step}</li>
+                    ))}
+                  </ul>
+                </div>
+              </section>
+            )}
+
+            {isAdmin && matchedPlaybook?.description && (
               <p className="m-0 text-[13px] leading-relaxed text-ink-700">
                 {matchedPlaybook.description}
               </p>
             )}
 
-            {activeOptions.length > 0 ? (
+            {isAdmin && activeOptions.length > 0 ? (
               <div className="grid gap-2.5">
                 <p className="m-0 text-[13px] font-semibold text-ink-900">
-                  Opsi langkah penanganan ({activeOptions.length})
+                  Langkah Teknis Penanganan Tim IT ({activeOptions.length})
                 </p>
                 <ol className="m-0 pl-0 list-none grid gap-2">
                   {activeOptions.map((option, idx) => (
@@ -131,18 +193,14 @@ export function AlertGuideModal({
                   ))}
                 </ol>
               </div>
-            ) : (
+            ) : isAdmin ? (
               <Notice
                 tone="info"
                 compact
-                title="Belum ada panduan khusus untuk alert ini"
-                description={
-                  isAdmin
-                    ? "Anda dapat menambahkan daftar opsi penyelesaian melalui tab Panduan & Opsi Penyelesaian."
-                    : "Hubungi administrator untuk langkah penanganan khusus pada alert ini."
-                }
+                title="Belum ada panduan teknis khusus untuk alert ini"
+                description="Anda dapat menambahkan daftar opsi penyelesaian melalui tab Panduan & Opsi Penyelesaian."
               />
-            )}
+            ) : null}
           </div>
 
           <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-6 sm:py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-line bg-surface">

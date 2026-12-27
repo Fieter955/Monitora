@@ -1166,6 +1166,25 @@ export default function SettingsPage() {
           </div>
 
           <div className={cn(panelBodyClasses, "grid gap-5")}>
+            <details className="rounded-xl border border-[#c4dff2] bg-[#f2f8fd] px-4 py-3 text-[13px] text-[#123f5c]">
+              <summary className="font-semibold cursor-pointer">
+                Panduan 3 langkah mudah mendapatkan Token Bot &amp; ID Grup Telegram
+              </summary>
+              <ol className="m-0 mt-2.5 pl-5 grid gap-1.5 leading-relaxed">
+                <li>
+                  Buka Telegram, cari akun resmi <strong>@BotFather</strong>, kirim perintah{" "}
+                  <code className="px-1 py-0.5 rounded bg-white border border-[#c4dff2] text-[12px]">/newbot</code>,
+                  lalu salin <strong>Token Bot</strong> yang diberikan ke kolom di bawah.
+                </li>
+                <li>
+                  Masukkan bot tersebut ke grup Telegram Tim IT (atau kirim pesan pertama langsung ke bot), lalu kirim satu pesan contoh seperti <em>halo</em> di dalam grup.
+                </li>
+                <li>
+                  Cari <strong>ID Grup</strong> (biasanya diawali tanda minus <code className="px-1 py-0.5 rounded bg-white border border-[#c4dff2] text-[12px]">-100...</code>) menggunakan bot pencari ID seperti <strong>@userinfobot</strong> atau teruskan pesan grup tersebut, tempel ke kolom ID Grup, lalu klik <strong>Kirim Pesan Tes</strong>.
+                </li>
+              </ol>
+            </details>
+
             {tgStatus && (
               <Notice
                 compact

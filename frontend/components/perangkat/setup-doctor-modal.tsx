@@ -94,7 +94,7 @@ export function SetupDoctorModal({
           <div className="shrink-0 px-4 sm:px-5 py-4 border-b border-line flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-blue-700">
-                Onboarding &amp; SNMP / Exporter Doctor
+                Pemeriksaan Koneksi &amp; Pengaturan
               </p>
               <h2
                 id="setup-doctor-title"
@@ -103,7 +103,7 @@ export function SetupDoctorModal({
                 {device.web_name || device.name}
               </h2>
               <p className="m-0 mt-0.5 text-[12px] text-ink-500">
-                Audit 5 lapis: konfigurasi DB, ICMP, SNMP/Exporter/HTTP/RTSP, LibreNMS, &amp; TSDB
+                Pemeriksaan otomatis 5 tahap untuk menemukan penyebab data perangkat belum terbaca
               </p>
             </div>
             <button
@@ -183,39 +183,41 @@ export function SetupDoctorModal({
                 </div>
 
                 {report.cli_snippets.length > 0 && (
-                  <div className="space-y-2.5">
-                    <h3 className="m-0 text-[13.5px] font-semibold text-ink-900">
-                      Perintah Perbaikan Siap Salin
-                    </h3>
-                    {report.cli_snippets.map((snip, idx) => (
-                      <div
-                        key={`${snip.platform}-${idx}`}
-                        className="rounded-xl border border-line overflow-hidden"
-                      >
-                        <div className="px-3 py-2 bg-surface-subtle border-b border-line flex items-center justify-between gap-2">
-                          <span className="text-[12px] font-semibold text-ink-800">
-                            {snip.title}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => void handleCopy(idx, snip.command)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-line-strong bg-surface text-[11px] font-medium text-ink-700 hover:bg-blue-50 cursor-pointer t-press"
-                          >
-                            <CopyFeedbackIcon copied={copiedIdx === idx} className="w-3 h-3" />
-                            <span>{copiedIdx === idx ? "Tersalin" : "Salin"}</span>
-                          </button>
+                  <details className="rounded-xl border border-line bg-surface-subtle/40 p-3">
+                    <summary className="cursor-pointer text-[13px] font-semibold text-ink-900">
+                      Lihat perintah teknis untuk tim IT ({report.cli_snippets.length})
+                    </summary>
+                    <div className="mt-3 space-y-2.5">
+                      {report.cli_snippets.map((snip, idx) => (
+                        <div
+                          key={`${snip.platform}-${idx}`}
+                          className="rounded-xl border border-line overflow-hidden"
+                        >
+                          <div className="px-3 py-2 bg-surface-subtle border-b border-line flex items-center justify-between gap-2">
+                            <span className="text-[12px] font-semibold text-ink-800">
+                              {snip.title}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopy(idx, snip.command)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-line-strong bg-surface text-[11px] font-medium text-ink-700 hover:bg-blue-50 cursor-pointer t-press"
+                            >
+                              <CopyFeedbackIcon copied={copiedIdx === idx} className="w-3 h-3" />
+                              <span>{copiedIdx === idx ? "Tersalin" : "Salin"}</span>
+                            </button>
+                          </div>
+                          <pre className="m-0 p-3 bg-navy-950 text-[#e6f0f8] text-[12px] font-mono overflow-x-auto leading-relaxed">
+                            <code>{snip.command}</code>
+                          </pre>
+                          {snip.notes && (
+                            <p className="m-0 px-3 py-1.5 bg-surface-subtle/60 border-t border-line text-[11.5px] text-ink-600">
+                              {snip.notes}
+                            </p>
+                          )}
                         </div>
-                        <pre className="m-0 p-3 bg-navy-950 text-[#e6f0f8] text-[12px] font-mono overflow-x-auto leading-relaxed">
-                          <code>{snip.command}</code>
-                        </pre>
-                        {snip.notes && (
-                          <p className="m-0 px-3 py-1.5 bg-surface-subtle/60 border-t border-line text-[11.5px] text-ink-600">
-                            {snip.notes}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  </details>
                 )}
               </>
             ) : null}

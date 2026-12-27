@@ -74,22 +74,22 @@ export function AutoTriageBanner({
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-navy-900 text-white text-[11px] font-semibold">
               <Icon name="sparkles" className="w-3 h-3" />
-              Auto-Triage Proaktif
+              Analisis Akar Masalah Otomatis
             </span>
             <span className="text-[12.5px] font-medium text-ink-700 tabular-nums">
-              {snapshot.raw_active_alerts} alert aktif →{" "}
+              {snapshot.raw_active_alerts} peringatan aktif →{" "}
               <strong className="text-ink-950">{snapshot.active_incident_count} akar masalah</strong>
               {snapshot.compressed_downstream_alerts > 0 && (
                 <span className="text-ink-500">
                   {" "}
-                  ({snapshot.compressed_downstream_alerts} dampak hilir dikelompokkan)
+                  ({snapshot.compressed_downstream_alerts} dampak ikutan dikelompokkan)
                 </span>
               )}
             </span>
           </div>
           {snapshot.isp_outage_active && (
             <p className="m-0 text-[12px] font-medium text-danger">
-              Terindikasi gangguan ISP/WAN eksternal — abaikan sementara alert layanan berbasis internet.
+              Terindikasi gangguan internet dari penyedia (ISP) — abaikan sementara peringatan layanan berbasis internet.
             </p>
           )}
         </div>
@@ -103,7 +103,7 @@ export function AutoTriageBanner({
               className={buttonClasses({size: "sm"})}
             >
               <Icon name="refresh" className="w-3.5 h-3.5" />
-              {refreshing ? "Menguji…" : "Uji Ulang Probe"}
+              {refreshing ? "Memeriksa…" : "Periksa Ulang"}
             </button>
           )}
           <button
@@ -112,7 +112,7 @@ export function AutoTriageBanner({
             title={
               snapshot.telegram_configured
                 ? "Kirim ringkasan akar masalah ini ke grup Telegram Admin"
-                : "Konfigurasikan TELEGRAM_BOT_TOKEN & TELEGRAM_CHAT_ID di .env untuk mengaktifkan"
+                : "Aktifkan Token Bot & ID Grup di menu Pengaturan → Notifikasi Telegram"
             }
             onClick={() => void handleSendTelegram()}
             className={buttonClasses({size: "sm"})}
@@ -121,7 +121,7 @@ export function AutoTriageBanner({
           </button>
           {compact && (
             <Link className={buttonClasses({size: "sm", variant: "primary"})} href="/alert">
-              Lihat Detail Alert
+              Lihat Detail Gangguan
             </Link>
           )}
         </div>
@@ -165,7 +165,7 @@ export function AutoTriageBanner({
                     </span>
                     {card.downstream_count > 0 && (
                       <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-surface-subtle border border-line text-ink-700">
-                        {card.downstream_count} aset hilir terdampak
+                        {card.downstream_count} perangkat/layanan ikut terdampak
                       </span>
                     )}
                     {card.past_occurrences_30d > 1 && (
@@ -177,7 +177,7 @@ export function AutoTriageBanner({
                   <h3 className="m-0 text-[14.5px] font-semibold text-ink-950">{card.title}</h3>
                   <p className="m-0 text-[12px] text-ink-500">
                     {card.location_path || "Lokasi belum tercatat"}
-                    {card.uplink_summary ? ` · Uplink: ${card.uplink_summary}` : ""}
+                    {card.uplink_summary ? ` · Jalur induk: ${card.uplink_summary}` : ""}
                   </p>
                 </div>
 
@@ -188,7 +188,7 @@ export function AutoTriageBanner({
                       className={buttonClasses({size: "sm"})}
                       onClick={() => onOpenPostmortem(card)}
                     >
-                      Catat Post-Mortem
+                      Catat Penyebab &amp; Solusi
                     </button>
                   )}
                   <button
@@ -265,7 +265,7 @@ export function AutoTriageBanner({
         {compact && snapshot.incidents.length > visibleIncidents.length && (
           <p className="m-0 text-[12px] text-ink-500">
             +{snapshot.incidents.length - visibleIncidents.length} akar masalah lainnya dapat dilihat
-            di halaman <Link href="/alert" className="text-blue-700 hover:underline">Alert</Link>.
+            di halaman <Link href="/alert" className="text-blue-700 hover:underline">Gangguan &amp; Peringatan</Link>.
           </p>
         )}
       </div>

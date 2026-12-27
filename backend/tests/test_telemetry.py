@@ -322,8 +322,49 @@ def test_viewer_telemetry_blocks_admin_tabs_and_redacts_sensitive_fields(
     assert payload["services"][0]["os_kind"] is None
     assert payload["services"][0]["hypervisor_host"] is None
     assert payload["services"][0]["address"] is None
+    assert payload["services"][0]["web_url"] == "https://simpeg.kantor.go.id"
     assert payload["services"][0]["partitions"] == []
     assert payload["panels"][0]["series"][0]["label"] == "SIMPEG"
+
+
+def test_viewer_receives_local_ip_web_url_while_address_stays_redacted(
+    admin_client, monkeypatch
+):
+    clear_telemetry_cache()
+    infra = seed_test_host(admin_client, hypervisor_host="proxmox")
+    admin_client.post(
+        "/api/v1/devices",
+        json={
+            **DEVICE,
+            "name": "vm-intranet-secret",
+            "web_name": "Intranet BTP",
+            "web_url": "http://192.168.10.50:8080/app",
+            "parent_device_id": infra["host_id"],
+            "address": "10.20.30.40",
+            "prometheus_target": "10.20.30.40:9100",
+        },
+    )
+
+    login_viewer = admin_client.post(
+        "/api/v1/auth/login",
+        json={"username": "viewer", "password": "viewer-password"},
+    )
+    assert login_viewer.status_code == 200
+
+    dev_res = admin_client.get("/api/v1/devices")
+    assert dev_res.status_code == 200
+    assert dev_res.json()[0]["web_url"] == "http://192.168.10.50:8080/app"
+    assert dev_res.json()[0]["address"] == ""
+    assert dev_res.json()[0]["prometheus_target"] == ""
+
+    monkeypatch.setattr(prometheus_client, "query_range", lambda *_args: [])
+    monkeypatch.setattr(prometheus_client, "query", lambda _expr: [])
+    tel_res = admin_client.get("/api/v1/monitoring/telemetry?category=services&range_key=6h")
+    assert tel_res.status_code == 200
+    card = tel_res.json()["services"][0]
+    assert card["web_url"] == "http://192.168.10.50:8080/app"
+    assert card["address"] is None
+    assert "10.20.30.40" not in tel_res.text
 
 
 def test_build_aligned_panel_per_device_limit_keeps_every_router_series():

@@ -3,27 +3,71 @@
 import Image from "next/image";
 import Link from "next/link";
 import {usePathname, useRouter} from "next/navigation";
-import {useEffect, useRef, useState} from "react";
+import {useCallback, useEffect, useRef, useState} from "react";
 import {AssistantFloatingDrawer} from "@/components/ai/assistant-floating-drawer";
 import {ChangePasswordModal} from "@/components/change-password-modal";
 import {eyebrowClasses, iconButtonClasses} from "@/components/ui";
 import {api} from "@/lib/api";
 import {cn} from "@/lib/cn";
-import type {SystemCapabilities, User} from "@/lib/types";
+import {useMonitoraDataRefresh, useSimpleViewMode} from "@/lib/events";
+import type {MonitoringSummary, SystemCapabilities, User} from "@/lib/types";
 import {Icon} from "./icons";
 
+type NavGroupKey = "monitoring" | "infra" | "system";
+
+const NAV_GROUPS: Array<{key: NavGroupKey; label: string}> = [
+  {key: "monitoring", label: "Pemantauan"},
+  {key: "infra", label: "Infrastruktur"},
+  {key: "system", label: "Administrasi"},
+];
+
 const navigation = [
-  {href: "/", label: "Ringkasan", icon: "dashboard" as const},
-  {href: "/website", label: "Website", icon: "globe" as const},
-  {href: "/telemetri", label: "Perangkat Jaringan", icon: "telemetry" as const, adminOnly: true},
-  {href: "/peta", label: "Denah Interaktif", icon: "map" as const, adminOnly: true},
+  {href: "/", label: "Ringkasan", icon: "dashboard" as const, group: "monitoring" as NavGroupKey},
+  {href: "/website", label: "Website", icon: "globe" as const, group: "monitoring" as NavGroupKey},
+  {
+    href: "/alert",
+    label: "Gangguan & Peringatan",
+    icon: "alerts" as const,
+    group: "monitoring" as NavGroupKey,
+  },
+  {href: "/laporan", label: "Laporan", icon: "reports" as const, group: "monitoring" as NavGroupKey},
   // Fitur /topologi dinonaktifkan sementara di frontend (lihat GEMINI.md).
-  // {href: "/topologi", label: "Jalur Koneksi", icon: "topology" as const, advanced: true},
-  {href: "/perangkat", label: "Perangkat", icon: "devices" as const, adminOnly: true},
-  {href: "/alert", label: "Alert", icon: "alerts" as const},
-  {href: "/laporan", label: "Laporan", icon: "reports" as const},
-  {href: "/pengguna", label: "Pengguna", icon: "users" as const, adminOnly: true},
-  {href: "/pengaturan", label: "Pengaturan", icon: "wrench" as const, adminOnly: true},
+  // {href: "/topologi", label: "Jalur Koneksi", icon: "topology" as const, advanced: true, group: "infra" as NavGroupKey},
+  {
+    href: "/peta",
+    label: "Denah Interaktif",
+    icon: "map" as const,
+    adminOnly: true,
+    group: "infra" as NavGroupKey,
+  },
+  {
+    href: "/perangkat",
+    label: "Inventaris Perangkat",
+    icon: "devices" as const,
+    adminOnly: true,
+    group: "infra" as NavGroupKey,
+  },
+  {
+    href: "/telemetri",
+    label: "Grafik Jaringan",
+    icon: "telemetry" as const,
+    adminOnly: true,
+    group: "infra" as NavGroupKey,
+  },
+  {
+    href: "/pengguna",
+    label: "Pengguna",
+    icon: "users" as const,
+    adminOnly: true,
+    group: "system" as NavGroupKey,
+  },
+  {
+    href: "/pengaturan",
+    label: "Pengaturan",
+    icon: "wrench" as const,
+    adminOnly: true,
+    group: "system" as NavGroupKey,
+  },
 ];
 
 const navLinkClasses =
@@ -46,11 +90,38 @@ export function AppShell({children}: {children: React.ReactNode}) {
     }
   });
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
+  const [activeAlertCount, setActiveAlertCount] = useState<number>(0);
+  const [simpleView, setSimpleView] = useSimpleViewMode();
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const closeMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const prevMenuOpenRef = useRef(false);
 
   const isLoginPage = pathname === "/login";
+
+  const refreshAlertBadge = useCallback(async () => {
+    try {
+      const summary = await api<MonitoringSummary>("/monitoring/summary");
+      setActiveAlertCount(summary.firing_alerts ?? 0);
+    } catch {
+      // Abaikan kegagalan badge agar tidak mengganggu navigasi utama
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isLoginPage || !user) return;
+    const initial = window.setTimeout(() => void refreshAlertBadge(), 0);
+    const timer = window.setInterval(() => void refreshAlertBadge(), 30_000);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+    };
+  }, [isLoginPage, refreshAlertBadge, user]);
+
+  useMonitoraDataRefresh(() => {
+    if (!isLoginPage && user) {
+      void refreshAlertBadge();
+    }
+  });
 
   useEffect(() => {
     if (isLoginPage || user) return;
@@ -155,9 +226,24 @@ export function AppShell({children}: {children: React.ReactNode}) {
     );
   }
 
+  const isAdmin = user.role === "admin";
+  const showAdminUI = isAdmin && !simpleView;
   const activeNav = navigation.find((item) =>
     item.href === "/" ? pathname === "/" : pathname.startsWith(item.href),
   );
+
+  function toggleSimpleView() {
+    const next = !simpleView;
+    setSimpleView(next);
+    if (
+      next &&
+      ["/peta", "/perangkat", "/telemetri", "/pengguna", "/pengaturan"].some((route) =>
+        pathname.startsWith(route),
+      )
+    ) {
+      router.push("/");
+    }
+  }
 
   return (
     <div className="min-h-screen">
@@ -257,54 +343,116 @@ export function AppShell({children}: {children: React.ReactNode}) {
           </button>
         </div>
         <nav className="px-3 py-4 grid gap-1 content-start overflow-y-auto flex-1">
-          {navigation
-            .filter(
+          {(() => {
+            const visibleItems = navigation.filter(
               (item) =>
-                (!("adminOnly" in item) || !item.adminOnly || user.role === "admin") &&
+                (!("adminOnly" in item) || !item.adminOnly || showAdminUI) &&
                 (!("advanced" in item) || capabilities?.advanced_topology),
-            )
-            .map((item) => {
-              const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    navLinkClasses,
-                    "group relative",
-                    !desktopOpen && "min-[821px]:justify-center min-[821px]:px-0",
-                    active && "text-white bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
-                  )}
-                  aria-label={item.label}
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => setMenuOpen(false)}
-                >
-                  <span className="w-4 shrink-0 inline-flex justify-center">
-                    <Icon name={item.icon} />
-                  </span>
-                  <span className={cn("flex-1 truncate", !desktopOpen && "min-[821px]:hidden")}>
-                    {item.label}
-                  </span>
-                  {active && (
-                    <span
+            );
+            const showGroupHeaders = showAdminUI;
+            const groups = showGroupHeaders
+              ? NAV_GROUPS.map((group) => ({
+                  ...group,
+                  items: visibleItems.filter((item) => item.group === group.key),
+                })).filter((group) => group.items.length > 0)
+              : [{key: "monitoring" as NavGroupKey, label: "", items: visibleItems}];
+
+            return groups.map((group, groupIdx) => (
+              <div key={group.key} className="grid gap-1">
+                {showGroupHeaders && group.label && (
+                  <>
+                    {groupIdx > 0 && (
+                      <div
+                        aria-hidden="true"
+                        className={cn(
+                          "border-t border-white/10 my-1.5",
+                          desktopOpen && "min-[821px]:hidden",
+                        )}
+                      />
+                    )}
+                    <p
                       className={cn(
-                        "size-1.5 rounded-full bg-[#38bdf8] shrink-0",
+                        "m-0 px-3 pt-2.5 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#83a0b4] first:pt-0",
+                        groupIdx === 0 && "pt-0",
                         !desktopOpen && "min-[821px]:hidden",
                       )}
-                      aria-hidden="true"
-                    />
-                  )}
-                  {!desktopOpen && (
-                    <span
-                      role="tooltip"
-                      className="hidden min-[821px]:block pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-3 px-2.5 py-1.5 rounded-md bg-navy-950 text-white text-[12px] font-medium whitespace-nowrap border border-white/10 shadow-lg opacity-0 -translate-x-1 transition-[opacity,transform] duration-150 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0 z-[60]"
                     >
-                      {item.label}
-                    </span>
-                  )}
-                </Link>
-              );
-            })}
+                      {group.label}
+                    </p>
+                  </>
+                )}
+                {group.items.map((item) => {
+                  const active =
+                    item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+                  const isAlertItem = item.href === "/alert";
+                  const showBadge = isAlertItem && activeAlertCount > 0;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={cn(
+                        navLinkClasses,
+                        "group relative",
+                        !desktopOpen && "min-[821px]:justify-center min-[821px]:px-0",
+                        active &&
+                          "text-white bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
+                      )}
+                      aria-label={
+                        showBadge
+                          ? `${item.label} (${activeAlertCount} aktif)`
+                          : item.label
+                      }
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      <span className="w-4 shrink-0 inline-flex justify-center">
+                        <Icon name={item.icon} />
+                      </span>
+                      <span className={cn("flex-1 truncate", !desktopOpen && "min-[821px]:hidden")}>
+                        {item.label}
+                      </span>
+                      {showBadge && (
+                        <>
+                          <span
+                            className={cn(
+                              "px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[11px] font-semibold tabular-nums leading-none shrink-0",
+                              !desktopOpen && "min-[821px]:hidden",
+                            )}
+                          >
+                            {activeAlertCount}
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "hidden size-2 rounded-full bg-rose-500 absolute top-1.5 right-1.5",
+                              !desktopOpen && "min-[821px]:block",
+                            )}
+                          />
+                        </>
+                      )}
+                      {active && !showBadge && (
+                        <span
+                          className={cn(
+                            "size-1.5 rounded-full bg-[#38bdf8] shrink-0",
+                            !desktopOpen && "min-[821px]:hidden",
+                          )}
+                          aria-hidden="true"
+                        />
+                      )}
+                      {!desktopOpen && (
+                        <span
+                          role="tooltip"
+                          className="hidden min-[821px]:block pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-3 px-2.5 py-1.5 rounded-md bg-navy-950 text-white text-[12px] font-medium whitespace-nowrap border border-white/10 shadow-lg opacity-0 -translate-x-1 transition-[opacity,transform] duration-150 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0 z-[60]"
+                        >
+                          {showBadge ? `${item.label} (${activeAlertCount})` : item.label}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            ));
+          })()}
         </nav>
         <div
           className={cn(
@@ -356,6 +504,29 @@ export function AppShell({children}: {children: React.ReactNode}) {
             </span>
           </div>
           <div className="ml-auto flex items-center gap-3">
+            {isAdmin && (
+              <button
+                type="button"
+                aria-pressed={simpleView}
+                onClick={toggleSimpleView}
+                title={
+                  simpleView
+                    ? "Kembali ke tampilan teknis lengkap Administrator"
+                    : "Beralih ke tampilan ringkas ramah pimpinan / layar rapat"
+                }
+                className={cn(
+                  "h-9 max-[640px]:size-10 px-2.5 max-[640px]:px-0 inline-flex items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium border cursor-pointer t-press whitespace-nowrap",
+                  simpleView
+                    ? "bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100"
+                    : "bg-surface text-ink-700 border-line-strong hover:text-ink-950 hover:bg-surface-subtle",
+                )}
+              >
+                <Icon name={simpleView ? "eye-off" : "eye"} className="w-4 h-4" />
+                <span className="max-[640px]:hidden">
+                  {simpleView ? "Mode Ringkas: Aktif" : "Tampilan Ringkas"}
+                </span>
+              </button>
+            )}
             <span
               className="size-8 grid place-items-center text-navy-800 bg-blue-100 rounded-full text-[13px] font-semibold"
               aria-hidden="true"
@@ -367,24 +538,29 @@ export function AppShell({children}: {children: React.ReactNode}) {
                 {user.full_name}
               </strong>
               <small className="text-ink-500 text-[12px] leading-4">
-                {user.role === "admin" ? "Administrator" : "Pengamat"}
+                {user.role === "admin"
+                  ? simpleView
+                    ? "Admin · Mode Ringkas"
+                    : "Administrator"
+                  : "Pemantau Layanan"}
               </small>
             </div>
             <button
               className={iconButtonClasses()}
               aria-label="Ubah kata sandi"
-              title="Ubah kata sandi"
+              title="Ubah kata sandi akun"
               onClick={() => setPasswordModalOpen(true)}
             >
               <Icon name="key" />
             </button>
             <button
-              className={iconButtonClasses()}
+              className="h-9 max-[640px]:size-10 px-2.5 max-[640px]:px-0 inline-flex items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium text-ink-700 bg-transparent hover:text-ink-950 hover:bg-surface-subtle border border-transparent hover:border-line cursor-pointer t-press"
               aria-label="Keluar dari aplikasi"
-              title="Keluar"
+              title="Keluar dari aplikasi"
               onClick={logout}
             >
               <Icon name="logout" />
+              <span className="max-[640px]:hidden">Keluar</span>
             </button>
           </div>
         </header>
@@ -395,7 +571,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
         >
           {children}
         </main>
-        {user.role === "admin" && <AssistantFloatingDrawer />}
+        {showAdminUI && <AssistantFloatingDrawer />}
         {passwordModalOpen && (
           <ChangePasswordModal onClose={() => setPasswordModalOpen(false)} />
         )}

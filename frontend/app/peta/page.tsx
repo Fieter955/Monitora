@@ -6,6 +6,7 @@ import {PageHeader} from "@/components/app-shell";
 import {DeviceHealthDrawer} from "@/components/device-health-drawer";
 import {DeviceWizardDrawer, kindLabels} from "@/components/device-wizard-drawer";
 import {Icon} from "@/components/icons";
+import {InfoTip} from "@/components/info-tip";
 import {DeviceImpactModal} from "@/components/perangkat/device-impact-modal";
 import {ReplaceDeviceModal} from "@/components/perangkat/replace-device-modal";
 import {EditUplinkModal} from "@/components/peta/edit-uplink-modal";
@@ -396,7 +397,7 @@ export default function ProblemLocatorPage() {
       );
       if (activeVms.length > 0) {
         setMessage(
-          `Server fisik ${target.name} masih memiliki ${activeVms.length} VM aktif. Hapus seluruh VM di menu Website terlebih dahulu.`,
+          `Server fisik ${target.name} masih memiliki ${activeVms.length} Mesin Virtual (VM) aktif. Hapus seluruh Mesin Virtual (VM) di menu Website terlebih dahulu.`,
         );
         return;
       }
@@ -857,7 +858,7 @@ export default function ProblemLocatorPage() {
         <header>
           <p className={eyebrowClasses}>Operasional lapangan</p>
           <h1 className="m-0 text-ink-900 font-semibold text-[clamp(24px,2.4vw,30px)] leading-[1.2] tracking-[-0.02em]">
-            Pencari Gangguan
+            Denah Interaktif
           </h1>
         </header>
         <Notice
@@ -880,8 +881,8 @@ export default function ProblemLocatorPage() {
     <>
       <PageHeader
         eyebrow="Operasional lapangan"
-        title="Pencari Gangguan"
-        description="Lacak perangkat bermasalah pada peta ruangan dan gedung. Klik gedung untuk masuk ke denah di dalamnya"
+        title="Denah Interaktif"
+        description="Lihat posisi perangkat di setiap gedung dan ruangan serta lacak lokasi gangguan secara visual. Klik gedung untuk masuk ke denah di dalamnya"
       />
 
       {message && <Notice role="status" title="Peta diperbarui" description={message} />}
@@ -994,35 +995,42 @@ export default function ProblemLocatorPage() {
                 </button>
               )}
               {(activeCanvasLocation?.kind === "site" || hasFloorMap) && (
-                <div
-                  className={segmentedTrackClasses}
-                  role="group"
-                  aria-label="Lapisan tampilan peta"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setShowConnections(false)}
-                    className={segmentedItemClasses(!showConnections, "h-7 text-[12px]")}
+                <div className="inline-flex items-center gap-1.5">
+                  <div
+                    className={segmentedTrackClasses}
+                    role="group"
+                    aria-label="Lapisan tampilan peta"
                   >
-                    Lihat Peta
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowConnections(true)}
-                    className={segmentedItemClasses(
-                      showConnections,
-                      cn("h-7 text-[12px]", showConnections && "text-red-700"),
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "size-2 rounded-full shrink-0",
-                        showConnections ? "bg-red-600" : "bg-ink-500/40",
+                    <button
+                      type="button"
+                      onClick={() => setShowConnections(false)}
+                      className={segmentedItemClasses(!showConnections, "h-7 text-[12px]")}
+                    >
+                      Lihat Peta
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowConnections(true)}
+                      className={segmentedItemClasses(
+                        showConnections,
+                        cn("h-7 text-[12px]", showConnections && "text-emerald-700"),
                       )}
-                      aria-hidden="true"
-                    />
-                    Jaringan LAN
-                  </button>
+                    >
+                      <span
+                        className={cn(
+                          "size-2 rounded-full shrink-0",
+                          showConnections ? "bg-emerald-600" : "bg-ink-500/40",
+                        )}
+                        aria-hidden="true"
+                      />
+                      Jaringan LAN
+                    </button>
+                  </div>
+                  <InfoTip
+                    label="mode tampilan peta"
+                    align="right"
+                    content="Lihat Peta: tampilan denah ruangan & perangkat. Jaringan LAN: meredupkan denah untuk menyorot arah garis kabel LAN (Hijau) dan Fiber Optik (Biru Terang); garis merah putus-putus menandakan jalur terputus."
+                  />
                 </div>
               )}
 
@@ -1099,13 +1107,16 @@ export default function ProblemLocatorPage() {
                   className={buttonClasses(
                     {size: "sm"},
                     cn(
-                      "h-8 w-8 max-[640px]:h-10 max-[640px]:w-10 px-0 justify-center",
+                      "h-8 max-[640px]:h-10 max-[640px]:min-w-10 px-2.5 gap-1.5 text-[12px]",
                       editMode &&
                         "bg-amber-100 border-amber-400 text-amber-950 hover:bg-amber-200",
                     ),
                   )}
                 >
                   <Icon name="edit" />
+                  <span className="max-[620px]:hidden">
+                    {editMode ? "Selesai Edit" : "Edit Denah"}
+                  </span>
                 </button>
               )}
 
@@ -1133,16 +1144,21 @@ export default function ProblemLocatorPage() {
               role="region"
               aria-label="Kontrol mode edit denah"
             >
-              <span className="inline-flex items-center gap-1.5 font-semibold">
-                <Icon name="edit" className="size-3.5 text-amber-700 shrink-0" />
-                <span>
-                  Mode edit —{" "}
-                  {findAncestorByKind(activeCanvasLocation.id, "building", locations)?.name
-                    ? `${findAncestorByKind(activeCanvasLocation.id, "building", locations)?.name} · `
-                    : ""}
-                  {activeCanvasLocation.name}
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <Icon name="edit" className="size-3.5 text-amber-700 shrink-0" />
+                  <span>
+                    Mode edit —{" "}
+                    {findAncestorByKind(activeCanvasLocation.id, "building", locations)?.name
+                      ? `${findAncestorByKind(activeCanvasLocation.id, "building", locations)?.name} · `
+                      : ""}
+                    {activeCanvasLocation.name}
+                  </span>
                 </span>
-              </span>
+                <span className="text-amber-800/90 font-normal">
+                  Geser ikon perangkat untuk memindahkan posisi, atau gunakan tombol di kanan.
+                </span>
+              </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
@@ -1164,7 +1180,7 @@ export default function ProblemLocatorPage() {
                   className={buttonClasses({size: "sm"}, "h-7 px-2.5 text-[11.5px] bg-surface")}
                 >
                   <Icon name="edit" />
-                  Desain ruangan
+                  Ubah Bentuk Ruangan
                 </button>
                 <button
                   type="button"
@@ -1515,14 +1531,15 @@ export default function ProblemLocatorPage() {
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span className={cn("size-2 rounded-full shrink-0", dotColor)} />
                               <span
+                                title={link.media === "fiber" ? "Kabel Fiber Optik" : "Kabel LAN (Tembaga)"}
                                 className={cn(
                                   "px-1 py-[0.5px] rounded text-[9px] font-extrabold shrink-0",
                                   link.media === "fiber"
-                                    ? "bg-amber-100 text-amber-900"
-                                    : "bg-slate-200 text-slate-700",
+                                    ? "bg-sky-100 text-sky-800"
+                                    : "bg-emerald-100 text-emerald-800",
                                 )}
                               >
-                                {link.media === "fiber" ? "FO" : "LAN"}
+                                {link.media === "fiber" ? "Fiber" : "LAN"}
                               </span>
                               <span className="truncate font-medium text-ink-800">
                                 {link.localDevice.name} ({link.sourcePort || "—"}) ↔{" "}
@@ -1555,7 +1572,7 @@ export default function ProblemLocatorPage() {
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-ink-500 bg-[#fafbfc] border-t border-line text-[11px] shrink-0 [&>span]:flex [&>span]:items-center [&>span]:gap-[5px]">
               <span>
                 <i className="size-2 rounded-full bg-success" />
-                Sehat
+                Normal
               </span>
               <span>
                 <i className="size-2 rounded-full bg-[#c37816]" />
@@ -1566,8 +1583,16 @@ export default function ProblemLocatorPage() {
                 Bermasalah
               </span>
               <span>
-                <i className="w-4 h-[2.5px] bg-red-600" />
-                Kabel LAN (Mode Jaringan LAN)
+                <i className="w-4 h-[2.5px] rounded-full bg-[#16a34a]" />
+                Kabel LAN
+              </span>
+              <span>
+                <i className="w-4 h-[3px] rounded-full bg-[#0ea5e9]" />
+                Kabel Fiber Optik
+              </span>
+              <span>
+                <i className="w-4 h-0 border-t-[2.5px] border-dashed border-[#dc2626]" />
+                Jalur Terputus
               </span>
               <span>Klik perangkat untuk detail &amp; tindakan</span>
               {user?.role === "admin" && editMode && (
@@ -1686,14 +1711,15 @@ export default function ProblemLocatorPage() {
                           {(selectedDevice.uplink_type === "isp" ||
                             (selectedDevice.uplink_type === "device" && selectedDevice.uplink_device_id)) && (
                             <span
+                              title={selectedDevice.uplink_media === "fiber" ? "Kabel Fiber Optik" : "Kabel LAN (Tembaga)"}
                               className={cn(
                                 "px-1.5 py-0.5 rounded text-[10px] font-bold",
                                 selectedDevice.uplink_media === "fiber"
-                                  ? "bg-amber-100 text-amber-800"
-                                  : "bg-red-100 text-red-700",
+                                  ? "bg-sky-100 text-sky-800"
+                                  : "bg-emerald-100 text-emerald-800",
                               )}
                             >
-                              {selectedDevice.uplink_media === "fiber" ? "FO" : "LAN"}
+                              {selectedDevice.uplink_media === "fiber" ? "Fiber" : "LAN"}
                             </span>
                           )}
                         </dd>
@@ -1881,58 +1907,63 @@ export default function ProblemLocatorPage() {
                             <Icon name="sparkles" className="w-3.5 h-3.5" />
                             Diagnosa AI
                           </button>
-                          <div className="grid grid-cols-2 max-[360px]:grid-cols-1 gap-2">
-                            <button
-                              type="button"
-                              className={buttonClasses({size: "sm"}, "w-full text-[12px]")}
-                              onClick={() => setEditingUplinkDevice(selectedDevice)}
-                            >
-                              Ubah Kabel LAN &amp; Port
-                            </button>
-                            <button
-                              type="button"
-                              className={buttonClasses({size: "sm"}, "w-full text-[12px]")}
-                              onClick={() => setReplacingDevice(selectedDevice)}
-                            >
-                              Ganti perangkat
-                            </button>
-                          </div>
-                          <div className="grid grid-cols-2 max-[360px]:grid-cols-1 gap-2">
-                            <button
-                              type="button"
-                              className={buttonClasses({size: "sm"}, "w-full text-[12px]")}
-                              onClick={() => setWizardState({device: selectedDevice})}
-                            >
-                              <Icon name="edit" />
-                              Edit perangkat
-                            </button>
-                            <button
-                              type="button"
-                              className={buttonClasses(
-                                {size: "sm"},
-                                "w-full text-[12px] text-danger border-[#efbdb8] hover:bg-danger-bg",
+                          <details className="rounded-lg border border-line bg-surface-subtle/40 overflow-hidden">
+                            <summary className="px-3 py-2 text-[12px] font-semibold text-ink-800 cursor-pointer select-none hover:bg-surface-subtle">
+                              Kelola &amp; Ubah Perangkat
+                            </summary>
+                            <div className="p-2.5 pt-2 border-t border-line grid gap-2 bg-surface">
+                              <div className="grid grid-cols-2 max-[360px]:grid-cols-1 gap-2">
+                                <button
+                                  type="button"
+                                  className={buttonClasses({size: "sm"}, "w-full text-[12px]")}
+                                  onClick={() => setEditingUplinkDevice(selectedDevice)}
+                                >
+                                  Ubah Kabel LAN &amp; Port
+                                </button>
+                                <button
+                                  type="button"
+                                  className={buttonClasses({size: "sm"}, "w-full text-[12px]")}
+                                  onClick={() => setReplacingDevice(selectedDevice)}
+                                >
+                                  Ganti perangkat
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-2 max-[360px]:grid-cols-1 gap-2">
+                                <button
+                                  type="button"
+                                  className={buttonClasses({size: "sm"}, "w-full text-[12px]")}
+                                  onClick={() => setWizardState({device: selectedDevice})}
+                                >
+                                  <Icon name="edit" />
+                                  Edit perangkat
+                                </button>
+                                <button
+                                  type="button"
+                                  className={buttonClasses(
+                                    {size: "sm"},
+                                    "w-full text-[12px] text-danger border-[#efbdb8] hover:bg-danger-bg",
+                                  )}
+                                  onClick={() => void removeDeviceFromMap(selectedDevice)}
+                                >
+                                  <Icon name="trash" />
+                                  Hapus dari peta
+                                </button>
+                              </div>
+                              {(selectedDevice.floorplan_x != null ||
+                                selectedDevice.floorplan_y != null) && (
+                                <button
+                                  type="button"
+                                  className={buttonClasses({size: "sm"}, "w-full text-[12px]")}
+                                  onClick={() => void resetDeviceAutoAnchor(selectedDevice)}
+                                >
+                                  Kembalikan ke posisi otomatis ruangan
+                                </button>
                               )}
-                              onClick={() => void removeDeviceFromMap(selectedDevice)}
-                            >
-                              <Icon name="trash" />
-                              Hapus dari peta
-                            </button>
-                          </div>
+                            </div>
+                          </details>
                         </>
                       )}
                     </div>
-
-                    {user?.role === "admin" &&
-                      (selectedDevice.floorplan_x != null ||
-                        selectedDevice.floorplan_y != null) && (
-                        <button
-                          type="button"
-                          className={buttonClasses({size: "sm"}, "w-full text-[12px]")}
-                          onClick={() => void resetDeviceAutoAnchor(selectedDevice)}
-                        >
-                          Kembalikan ke posisi otomatis ruangan
-                        </button>
-                      )}
                   </div>
                 ) : activeMarker ? (
                   <div className="grid gap-2">

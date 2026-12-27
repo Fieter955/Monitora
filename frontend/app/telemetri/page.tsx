@@ -6,6 +6,7 @@ import {useRouter, useSearchParams} from "next/navigation";
 import {PageHeader} from "@/components/app-shell";
 import {UPlotChart} from "@/components/charts/uplot-chart";
 import {Icon} from "@/components/icons";
+import {InfoTip} from "@/components/info-tip";
 import {EmptyState} from "@/components/status";
 import {
   Notice,
@@ -24,6 +25,7 @@ import {
 import {api, formatBytes} from "@/lib/api";
 import {cn} from "@/lib/cn";
 import {useMonitoraDataRefresh} from "@/lib/events";
+import {formatSystemNoticeMessage, getPanelReadingHint} from "@/lib/layperson-ui";
 import {FULL_WIDTH_PANELS, RANGE_OPTIONS, parseRange} from "@/lib/telemetry-ui";
 import type {
   Device,
@@ -176,7 +178,7 @@ function resolvePanelPortContext(
   if (activePort == null) {
     const subtitle =
       selectedInterface === "__top6__" && !override
-        ? "Top 6 interface tersibuk"
+        ? "6 port paling sibuk"
         : `Semua port aktif (${panelInterfaces.length} port)`;
     return {
       filteredPanel: {...panel, subtitle},
@@ -249,10 +251,12 @@ function TelemetryPanelCard({
 
   const directionLegend =
     portMode === "wan"
-      ? {inLabel: "Masuk (Download ISP)", outLabel: "Keluar (Upload ISP)"}
+      ? {inLabel: "Download dari Internet", outLabel: "Upload ke Internet"}
       : portMode === "lan"
-        ? {inLabel: "Masuk Router (Upload LAN)", outLabel: "Keluar Router (Download LAN)"}
-        : {inLabel: "Masuk Port (Rx)", outLabel: "Keluar Port (Tx)"};
+        ? {inLabel: "Data dari Perangkat Kantor", outLabel: "Data ke Perangkat Kantor"}
+        : {inLabel: "Data Masuk Port", outLabel: "Data Keluar Port"};
+
+  const readingHint = getPanelReadingHint(originalId, filteredPanel.unit);
 
   return (
     <section
@@ -262,12 +266,21 @@ function TelemetryPanelCard({
         <div>
           <Heading className={panelTitleClasses}>{filteredPanel.title}</Heading>
           <p className={panelSubtitleClasses}>{filteredPanel.subtitle}</p>
+          {readingHint && !showPortControls && (
+            <p className="mt-1 mb-0 text-[11.5px] leading-4 text-blue-700/90">{readingHint}</p>
+          )}
         </div>
         {showPortControls && (
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Pilih port grafik">
             {panelInterfaces.map((iface) => {
               const isSelected = activePort === iface;
               const isWan = isWanLikeInterface(iface, device);
+              const matchedSlot = (device?.port_occupancy ?? []).find(
+                (slot) =>
+                  slot.if_name.trim().toLowerCase() === iface.trim().toLowerCase() &&
+                  Boolean(slot.occupant_device_name),
+              );
+              const occupantName = matchedSlot?.occupant_device_name?.trim() || "";
               return (
                 <button
                   key={iface}
@@ -282,6 +295,11 @@ function TelemetryPanelCard({
                   )}
                 >
                   <span>{iface}</span>
+                  {occupantName && (
+                    <span className={cn("ml-1 text-[11px]", isSelected ? "text-aqua-300" : "text-ink-500")}>
+                      · {occupantName}
+                    </span>
+                  )}
                   {isWan && (
                     <span className={cn("ml-1 text-[11px]", isSelected ? "text-aqua-300" : "text-blue-700")}>
                       · Internet/ISP
@@ -309,25 +327,25 @@ function TelemetryPanelCard({
 
       <div className={panelBodyClasses}>
         {showPortControls && (
-          <div className="mb-3 px-3 py-2 rounded-lg bg-surface-subtle border border-line text-[12px] leading-5 text-ink-700">
+          <div className="mb-3 px-3 py-2 rounded-lg bg-surface-subtle border border-line text-[12px] leading-5 text-ink-700 flex items-center gap-1.5 flex-wrap">
             {portMode === "wan" && activePort ? (
               <span>
-                Arah trafik jalur Internet/ISP (<strong>{activePort}</strong>): Garis Hijau (Masuk) =
-                Download dari Internet · Garis Oranye (Keluar) = Upload ke Internet.
+                Jalur Internet ({activePort}): Garis Hijau = Download dari Internet · Garis Oranye = Upload ke Internet.
               </span>
             ) : portMode === "lan" && activePort ? (
               <span>
-                Arah trafik dilihat dari port router (<strong>{activePort}</strong>): Garis Oranye
-                (Keluar Router) = Download menuju perangkat lokal · Garis Hijau (Masuk Router) =
-                Upload dari perangkat lokal.
+                Port Lokal ({activePort}): Garis Hijau = Data dari Perangkat Kantor · Garis Oranye = Data ke Perangkat Kantor.
               </span>
             ) : (
               <span>
-                Semua port ditampilkan sekaligus: pada router, trafik Download yang Masuk dari port
-                ISP dan Keluar ke port LAN memang memiliki bentuk kurva yang sama. Pilih salah satu
-                port di atas agar grafik terpisah bersih.
+                Menampilkan semua port sekaligus. Pilih salah satu tombol port di kanan atas agar grafik arah data terpisah lebih jelas.
               </span>
             )}
+            <InfoTip
+              label="Download dan Upload"
+              align="left"
+              content="Download = data masuk dari internet ke kantor (misalnya membuka website atau mengunduh file). Upload = data keluar dari kantor ke internet (misalnya mengirim lampiran atau rapat video)."
+            />
           </div>
         )}
         <UPlotChart
@@ -609,23 +627,23 @@ function TelemetryContent() {
     const labels =
       singleMode === "wan"
         ? {
-            inMax: "Download (Masuk ISP) Tertinggi",
-            inMin: "Download (Masuk ISP) Terendah",
-            outMax: "Upload (Keluar ISP) Tertinggi",
-            outMin: "Upload (Keluar ISP) Terendah",
+            inMax: "Download dari Internet Tertinggi",
+            inMin: "Download dari Internet Terendah",
+            outMax: "Upload ke Internet Tertinggi",
+            outMin: "Upload ke Internet Terendah",
           }
         : singleMode === "lan"
           ? {
-              inMax: "Masuk Router (Upload LAN) Tertinggi",
-              inMin: "Masuk Router (Upload LAN) Terendah",
-              outMax: "Keluar Router (Download LAN) Tertinggi",
-              outMin: "Keluar Router (Download LAN) Terendah",
+              inMax: "Data dari Perangkat Kantor Tertinggi",
+              inMin: "Data dari Perangkat Kantor Terendah",
+              outMax: "Data ke Perangkat Kantor Tertinggi",
+              outMin: "Data ke Perangkat Kantor Terendah",
             }
           : {
-              inMax: "Trafik Masuk (Rx) Tertinggi",
-              inMin: "Trafik Masuk (Rx) Terendah",
-              outMax: "Trafik Keluar (Tx) Tertinggi",
-              outMin: "Trafik Keluar (Tx) Terendah",
+              inMax: "Data Masuk Port Tertinggi",
+              inMin: "Data Masuk Port Terendah",
+              outMax: "Data Keluar Port Tertinggi",
+              outMin: "Data Keluar Port Terendah",
             };
     return {dlMax, dlMin, ulMax, ulMin, labels};
   }, [trafficContexts]);
@@ -635,8 +653,8 @@ function TelemetryContent() {
       <>
         <PageHeader
           eyebrow="Grafik & tren historis"
-          title="Telemetri Perangkat Jaringan"
-          description="Halaman telemetri perangkat jaringan hanya tersedia untuk administrator"
+          title="Grafik Perangkat Jaringan"
+          description="Halaman grafik perangkat jaringan hanya tersedia untuk administrator"
         />
         <section className={panelClasses}>
           <EmptyState
@@ -652,8 +670,8 @@ function TelemetryContent() {
     <>
       <PageHeader
         eyebrow="Grafik & tren historis"
-        title="Telemetri Perangkat Jaringan"
-        description="Analisis grafik tren CPU, memori, dan trafik SNMP perangkat jaringan"
+        title="Grafik Perangkat Jaringan"
+        description="Pantau grafik tren pemakaian internet (Download/Upload), CPU, dan memori perangkat jaringan"
         actions={
           <>
             <button
@@ -691,7 +709,7 @@ function TelemetryContent() {
           tone="info"
           mark="i"
           role="status"
-          title={`${mountedArchives.mounted_count} arsip historis NAS sedang aktif (di-mount)`}
+          title={`${mountedArchives.mounted_count} paket data arsip lama sedang ditampilkan di grafik`}
           description={
             <>
               Data arsip tergabung otomatis ke grafik:{" "}
@@ -737,21 +755,43 @@ function TelemetryContent() {
               inputClasses,
               "w-auto min-w-[224px] max-[640px]:w-full max-[640px]:min-w-0 bg-surface",
             )}
-            aria-label="Interface SNMP"
+            aria-label="Pilih lubang port jaringan"
             value={selectedInterface}
             onChange={(e) => {
               setPerDevicePortOverride({});
               setSelectedInterface(e.target.value);
             }}
           >
-            <option value="__auto__">Otomatis · Port utama (WAN/ISP)</option>
-            <option value="__all__">Semua interface aktif</option>
-            <option value="__top6__">Top 6 interface tersibuk</option>
-            {(data?.available_interfaces ?? []).map((iface) => (
-              <option key={iface} value={iface}>
-                {iface}
-              </option>
-            ))}
+            <option value="__auto__">Otomatis · Jalur Internet Utama</option>
+            <option value="__all__">Semua lubang port aktif</option>
+            <option value="__top6__">6 port paling sibuk</option>
+            {(data?.available_interfaces ?? []).map((iface) => {
+              const lower = iface.trim().toLowerCase();
+              const candidates = effectiveDevice ? [effectiveDevice] : filteredDevices;
+              let labelSuffix = "";
+              for (const dev of candidates) {
+                const slot = (dev.port_occupancy ?? []).find(
+                  (s) => s.if_name.trim().toLowerCase() === lower,
+                );
+                if (isWanLikeInterface(iface, dev)) {
+                  labelSuffix = "Jalur Internet/ISP";
+                  break;
+                }
+                if (slot?.occupant_device_name?.trim()) {
+                  labelSuffix = slot.occupant_device_name.trim();
+                  break;
+                }
+                if (slot?.if_alias?.trim() && slot.if_alias.trim().toLowerCase() !== lower) {
+                  labelSuffix = slot.if_alias.trim();
+                  break;
+                }
+              }
+              return (
+                <option key={iface} value={iface}>
+                  {labelSuffix ? `${iface} · ${labelSuffix}` : iface}
+                </option>
+              );
+            })}
           </select>
         </div>
 
@@ -806,9 +846,12 @@ function TelemetryContent() {
           )}
 
           {data && (
-            <span className="text-[12px] leading-4 text-ink-500 font-mono tabular-nums whitespace-nowrap">
-              {data.step_seconds} dtk ·{" "}
-              {new Intl.DateTimeFormat("id-ID", {timeStyle: "medium"}).format(
+            <span
+              className="text-[12px] leading-4 text-ink-500 font-mono tabular-nums whitespace-nowrap"
+              title={`Resolusi data tiap ${data.step_seconds} detik`}
+            >
+              Diperbarui{" "}
+              {new Intl.DateTimeFormat("id-ID", {timeStyle: "short"}).format(
                 new Date(data.checked_at),
               )}
             </span>
@@ -817,15 +860,15 @@ function TelemetryContent() {
       </section>
 
       {error && (
-        <Notice tone="danger" mark="!" role="alert" title="Gagal memuat telemetri" description={error} />
+        <Notice tone="danger" mark="!" role="alert" title="Gagal memuat grafik" description={error} />
       )}
       {data && !data.available && (
         <Notice
           tone="warning"
           mark="!"
           role="status"
-          title="Prometheus belum dapat dihubungi"
-          description={data.message ?? "Periksa layanan Prometheus pada server monitoring"}
+          title="Mesin pemantau belum terhubung"
+          description={formatSystemNoticeMessage(data.message, isAdmin)}
         />
       )}
 
@@ -874,7 +917,7 @@ function TelemetryContent() {
 
       {loading && !data ? (
         <section className={panelClasses}>
-          <div className="p-8 text-center text-ink-600">Menyiapkan grafik telemetri…</div>
+          <div className="p-8 text-center text-ink-600">Menyiapkan grafik…</div>
         </section>
       ) : shouldGroupNetworkByDevice ? (
         groupedTelemetrySections.length === 0 ? (
@@ -951,7 +994,7 @@ function TelemetryContent() {
 export default function TelemetryPage() {
   return (
     <Suspense
-      fallback={<div className="p-8 text-ink-600">Memuat halaman telemetri…</div>}
+      fallback={<div className="p-8 text-ink-600">Memuat grafik jaringan…</div>}
     >
       <TelemetryContent />
     </Suspense>

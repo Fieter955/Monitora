@@ -129,8 +129,8 @@ def build_service_specs(
         return [
             PanelQuerySpec(
                 "service-web-latency",
-                "Waktu Respon Web",
-                "Kecepatan respon HTTP layanan website eksternal dalam milidetik",
+                "Waktu Respon Website",
+                "Kecepatan buka halaman website dalam milidetik (makin kecil makin cepat)",
                 "ms",
                 0.0,
                 None,
@@ -138,8 +138,8 @@ def build_service_specs(
             ),
             PanelQuerySpec(
                 "service-web-state",
-                "Ketersediaan Website (HTTP)",
-                "1 = Dapat diakses, 0 = Gagal / Mati",
+                "Ketersediaan Website",
+                "Aktif (1) = dapat dibuka, Mati (0) = gagal diakses",
                 "state",
                 0.0,
                 1.0,
@@ -213,8 +213,8 @@ def build_service_specs(
         specs.append(
             PanelQuerySpec(
                 "service-web-latency",
-                "Waktu Respon Web",
-                "Kecepatan respon HTTP tiap layanan web dalam milidetik",
+                "Waktu Respon Website",
+                "Kecepatan buka halaman website dalam milidetik (makin kecil makin cepat)",
                 "ms",
                 0.0,
                 None,
@@ -225,8 +225,8 @@ def build_service_specs(
             specs.append(
                 PanelQuerySpec(
                     "service-web-state",
-                    "Ketersediaan Web vs VM",
-                    "Membedakan website mati (HTTP) dari server VM mati (Exporter)",
+                    "Status Website vs VM",
+                    "Membedakan aplikasi website mati dari VM yang mati",
                     "state",
                     0.0,
                     1.0,
@@ -241,7 +241,7 @@ def build_service_specs(
         PanelQuerySpec(
             "service-network",
             "Lalu Lintas Data Layanan",
-            "Total laju data masuk dan keluar antar muka aktif",
+            "Kecepatan aliran data masuk dan keluar pada layanan",
             "Bps",
             0.0,
             None,
@@ -274,7 +274,7 @@ def _linux_specs(rate_window: str, device: Device | None) -> list[PanelQuerySpec
         PanelQuerySpec(
             "linux-cpu",
             "Penggunaan CPU (Linux)",
-            "Node Exporter",
+            "Pemantauan sistem Linux",
             "percent",
             0.0,
             100.0,
@@ -283,7 +283,7 @@ def _linux_specs(rate_window: str, device: Device | None) -> list[PanelQuerySpec
         PanelQuerySpec(
             "linux-memory",
             "Penggunaan Memori (Linux)",
-            "Node Exporter",
+            "Pemantauan sistem Linux",
             "percent",
             0.0,
             100.0,
@@ -300,8 +300,8 @@ def _linux_specs(rate_window: str, device: Device | None) -> list[PanelQuerySpec
         ),
         PanelQuerySpec(
             "linux-uptime",
-            "Uptime Server Linux",
-            "Durasi aktif sejak boot terakhir",
+            "Waktu Aktif (Uptime) Linux",
+            "Lama menyala tanpa terputus sejak terakhir dinyalakan",
             "seconds",
             0.0,
             None,
@@ -337,7 +337,7 @@ def _windows_specs(rate_window: str, device: Device | None) -> list[PanelQuerySp
         PanelQuerySpec(
             "windows-cpu",
             "Penggunaan CPU (Windows)",
-            "Windows Exporter",
+            "Pemantauan sistem Windows",
             "percent",
             0.0,
             100.0,
@@ -346,7 +346,7 @@ def _windows_specs(rate_window: str, device: Device | None) -> list[PanelQuerySp
         PanelQuerySpec(
             "windows-memory",
             "Penggunaan Memori (Windows)",
-            "Windows Exporter",
+            "Pemantauan sistem Windows",
             "percent",
             0.0,
             100.0,
@@ -363,8 +363,8 @@ def _windows_specs(rate_window: str, device: Device | None) -> list[PanelQuerySp
         ),
         PanelQuerySpec(
             "windows-uptime",
-            "Uptime Server Windows",
-            "Durasi aktif sejak boot terakhir",
+            "Waktu Aktif (Uptime) Windows",
+            "Lama menyala tanpa terputus sejak terakhir dinyalakan",
             "seconds",
             0.0,
             None,
@@ -402,8 +402,8 @@ def _network_specs(
     return [
         PanelQuerySpec(
             "network-icmp-latency",
-            "Latensi ICMP per Perangkat",
-            "Waktu respons ping dalam milidetik",
+            "Kecepatan Respon Perangkat",
+            "Waktu balas koneksi dalam milidetik (makin kecil makin cepat)",
             "ms",
             0.0,
             None,
@@ -411,8 +411,8 @@ def _network_specs(
         ),
         PanelQuerySpec(
             "network-icmp-availability",
-            "Ketersediaan Perangkat (ICMP)",
-            "1 = Online, 0 = Tidak terjangkau",
+            "Status Koneksi Perangkat",
+            "Aktif (1) = terhubung, Mati (0) = tidak terjangkau",
             "state",
             0.0,
             1.0,
@@ -420,7 +420,7 @@ def _network_specs(
         ),
         PanelQuerySpec(
             "network-snmp-traffic",
-            "Trafik SNMP per Port",
+            "Lalu Lintas Data per Port",
             (
                 f"Fokus interface {selected_if}"
                 if selected_if
@@ -440,24 +440,24 @@ def _network_specs(
         ),
         PanelQuerySpec(
             "network-snmp-errors",
-            "Error & Discard Interface (SNMP)",
-            "Akumulasi paket error/discard per interface",
+            "Gangguan Paket pada Kabel / Port",
+            "Jumlah paket data rusak atau terbuang per port (idealnya 0)",
             "count",
             0.0,
             None,
             (
-                QueryTargetSpec(f"ifInErrors{port_sel}", "Error In · "),
-                QueryTargetSpec(f"ifOutErrors{port_sel}", "Error Out · "),
-                QueryTargetSpec(f"ifInDiscards{port_sel}", "Discard In · "),
-                QueryTargetSpec(f"ifOutDiscards{port_sel}", "Discard Out · "),
+                QueryTargetSpec(f"ifInErrors{port_sel}", "Paket Rusak Masuk · "),
+                QueryTargetSpec(f"ifOutErrors{port_sel}", "Paket Rusak Keluar · "),
+                QueryTargetSpec(f"ifInDiscards{port_sel}", "Paket Dibuang Masuk · "),
+                QueryTargetSpec(f"ifOutDiscards{port_sel}", "Paket Dibuang Keluar · "),
             ),
             max_series=8 if is_top6 else None,
             per_device_limit=True,
         ),
         PanelQuerySpec(
             "network-snmp-cpu",
-            "Penggunaan CPU (SNMP)",
-            "Beban prosesor router/switch",
+            "Beban Prosesor Perangkat (CPU)",
+            "Pemakaian prosesor router atau switch",
             "percent",
             0.0,
             100.0,
@@ -465,8 +465,8 @@ def _network_specs(
         ),
         PanelQuerySpec(
             "network-snmp-memory",
-            "Penggunaan Memori (SNMP)",
-            "Pemakaian RAM perangkat jaringan",
+            "Pemakaian Memori Perangkat (RAM)",
+            "Pemakaian RAM router atau switch",
             "percent",
             0.0,
             100.0,
@@ -474,7 +474,7 @@ def _network_specs(
         ),
         PanelQuerySpec(
             "network-snmp-disk",
-            "Penggunaan Storage/Flash (SNMP)",
+            "Pemakaian Penyimpanan Internal",
             "Pemakaian penyimpanan internal perangkat jaringan",
             "percent",
             0.0,

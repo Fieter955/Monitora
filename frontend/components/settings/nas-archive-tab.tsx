@@ -72,7 +72,7 @@ function locationLabel(loc: string): string {
 
 function statusBadge(status: DataArchiveItem["status"]): {label: string; classes: string} {
   if (status === "mounted") {
-    return {label: "Aktif (Di-Mount)", classes: "bg-blue-50 text-blue-700 border border-blue-200"};
+    return {label: "Aktif di Grafik", classes: "bg-blue-50 text-blue-700 border border-blue-200"};
   }
   if (status === "stored") {
     return {label: "Tersimpan", classes: "bg-success-bg text-success"};
@@ -105,6 +105,7 @@ export function NasArchiveTab() {
   const [savingNas, setSavingNas] = useState(false);
   const [testingNas, setTestingNas] = useState(false);
   const [nasTestResult, setNasTestResult] = useState<NasTestResponse | null>(null);
+  const [showNasConfigForm, setShowNasConfigForm] = useState(false);
 
   // State form arsip rentang tanggal
   const [rangeStart, setRangeStart] = useState(() => {
@@ -333,7 +334,7 @@ export function NasArchiveTab() {
       setFeedback({
         tone: "danger",
         title: "Pilih sumber data",
-        text: "Centang minimal Metrik Grafik (Thanos) atau Log Riwayat Event (PostgreSQL).",
+        text: "Centang minimal Data Grafik Riwayat atau Catatan Riwayat.",
       });
       return;
     }
@@ -449,7 +450,7 @@ export function NasArchiveTab() {
       setFeedback({
         tone: "info",
         title: "Paket arsip berhasil diunggah",
-        text: `"${created.label}" siap di-Merge / Mount ke grafik dan laporan.`,
+        text: `"${created.label}" siap ditampilkan kembali ke grafik dan laporan.`,
       });
     } catch (err) {
       setFeedback({
@@ -470,13 +471,13 @@ export function NasArchiveTab() {
       setArchives((prev) => prev.map((item) => (item.id === id ? updated : item)));
       setFeedback({
         tone: "info",
-        title: "Proses Merge / Mount dijalankan",
-        text: "Data historis dipasang ke bucket terpisah thanos-archive sehingga aman dari auto-delete retensi.",
+        title: "Arsip sedang ditampilkan ke grafik",
+        text: "Data historis dipasang secara terpisah sehingga aman dari penghapusan otomatis dan dapat disembunyikan kembali kapan saja.",
       });
     } catch (err) {
       setFeedback({
         tone: "danger",
-        title: "Gagal melakukan Merge / Mount",
+        title: "Gagal menampilkan arsip ke grafik",
         text: err instanceof ApiError ? err.message : "Terjadi kesalahan saat memasang arsip.",
       });
     } finally {
@@ -492,14 +493,14 @@ export function NasArchiveTab() {
       setArchives((prev) => prev.map((item) => (item.id === id ? updated : item)));
       setFeedback({
         tone: "info",
-        title: "Arsip sedang dilepas (Unmount)",
+        title: "Arsip disembunyikan dari grafik",
         text: "Ruang penyimpanan lokal dibersihkan kembali; berkas arsip di NAS tetap aman.",
       });
     } catch (err) {
       setFeedback({
         tone: "danger",
         title: "Gagal melepas arsip",
-        text: err instanceof ApiError ? err.message : "Terjadi kesalahan saat unmount arsip.",
+        text: err instanceof ApiError ? err.message : "Terjadi kesalahan saat melepas tampilan arsip.",
       });
     } finally {
       setBusyArchiveId(null);
@@ -559,25 +560,39 @@ export function NasArchiveTab() {
 
       {/* Bagian 1: Koneksi Penyimpanan NAS */}
       <section className={panelClasses}>
-        <div className={panelHeaderClasses}>
+        <div className={cn(panelHeaderClasses, "flex-wrap gap-3")}>
           <div>
-            <h2 className={panelTitleClasses}>Koneksi NAS Kantor</h2>
+            <h2 className={panelTitleClasses}>Koneksi NAS Kantor (Opsional)</h2>
             <p className={panelSubtitleClasses}>
-              Hubungkan cukup dengan alamat IP NAS (SMB/CIFS atau S3) tanpa perlu edit mount di Linux.
-              Jika NAS belum diatur, Anda tetap bisa mengunduh & mengunggah paket arsip .tar.gz langsung dari browser ini.
+              Tanpa NAS pun, Anda tetap bisa langsung membuat &amp; mengunduh file arsip manual ke komputer lewat bagian di bawah.
             </p>
           </div>
-          <span
-            className={cn(
-              "inline-flex items-center px-2.5 py-1 rounded-md text-[12px] font-semibold shrink-0",
-              nasReady ? "bg-success-bg text-success" : "bg-surface-subtle text-ink-600",
-            )}
-          >
-            {nasReady ? `NAS Aktif (${nasConfig?.backend_type.toUpperCase()})` : "Mode Manual Browser"}
-          </span>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span
+              className={cn(
+                "inline-flex items-center px-2.5 py-1 rounded-md text-[12px] font-semibold shrink-0",
+                nasReady ? "bg-success-bg text-success" : "bg-surface-subtle text-ink-600",
+              )}
+            >
+              {nasReady ? `NAS Aktif (${nasConfig?.backend_type.toUpperCase()})` : "Mode Unduh Manual Browser"}
+            </span>
+            <button
+              type="button"
+              className={buttonClasses({size: "sm"})}
+              aria-expanded={showNasConfigForm}
+              onClick={() => setShowNasConfigForm((prev) => !prev)}
+            >
+              {showNasConfigForm ? "Tutup Pengaturan NAS" : "Atur Sambungan NAS"}
+            </button>
+          </div>
         </div>
 
-        <form onSubmit={(e) => void handleSaveNas(e)} className={cn(panelBodyClasses, "space-y-4")}>
+        {showNasConfigForm && (
+        <form onSubmit={(e) => void handleSaveNas(e)} className={cn(panelBodyClasses, "space-y-4 border-t border-line")}>
+          <p className="m-0 text-[12.5px] leading-relaxed text-ink-700 bg-[#f2f8fd] border border-[#c4dff2] rounded-lg px-3.5 py-2.5">
+            <strong>Tidak punya NAS?</strong> Tidak masalah — Anda tetap bisa membuat dan mengunduh file arsip langsung ke komputer melalui browser lewat bagian <em>Arsipkan Data per Rentang Tanggal</em> di bawah (pilih <strong>Buat Paket Unduh Manual</strong>). Koneksi NAS di sini hanya diperlukan bila ingin penyimpanan otomatis.
+          </p>
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <label className="inline-flex items-center gap-2 text-[13.5px] font-medium text-ink-900 cursor-pointer">
               <input
@@ -592,8 +607,8 @@ export function NasArchiveTab() {
             <div className={segmentedTrackClasses} role="radiogroup" aria-label="Protokol NAS">
               {(
                 [
-                  {id: "smb", label: "SMB / Share IP NAS"},
-                  {id: "s3", label: "S3-Compatible"},
+                  {id: "smb", label: "Folder Berbagi (SMB — Synology/QNAP/Windows)"},
+                  {id: "s3", label: "Penyimpanan S3"},
                   {id: "local", label: "Folder Mount Server"},
                 ] as Array<{id: NasBackendType; label: string}>
               ).map((opt) => (
@@ -766,6 +781,7 @@ export function NasArchiveTab() {
             </button>
           </div>
         </form>
+        )}
       </section>
 
       {/* Bagian 2: Arsip Selektif Rentang Tanggal + Full Snapshot */}
@@ -775,7 +791,7 @@ export function NasArchiveTab() {
             <div>
               <h2 className={panelTitleClasses}>Arsipkan Data per Rentang Tanggal</h2>
               <p className={panelSubtitleClasses}>
-                Pindahkan blok metrik Thanos dan log event PostgreSQL yang sudah lama ke arsip, lalu bebaskan ruang disk Monitora setelah terverifikasi SHA-256.
+                Pindahkan data grafik dan catatan riwayat lama ke paket arsip, lalu legakan ruang disk server setelah keutuhan file arsip terverifikasi aman.
               </p>
             </div>
           </div>
@@ -842,7 +858,7 @@ export function NasArchiveTab() {
                   checked={includeThanos}
                   onChange={(e) => setIncludeThanos(e.target.checked)}
                 />
-                Metrik Grafik (Thanos / MinIO)
+                Data Grafik Riwayat
               </label>
               <label className="inline-flex items-center gap-2 text-[13px] text-ink-800 cursor-pointer">
                 <input
@@ -850,7 +866,7 @@ export function NasArchiveTab() {
                   checked={includePostgres}
                   onChange={(e) => setIncludePostgres(e.target.checked)}
                 />
-                Log Riwayat Event (Outage, IP Hub, Insiden selesai)
+                Catatan Riwayat (Waktu Putus, IP Hub, &amp; Gangguan)
               </label>
             </div>
 
@@ -858,7 +874,7 @@ export function NasArchiveTab() {
               <div className="rounded-lg border border-line bg-surface-subtle p-3.5 space-y-2.5">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[12.5px]">
                   <div>
-                    <span className="block text-ink-500">Blok Thanos</span>
+                    <span className="block text-ink-500">Data Grafik</span>
                     <strong className="text-ink-900 tabular-nums">
                       {preview.minio_reachable ? `${preview.export_block_count} blok (${preview.estimated_export_mb} MB)` : "Belum terjangkau"}
                     </strong>
@@ -870,7 +886,7 @@ export function NasArchiveTab() {
                     </strong>
                   </div>
                   <div>
-                    <span className="block text-ink-500">Outage & Insiden</span>
+                    <span className="block text-ink-500">Riwayat Gangguan</span>
                     <strong className="text-ink-900 tabular-nums">
                       {preview.outage_count + preview.incident_count} baris
                     </strong>
@@ -925,7 +941,7 @@ export function NasArchiveTab() {
                         if (!e.target.checked) setConfirmPrune(false);
                       }}
                     />
-                    Hapus data rentang ini dari Monitora setelah arsip di NAS terverifikasi SHA-256
+                    Bersihkan data rentang tanggal ini dari server setelah file arsip di NAS terverifikasi utuh
                   </label>
                   {pruneAfter && (
                     <div className="rounded-lg border border-danger/30 bg-danger-bg p-3">
@@ -937,7 +953,7 @@ export function NasArchiveTab() {
                           onChange={(e) => setConfirmPrune(e.target.checked)}
                         />
                         <span>
-                          Saya memahami data yang sepenuhnya berada di dalam rentang tanggal ini (dan lebih tua dari 26 jam) akan dihapus dari penyimpanan aktif Monitora setelah checksum SHA-256 di NAS terbukti cocok. Data tetap dapat di-Merge kembali kapan saja dari arsip NAS.
+                          Saya memahami data yang berada di dalam rentang tanggal ini (dan berusia lebih dari 26 jam) akan dibersihkan dari penyimpanan aktif server setelah file arsip di NAS terverifikasi utuh. Data tetap dapat ditampilkan kembali ke grafik kapan saja dari arsip NAS.
                         </span>
                       </label>
                     </div>
@@ -967,9 +983,9 @@ export function NasArchiveTab() {
         <section className={panelClasses}>
           <div className={panelHeaderClasses}>
             <div>
-              <h2 className={panelTitleClasses}>Snapshot Full Backup</h2>
+              <h2 className={panelTitleClasses}>Cadangan Penuh Sistem (Backup Darurat)</h2>
               <p className={panelSubtitleClasses}>
-                Cadangan lengkap pemulihan bencana: PostgreSQL, konfigurasi runtime, dan LibreNMS.
+                Cadangan menyeluruh database &amp; konfigurasi untuk pemulihan penuh apabila server mengalami kerusakan.
               </p>
             </div>
           </div>
@@ -987,13 +1003,16 @@ export function NasArchiveTab() {
               />
             </div>
 
-            <label className="inline-flex items-center gap-2 text-[13px] text-ink-800 cursor-pointer">
+            <label
+              className="inline-flex items-center gap-2 text-[13px] text-ink-800 cursor-pointer"
+              title="Menyertakan database MariaDB, konfigurasi, dan histori RRD dari LibreNMS"
+            >
               <input
                 type="checkbox"
                 checked={snapIncludeLibrenms}
                 onChange={(e) => setSnapIncludeLibrenms(e.target.checked)}
               />
-              Sertakan LibreNMS (MariaDB + config + RRD)
+              Sertakan data histori perangkat jaringan (LibreNMS)
             </label>
 
             <div className={fieldClasses}>
@@ -1011,7 +1030,7 @@ export function NasArchiveTab() {
             </div>
 
             <p className="m-0 text-[12px] text-ink-500 leading-relaxed">
-              Snapshot dipakai untuk pemulihan penuh server bila terjadi kerusakan disk/hardware — tidak digunakan untuk Merge grafik sementara.
+              Backup darurat dipakai untuk memulihkan seluruh server bila terjadi kerusakan disk atau perangkat — tidak digunakan untuk ditampilkan sementara ke grafik.
             </p>
 
             <button
@@ -1030,9 +1049,9 @@ export function NasArchiveTab() {
       <section className={panelClasses}>
         <div className={cn(panelHeaderClasses, "flex-wrap gap-3")}>
           <div>
-            <h2 className={panelTitleClasses}>Daftar Arsip & Merge Kembali ({archives.length})</h2>
+            <h2 className={panelTitleClasses}>Daftar Paket Arsip ({archives.length})</h2>
             <p className={panelSubtitleClasses}>
-              Paket yang di-Merge dipasang ke bucket read-only <code>thanos-archive</code> sehingga aman dari penghapusan otomatis retensi dan dapat dilepas lagi kapan saja.
+              Paket arsip dapat ditampilkan kembali ke halaman Grafik &amp; Laporan kapan saja tanpa mengganggu data terbaru, lalu disembunyikan kembali setelah selesai dilihat.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1161,11 +1180,10 @@ export function NasArchiveTab() {
 
                   return (
                     <tr key={item.id} className={tableRowClasses}>
-                      <td className={tdClasses}>
+                      <td className={tdClasses} title={`ID Paket: ${item.archive_uid}`}>
                         <strong className={tablePrimaryClasses}>{item.label}</strong>
                         <span className="block text-[11.5px] text-ink-500">
-                          {item.kind === "full_snapshot" ? "Snapshot Lengkap" : "Arsip Rentang"} ·{" "}
-                          {item.archive_uid}
+                          {item.kind === "full_snapshot" ? "Backup Darurat Penuh" : "Arsip Rentang Tanggal"}
                         </span>
                         {item.warnings.length > 0 && (
                           <span className="block text-[11px] text-warning mt-0.5">
@@ -1181,7 +1199,10 @@ export function NasArchiveTab() {
                           </span>
                         )}
                       </td>
-                      <td className={cn(tdClasses, "text-[12.5px]")}>
+                      <td
+                        className={cn(tdClasses, "text-[12.5px]")}
+                        title={item.sha256 ? `Checksum SHA-256: ${item.sha256}` : undefined}
+                      >
                         <strong className="tabular-nums text-ink-900">
                           {formatFileSize(item.size_bytes)}
                         </strong>
@@ -1190,13 +1211,8 @@ export function NasArchiveTab() {
                             ? item.include_librenms
                               ? "DB + Config + LibreNMS"
                               : "DB + Config"
-                            : `${item.thanos_block_count} blok Thanos · ${totalPg} log DB`}
+                            : `${item.thanos_block_count} blok grafik · ${totalPg} catatan riwayat`}
                         </span>
-                        {item.sha256 && (
-                          <span className="block text-[10.5px] text-ink-400 font-mono">
-                            SHA-256: {item.sha256.slice(0, 12)}…
-                          </span>
-                        )}
                       </td>
                       <td className={cn(tdClasses, "text-[12.5px] whitespace-nowrap")}>
                         {locationLabel(item.storage_location)}
@@ -1233,7 +1249,7 @@ export function NasArchiveTab() {
                                 disabled={busyArchiveId === item.id || hasActiveJob}
                                 onClick={() => void handleMount(item.id)}
                               >
-                                Merge / Mount
+                                Tampilkan ke Grafik
                               </button>
                             )}
                           {item.status === "mounted" && (
@@ -1260,7 +1276,7 @@ export function NasArchiveTab() {
                                 disabled={busyArchiveId === item.id || hasActiveJob}
                                 onClick={() => void handleUnmount(item.id)}
                               >
-                                Lepas (Unmount)
+                                Sembunyikan dari Grafik
                               </button>
                             </>
                           )}

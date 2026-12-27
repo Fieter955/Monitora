@@ -510,3 +510,189 @@ def test_human_validation_hides_and_restores_eligible_alerts(admin_client, monke
     }
 
 
+def test_viewer_alerts_are_humanized_without_ip_or_path_leaks_and_keep_validation(
+    admin_client, monkeypatch
+):
+    infra = seed_test_host(admin_client)
+    created_web = admin_client.post(
+        "/api/v1/devices",
+        json={
+            **DEVICE,
+            "name": "vm-simpeg-internal",
+            "address": "192.168.0.55",
+            "prometheus_target": "192.168.0.55:9100",
+            "web_name": "SIMPEG BTP",
+            "web_url": "https://simpeg.btp.test",
+            "parent_device_id": infra["host_id"],
+        },
+    )
+    assert created_web.status_code == 201
+    web_id = created_web.json()["id"]
+
+    raw_alerts = [
+        AlertRead(
+            name="Target tidak terjangkau",
+            alert_code="TargetTidakTerjangkau",
+            severity="critical",
+            state="firing",
+            instance="192.168.0.55:9100",
+            summary="192.168.0.55:9100 tidak dapat dijangkau",
+            device_id=web_id,
+        ),
+        AlertRead(
+            name="Ruang disk menipis",
+            alert_code="RuangDiskMenipis",
+            severity="warning",
+            state="firing",
+            instance="192.168.0.55:9100",
+            summary="Sisa disk vm-simpeg-internal /var/lib/postgresql kurang dari 15%",
+            device_id=web_id,
+        ),
+        AlertRead(
+            name="Service Windows berhenti",
+            alert_code="ServiceWindowsBerhenti",
+            severity="warning",
+            state="firing",
+            instance="192.168.0.55:9100",
+            summary="Service Windows Spooler pada 192.168.0.55:9100 berhenti",
+            device_id=web_id,
+        ),
+    ]
+    monkeypatch.setattr(prometheus_client, "alerts", lambda: raw_alerts)
+
+    # Admin memvalidasi ServiceWindowsBerhenti menggunakan summary asli
+    val = admin_client.post(
+        "/api/v1/monitoring/alerts/validate",
+        json={
+            "alert_code": "ServiceWindowsBerhenti",
+            "instance": "192.168.0.55:9100",
+            "device_id": web_id,
+            "summary": "Service Windows Spooler pada 192.168.0.55:9100 berhenti",
+            "action": "mark_normal",
+            "reason": "Disengaja",
+        },
+    )
+    assert val.status_code == 201
+
+    # Admin tetap melihat instance & summary teknis
+    admin_res = admin_client.get("/api/v1/monitoring/alerts")
+    assert admin_res.status_code == 200
+    admin_items = {item["alert_code"]: item for item in admin_res.json()}
+    assert set(admin_items) == {"TargetTidakTerjangkau", "RuangDiskMenipis"}
+    assert admin_items["TargetTidakTerjangkau"]["instance"] == "192.168.0.55:9100"
+
+    # Viewer melihat bahasa awam, istilah Mesin Virtual (VM), bebas IP/path,
+    # dan validasi admin tetap berlaku menyembunyikan ServiceWindowsBerhenti.
+    login_viewer = admin_client.post(
+        "/api/v1/auth/login",
+        json={"username": "viewer", "password": "viewer-password"},
+    )
+    assert login_viewer.status_code == 200
+    viewer_res = admin_client.get("/api/v1/monitoring/alerts")
+    assert viewer_res.status_code == 200
+    viewer_items = {item["alert_code"]: item for item in viewer_res.json()}
+    assert set(viewer_items) == {"TargetTidakTerjangkau", "RuangDiskMenipis"}
+
+    target_alert = viewer_items["TargetTidakTerjangkau"]
+    assert "Mesin Virtual (VM)" in target_alert["name"]
+    assert "192.168.0.55" not in target_alert["summary"]
+    assert ":9100" not in target_alert["summary"]
+    assert "SIMPEG BTP" in target_alert["summary"]
+
+    disk_alert = viewer_items["RuangDiskMenipis"]
+    assert "/var/lib/postgresql" not in disk_alert["summary"]
+    assert "mesin virtual (VM)" in disk_alert["summary"]
+    assert "SIMPEG BTP" in disk_alert["summary"]
+    assert disk_alert["name"] == "Ruang penyimpanan server layanan mulai menipis"
+
+
+def test_viewer_summary_returns_sanitized_internet_health(admin_client, monkeypatch):
+    from schemas.monitoring import InternetHealth
+
+    infra = seed_test_host(admin_client)
+    assert (
+        admin_client.patch(
+            f"/api/v1/devices/{infra['router_id']}",
+            json={"network_role": "gateway"},
+        ).status_code
+        == 200
+    )
+    monkeypatch.setattr(prometheus_client, "summary", fake_summary)
+    monkeypatch.setattr(
+        prometheus_client,
+        "internet_health",
+        lambda _gateways, checked_at: InternetHealth(
+            status="critical",
+            cause="isp_upstream",
+            summary="Gateway MikroTik 192.168.0.1 aktif, tetapi target internet gagal.",
+            gateway_device_id=infra["router_id"],
+            gateway_reachable=True,
+            wan_oper_up=True,
+            internet_ip_reachable=False,
+            dns_reachable=False,
+            https_reachable=False,
+            checked_at=checked_at,
+        ),
+    )
+
+    login_viewer = admin_client.post(
+        "/api/v1/auth/login",
+        json={"username": "viewer", "password": "viewer-password"},
+    )
+    assert login_viewer.status_code == 200
+
+    res = admin_client.get("/api/v1/monitoring/summary")
+    assert res.status_code == 200
+    inet = res.json()["internet_health"]
+    assert inet is not None
+    assert inet["status"] == "critical"
+    assert inet["cause"] == "isp_upstream"
+    assert inet["gateway_device_id"] is None
+    assert "MikroTik" not in inet["summary"]
+    assert "192.168.0.1" not in inet["summary"]
+    assert "penyedia layanan (ISP)" in inet["summary"]
+
+
+def test_viewer_summary_sanitizes_prometheus_unavailable_message(admin_client, monkeypatch):
+    def unavailable_summary(devices):
+        return MonitoringSummary(
+            available=False,
+            checked_at=datetime.now(UTC),
+            total_devices=len(devices),
+            online_devices=0,
+            offline_devices=0,
+            unknown_devices=len(devices),
+            firing_alerts=0,
+            devices=[DeviceMetric(device_id=d.id, status="unknown") for d in devices],
+            message="Prometheus belum dapat dihubungi: [Errno 111] Connection refused",
+        )
+
+    monkeypatch.setattr(prometheus_client, "summary", unavailable_summary)
+    login_viewer = admin_client.post(
+        "/api/v1/auth/login",
+        json={"username": "viewer", "password": "viewer-password"},
+    )
+    assert login_viewer.status_code == 200
+
+    res = admin_client.get("/api/v1/monitoring/summary")
+    assert res.status_code == 200
+    msg = res.json()["message"]
+    assert "Prometheus" not in msg
+    assert "Errno 111" not in msg
+    assert "pemantauan" in msg.lower()
+
+
+def test_tcp_probe_humanizes_connection_refused(monkeypatch):
+    from services import probes
+
+    def fail_connect(*_args, **_kwargs):
+        raise ConnectionRefusedError(111, "Connection refused")
+
+    monkeypatch.setattr(probes.socket, "create_connection", fail_connect)
+    result = probes.tcp_probe("192.168.1.50", 80)
+    assert result.reachable is False
+    assert "aktif di jaringan" in result.reason
+    assert "port layanan 80 tertutup" in result.reason
+    assert "Errno 111" not in result.reason
+
+

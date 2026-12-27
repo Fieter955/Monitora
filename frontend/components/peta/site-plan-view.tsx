@@ -50,7 +50,7 @@ function backboneVisual(edge: SiteBackboneEdge) {
  * Tampilan level Site: denah kompleks 2D berbasis vektor antar-gedung.
  * - Hover list lantai muncul otomatis hanya bila gedung memiliki > 1 lantai.
  * - Gedung dengan <= 1 lantai langsung masuk saat diklik tanpa daftar hover.
- * - Mode Jaringan LAN meredupkan peta dan menyorot garis kabel LAN merah titik-ke-titik.
+ * - Mode Jaringan LAN meredupkan peta dan menyorot garis kabel LAN hijau & fiber biru terang.
  */
 export function SitePlanView({
   site,
@@ -278,7 +278,7 @@ export function SitePlanView({
                     )}
                   >
                     {edge.hasFiber && (
-                      <span className="px-1 rounded bg-amber-200/80 text-amber-950 text-[8.5px] font-extrabold">
+                      <span className="px-1 rounded bg-sky-100 text-sky-900 border border-sky-300 text-[8.5px] font-extrabold">
                         FO
                       </span>
                     )}

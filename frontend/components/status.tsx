@@ -32,7 +32,7 @@ export function StatusBadge({
     offline: "Offline",
     critical: "Kritis",
     warning: "Peringatan",
-    unknown: "Belum diketahui",
+    unknown: "Menunggu Data",
   };
   return (
     <span
@@ -49,7 +49,7 @@ export function StatusBadge({
 }
 
 const metricFillClasses = {
-  normal: "bg-blue-600",
+  normal: "bg-success",
   warning: "bg-[#c37816]",
   danger: "bg-danger",
 };

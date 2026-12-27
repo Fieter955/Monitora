@@ -133,7 +133,7 @@ function computeEdgePortals(crossLinksByMarker: Map<string, CrossLocationLink[]>
 
 /**
  * Kanvas denah lantai 2D berbasis vektor SVG dengan rasio terkunci (16:10),
- * mode Lihat Peta vs Jaringan LAN (peta redup + kabel merah titik-ke-titik),
+ * mode Lihat Peta vs Jaringan LAN (peta redup + kabel LAN hijau & fiber biru terang),
  * label jenis & nama perangkat di setiap ikon, serta drag-and-drop lintas ruangan.
  */
 export function FloorplanCanvas({
@@ -438,7 +438,7 @@ export function FloorplanCanvas({
             }
           }}
         >
-          {/* Mode Jaringan LAN meredupkan peta ruangan agar fokus pada garis kabel merah */}
+          {/* Mode Jaringan LAN meredupkan peta ruangan agar fokus pada garis kabel LAN hijau & fiber biru terang */}
           <div
             className={cn(
               "absolute inset-0 pointer-events-none transition-all duration-200",
@@ -481,8 +481,9 @@ export function FloorplanCanvas({
                   (edge.sourceDeviceId === selectedDeviceId ||
                     edge.targetDeviceId === selectedDeviceId);
                 const portLabel = [edge.sourcePort, edge.targetPort].filter(Boolean).join(" ↔ ");
+                const isBroken = !edge.active;
                 const isFiber = edge.media === "fiber";
-                const strokeColor = isFiber ? "#f59e0b" : "#dc2626";
+                const strokeColor = isBroken ? "#dc2626" : isFiber ? "#0ea5e9" : "#16a34a";
 
                 return (
                   <g key={edge.id}>
@@ -493,7 +494,7 @@ export function FloorplanCanvas({
                       y2={y2 + ny}
                       stroke={strokeColor}
                       strokeWidth={isFiber ? (isHighlighted ? 5.2 : 3.8) : isHighlighted ? 3.8 : 2.4}
-                      strokeDasharray={!edge.active ? "6 4" : undefined}
+                      strokeDasharray={isBroken ? "6 4" : undefined}
                       strokeOpacity={isHighlighted ? 1 : 0.88}
                       strokeLinecap="round"
                     />
@@ -505,7 +506,11 @@ export function FloorplanCanvas({
                         y={ly - 6}
                         className={cn(
                           "text-[10px] font-extrabold [text-anchor:middle] [paint-order:stroke] stroke-white stroke-[4px]",
-                          isFiber ? "fill-[#92400e]" : "fill-[#991b1b]",
+                          isBroken
+                            ? "fill-[#991b1b]"
+                            : isFiber
+                              ? "fill-[#0369a1]"
+                              : "fill-[#166534]",
                         )}
                       >
                         {portLabel}
@@ -583,7 +588,7 @@ export function FloorplanCanvas({
                       </span>
                     )}
                     {link.media === "fiber" && (
-                      <span className="px-1 py-[0.5px] rounded bg-amber-200/80 text-amber-950 text-[8.5px] font-extrabold">
+                      <span className="px-1 py-[0.5px] rounded bg-sky-100 text-sky-900 border border-sky-300 text-[8.5px] font-extrabold">
                         FO
                       </span>
                     )}

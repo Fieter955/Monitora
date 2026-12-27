@@ -76,10 +76,10 @@ export function IncidentHistoryPanel({
       <div className={panelHeaderClasses}>
         <div>
           <h2 id="incident-history-title" className={panelTitleClasses}>
-            Memori Riwayat Insiden &amp; Post-Mortem
+            Riwayat Gangguan &amp; Catatan Solusi
           </h2>
           <p className={panelSubtitleClasses}>
-            Otomatis merekam pembukaan/pemulihan akar masalah agar AI mengingat pola dan solusi nyata
+            Otomatis merekam waktu mulai dan pulihnya gangguan agar sistem mengingat solusi yang pernah berhasil
           </p>
         </div>
 
@@ -117,8 +117,8 @@ export function IncidentHistoryPanel({
         </div>
       ) : items.length === 0 ? (
         <EmptyState
-          title="Belum ada rekaman insiden"
-          description="Insiden akan tercatat otomatis oleh Auto-Triage ketika terjadi gangguan aktif."
+          title="Belum ada riwayat gangguan"
+          description="Riwayat gangguan akan tercatat otomatis ketika terjadi masalah aktif."
         />
       ) : (
         <>
@@ -126,10 +126,10 @@ export function IncidentHistoryPanel({
             <table className={dataTableClasses}>
               <thead>
                 <tr>
-                  <th scope="col" className={thClasses}>Insiden &amp; Lokasi</th>
+                  <th scope="col" className={thClasses}>Gangguan &amp; Lokasi</th>
                   <th scope="col" className={thClasses}>Status</th>
                   <th scope="col" className={thClasses}>Waktu &amp; Durasi</th>
-                  <th scope="col" className={thClasses}>Catatan Post-Mortem</th>
+                  <th scope="col" className={thClasses}>Catatan Penyebab &amp; Solusi</th>
                   <th scope="col" className={thClasses}>
                     <span className="sr-only">Aksi</span>
                   </th>
@@ -149,7 +149,7 @@ export function IncidentHistoryPanel({
                       </div>
                       <span className="block text-[12px] text-ink-500 mt-0.5">
                         {item.location_path || "Lokasi belum tercatat"}
-                        {item.downstream_count > 0 ? ` · ${item.downstream_count} aset hilir` : ""}
+                        {item.downstream_count > 0 ? ` · ${item.downstream_count} ikut terdampak` : ""}
                       </span>
                     </td>
                     <td className={tdClasses}>
@@ -225,7 +225,7 @@ export function IncidentHistoryPanel({
                     </div>
                     <span className="block text-[12px] text-ink-500 mt-0.5 break-words">
                       {item.location_path || "Lokasi belum tercatat"}
-                      {item.downstream_count > 0 ? ` · ${item.downstream_count} aset hilir` : ""}
+                      {item.downstream_count > 0 ? ` · ${item.downstream_count} ikut terdampak` : ""}
                     </span>
                   </div>
                   <span
@@ -260,7 +260,7 @@ export function IncidentHistoryPanel({
                       <p className="m-0 leading-snug">{item.resolution_notes}</p>
                     </div>
                   ) : (
-                    <span className="text-[12px] text-ink-500 italic">Catatan post-mortem belum dicatat</span>
+                    <span className="text-[12px] text-ink-500 italic">Penyebab &amp; solusi belum dicatat</span>
                   )}
                 </div>
 

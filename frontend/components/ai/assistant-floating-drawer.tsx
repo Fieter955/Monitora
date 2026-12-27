@@ -285,7 +285,7 @@ export function AssistantFloatingDrawer() {
                   )}
                 >
                   <Icon name="file" className="w-3.5 h-3.5" />
-                  <span>Bahan Panduan (RAG)</span>
+                  <span>Dokumen SOP &amp; Panduan</span>
                 </button>
               </div>
             </header>

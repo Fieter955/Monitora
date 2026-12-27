@@ -176,7 +176,7 @@ def _build_device_metric(device: Device, maps: dict[str, dict[str, float]]) -> D
             diagnosis_scope = "both_down"
             diagnosis_label = "VM & Web Mati"
         elif vm_online is False and web_online is True:
-            status = "offline"
+            status = "online"
             diagnosis_scope = "vm_down"
             diagnosis_label = "Agent VM Bermasalah"
         elif vm_online is False:

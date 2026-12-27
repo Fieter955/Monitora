@@ -27,6 +27,26 @@ def tcp_probe(address: str, port: int, timeout: float = 3.0) -> ProbeResult:
         with socket.create_connection((address, port), timeout=timeout):
             latency = (time.perf_counter() - started) * 1000
             return ProbeResult(True, "online", "Koneksi TCP berhasil", round(latency, 2))
+    except ConnectionRefusedError:
+        return ProbeResult(
+            False,
+            "offline",
+            (
+                f"Perangkat aktif di jaringan, tetapi port layanan {port} tertutup "
+                "(tidak membuka layanan di port tersebut)"
+            ),
+        )
+    except TimeoutError:
+        return ProbeResult(
+            False,
+            "offline",
+            (
+                f"Waktu tunggu habis — perangkat tidak merespons di port {port} "
+                "(periksa daya, kabel, atau firewall)"
+            ),
+        )
+    except socket.gaierror:
+        return ProbeResult(False, "offline", "Alamat IP atau nama host tidak dikenali")
     except OSError as exc:
         return ProbeResult(False, "offline", f"Koneksi gagal: {exc}")
 
@@ -42,7 +62,14 @@ def icmp_probe(address: str, timeout: float = 6.0) -> ProbeResult:
         )
         response.raise_for_status()
     except httpx.HTTPError as exc:
-        return ProbeResult(False, "unavailable", f"Probe ICMP tidak tersedia: {exc}")
+        return ProbeResult(
+            False,
+            "unavailable",
+            (
+                f"Layanan pemeriksa Ping (Blackbox) belum dapat dihubungi ({exc}). "
+                "Anda tetap dapat menyimpan perangkat dengan pemantauan Ping."
+            ),
+        )
 
     success = any(
         line.strip() == "probe_success 1"

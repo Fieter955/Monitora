@@ -35,31 +35,31 @@ const QUICK_PROMPTS = [
   {
     icon: "alerts" as const,
     accent: "bg-warning-bg text-warning border-warning/20",
-    title: "Analisis akar masalah (RCA)",
-    subtitle: "Kelompokkan gangguan hulu vs dampak hilir",
+    title: "Cari penyebab utama gangguan",
+    subtitle: "Pisahkan sumber masalah vs perangkat yang ikut terdampak",
     prompt:
-      "Analisis akar masalah (RCA) dari seluruh alert dan gangguan aktif saat ini beserta lokasi ruangan, riwayat insiden serupa, dan urutan perbaikannya.",
+      "Analisis seluruh gangguan aktif saat ini. Kelompokkan mana yang merupakan sumber masalah utama dan mana perangkat atau layanan yang hanya ikut terdampak, lengkap dengan lokasi ruangan dan urutan langkah perbaikannya.",
   },
   {
     icon: "topology" as const,
     accent: "bg-blue-100/70 text-navy-800 border-navy-800/15",
-    title: "Diagnosa setup SNMP & exporter",
-    subtitle: "Audit 5 lapis perangkat Unknown / No Data",
+    title: "Cek perangkat yang belum terbaca",
+    subtitle: "Periksa perangkat berstatus belum diketahui / kosong",
     prompt:
-      "Cek daftar perangkat yang sedang bermasalah atau belum terbaca datanya, lalu jalankan diagnose_monitoring_setup untuk menemukan penyebab & perintah perbaikannya.",
+      "Cek daftar perangkat atau VM yang sedang bermasalah atau belum terbaca datanya saat ini, lalu jalankan pemeriksaan pengaturan untuk menemukan penyebab dan langkah perbaikannya.",
   },
   {
     icon: "telemetry" as const,
     accent: "bg-blue-50 text-blue-700 border-blue-600/20",
-    title: "Riwayat insiden & solusi",
-    subtitle: "Perangkat sering gangguan, MTTR, & Post-Mortem",
+    title: "Riwayat gangguan 30 hari terakhir",
+    subtitle: "Perangkat sering gangguan, waktu pulih, & solusi",
     prompt:
-      "Telusuri riwayat insiden 30 hari terakhir (search_incident_history), sebutkan perangkat yang paling sering bermasalah, rata-rata waktu pulih, dan catatan solusinya.",
+      "Telusuri riwayat gangguan 30 hari terakhir, sebutkan perangkat atau layanan yang paling sering bermasalah, rata-rata waktu pulihnya, dan catatan solusi yang pernah berhasil.",
   },
   {
     icon: "reports" as const,
     accent: "bg-success-bg text-success border-success/20",
-    title: "Buat laporan piket",
+    title: "Buat laporan piket harian",
     subtitle: "Ringkasan 24 jam siap salin ke WA / Telegram",
     prompt:
       "Buatkan Laporan Piket Harian (24 jam terakhir) yang ringkas dan siap disalin ke WhatsApp/Telegram termasuk status ISP, akar masalah, performa website, dan stok cadangan.",
@@ -95,9 +95,9 @@ const SETTINGS_QUICK_PROMPTS = [
     icon: "check" as const,
     accent: "bg-warning-bg text-warning border-warning/20",
     title: "Cek status mesin penyimpanan",
-    subtitle: "Pastikan aturan sudah aktif di Prometheus & Thanos",
+    subtitle: "Pastikan aturan masa simpan sudah aktif di sistem",
     prompt:
-      "Jalankan verifikasi pengaturan penyimpanan di mesin Prometheus dan Thanos saat ini, lalu tunjukkan hasilnya beserta langkah cek mandiri.",
+      "Jalankan pemeriksaan pengaturan penyimpanan yang sedang aktif di sistem saat ini, lalu jelaskan hasilnya dengan bahasa sederhana beserta langkah cek mandiri bila diperlukan.",
   },
 ];
 

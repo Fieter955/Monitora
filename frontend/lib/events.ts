@@ -1,10 +1,12 @@
 "use client";
 
-import {useEffect, useRef} from "react";
+import {useCallback, useEffect, useRef, useSyncExternalStore} from "react";
 import type {AiActionKind, AiPageContext, AiTargetCategory} from "@/lib/types";
 
 export const MONITORA_DATA_MUTATED_EVENT = "monitora:data-mutated";
 export const MONITORA_OPEN_ASSISTANT_EVENT = "monitora:open-assistant";
+export const SIMPLE_VIEW_STORAGE_KEY = "monitora:simple-view";
+export const MONITORA_SIMPLE_VIEW_EVENT = "monitora:simple-view-changed";
 
 export interface MonitoraDataMutatedDetail {
   entity: AiTargetCategory;
@@ -80,4 +82,52 @@ export function useMonitoraAssistantTrigger(
       window.removeEventListener(MONITORA_OPEN_ASSISTANT_EVENT, handler);
     };
   }, []);
+}
+
+function subscribeSimpleView(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key === SIMPLE_VIEW_STORAGE_KEY) onStoreChange();
+  };
+  window.addEventListener(MONITORA_SIMPLE_VIEW_EVENT, onStoreChange);
+  window.addEventListener("storage", handleStorage);
+  return () => {
+    window.removeEventListener(MONITORA_SIMPLE_VIEW_EVENT, onStoreChange);
+    window.removeEventListener("storage", handleStorage);
+  };
+}
+
+function getSimpleViewSnapshot(): boolean {
+  try {
+    return window.localStorage.getItem(SIMPLE_VIEW_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Hook sinkron lintas-komponen untuk mengaktifkan/menonaktifkan Tampilan Ringkas
+ * (mode layar rapat / operator non-teknis) pada akun Administrator.
+ */
+export function useSimpleViewMode(): [boolean, (next: boolean) => void] {
+  const simpleView = useSyncExternalStore(
+    subscribeSimpleView,
+    getSimpleViewSnapshot,
+    () => false,
+  );
+
+  const setSimpleView = useCallback((next: boolean) => {
+    try {
+      window.localStorage.setItem(SIMPLE_VIEW_STORAGE_KEY, String(next));
+    } catch {
+      // Abaikan jika penyimpanan lokal tidak tersedia
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent<boolean>(MONITORA_SIMPLE_VIEW_EVENT, {detail: next}),
+      );
+    }
+  }, []);
+
+  return [simpleView, setSimpleView];
 }

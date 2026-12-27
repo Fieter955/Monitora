@@ -103,7 +103,7 @@ export function formatBytes(value: number | null): string {
 
 export function formatBits(value: number | null): string {
   if (value == null) return "—";
-  const units = ["bit/s", "Kbit/s", "Mbit/s", "Gbit/s"];
+  const units = ["bps", "Kbps", "Mbps", "Gbps"];
   let amount = value;
   let index = 0;
   while (amount >= 1000 && index < units.length - 1) {

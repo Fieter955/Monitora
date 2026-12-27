@@ -42,11 +42,11 @@ try {
   await page.getByLabel("Cari layanan website").waitFor();
 
   await page.goto(`${baseUrl}/telemetri`, {waitUntil: "domcontentloaded"});
-  await page.getByRole("heading", {name: "Telemetri Perangkat Jaringan"}).waitFor();
+  await page.getByRole("heading", {name: "Grafik Perangkat Jaringan"}).waitFor();
   await page.getByRole("button", {name: "Live 15m"}).waitFor();
 
   await page.goto(`${baseUrl}/peta`, {waitUntil: "domcontentloaded"});
-  await page.getByRole("heading", {name: "Pencari Gangguan"}).waitFor();
+  await page.getByRole("heading", {name: "Denah Interaktif"}).waitFor();
   if (await page.getByRole("heading", {name: "Lokasi & tindakan"}).count()) {
     throw new Error("Panel Lokasi & tindakan seharusnya tersembunyi sebelum perangkat/aksi diklik.");
   }
@@ -118,12 +118,12 @@ try {
   await page.getByRole("heading", {name: "Layanan Website"}).waitFor();
 
   await page.goto(`${baseUrl}/telemetri`, {waitUntil: "domcontentloaded"});
-  await page.getByRole("heading", {name: "Telemetri Perangkat Jaringan"}).waitFor();
+  await page.getByRole("heading", {name: "Grafik Perangkat Jaringan"}).waitFor();
   await page.getByRole("button", {name: "Live 15m"}).waitFor();
 
   await page.goto(`${baseUrl}/peta`, {waitUntil: "domcontentloaded"});
   await page.getByRole("button", {name: "Buka navigasi"}).waitFor();
-  await page.getByRole("heading", {name: "Pencari Gangguan"}).waitFor();
+  await page.getByRole("heading", {name: "Denah Interaktif"}).waitFor();
   console.log("UI smoke test passed: locator, device list, and mobile navigation are reachable.");
 } finally {
   await browser.close();

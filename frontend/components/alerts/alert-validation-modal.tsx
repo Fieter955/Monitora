@@ -174,7 +174,7 @@ function AlertValidationDialog({
                 id="validate-modal-title"
                 className="mt-2 mb-0 text-[18px] font-semibold text-ink-900 tracking-[-0.01em]"
               >
-                Validasi Kondisi Wajar
+                Tandai Kondisi Wajar
               </h2>
               <p className="mt-1 mb-0 text-[13px] text-ink-600">
                 {alert.name} · <strong className="text-ink-900">{targetTitle}</strong>
@@ -195,7 +195,7 @@ function AlertValidationDialog({
 
           <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 grid gap-4">
             <div className="grid gap-2">
-              <span className={fieldLabelClasses}>Pilih tindakan validasi</span>
+              <span className={fieldLabelClasses}>Pilih tindakan</span>
               {options.map((opt) => (
                 <label
                   key={opt.value}
@@ -220,7 +220,7 @@ function AlertValidationDialog({
             </div>
 
             <label className={fieldClasses}>
-              <span className={fieldLabelClasses}>Catatan validasi (opsional)</span>
+              <span className={fieldLabelClasses}>Alasan / catatan (opsional)</span>
               <textarea
                 className={textareaClasses}
                 rows={3}
